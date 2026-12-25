@@ -38,6 +38,29 @@ retro_log_printf_t log_cb;
 retro_video_refresh_t video_cb;
 
 std::string save_path;
+static std::string g_override_save_path;
+
+extern "C" RETRO_API void melonds_set_save_path(const char* path)
+{
+   if (path && path[0] != '\0')
+   {
+      g_override_save_path = path;
+      save_path = path;
+   }
+   else
+      g_override_save_path.clear();
+}
+
+extern "C" RETRO_API void melonds_discard_pending_sram(void)
+{
+   NDSCart_SRAMManager::DiscardPendingFlush();
+}
+
+extern "C" RETRO_API void melonds_flush_sram(void)
+{
+   if (NDSCart_SRAMManager::NeedsFlush())
+      NDSCart_SRAMManager::FlushSecondaryBuffer();
+}
 
 static retro_game_info s_cached_game_info = {};
 retro_game_info* cached_info = nullptr;
@@ -321,6 +344,8 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
 void retro_reset(void)
 {
    NDS::Reset();
+   if (!g_override_save_path.empty())
+      save_path = g_override_save_path;
    if (cached_info && cached_info->data && cached_info->size > 0)
    {
       NDS::LoadROM((u8*)cached_info->data, cached_info->size, save_path.c_str(), Config::DirectBoot);
@@ -907,7 +932,10 @@ static bool _handle_load_game(unsigned type, const struct retro_game_info *info)
       strlcpy(game_name, info->path, sizeof(game_name));
    path_remove_extension(game_name);
 
-   save_path = std::string(retro_saves_directory) + std::string(1, PLATFORM_DIR_SEPERATOR) + std::string(game_name) + ".sav";
+   if (!g_override_save_path.empty())
+      save_path = g_override_save_path;
+   else
+      save_path = std::string(retro_saves_directory) + std::string(1, PLATFORM_DIR_SEPERATOR) + std::string(game_name) + ".sav";
 
    GPU::InitRenderer(false);
    GPU::SetRenderSettings(false, video_settings);
@@ -942,6 +970,8 @@ bool retro_load_game(const struct retro_game_info *info)
 
 void retro_unload_game(void)
 {
+   if (NDSCart_SRAMManager::NeedsFlush())
+      NDSCart_SRAMManager::FlushSecondaryBuffer();
    NDS::DeInit();
 }
 

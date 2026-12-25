@@ -3838,9 +3838,15 @@ class MainActivity : AppCompatActivity() {
             onDismiss = { closeComposeOverlay(resumeGame = true) },
             onSaveState = {
                 if (currentRomCRC32 != 0L) {
-                    CartridgeManager.quickSaveState(this, currentRomCRC32, 0)
+                    val ok = CartridgeManager.quickSaveState(this, currentRomCRC32, 0)
+                    if (ok) {
+                        CartridgeManager.setStateSlotTimestamp(this, "lr_$currentRomCRC32", 0, System.currentTimeMillis())
+                        if (!CartridgeManager.captureStateThumbnailFromCore(this, currentRomCRC32, 0)) {
+                            captureStateThumbFromSurface(binding.glSurface, currentRomCRC32, 0, is3ds = false)
+                        }
+                    }
                     binding.touchOverlay.tamagotchiWidget.engine.notifySaveState()
-                    showToast("Estado guardado en ranura 1")
+                    showToast(getString(R.string.notice_state_saved_slot, 1))
                 }
                 closeComposeOverlay(resumeGame = true)
             },
@@ -3848,17 +3854,27 @@ class MainActivity : AppCompatActivity() {
                 if (currentRomCRC32 != 0L) {
                     CartridgeManager.quickLoadState(this, currentRomCRC32, 0)
                     binding.touchOverlay.tamagotchiWidget.engine.notifyLoadState()
-                    showToast("Estado cargado desde ranura 1")
+                    showToast(getString(R.string.notice_state_loaded_slot, 1))
                 }
                 closeComposeOverlay(resumeGame = true)
             },
             onSaveStateSlot = { slot ->
                 if (is3dsActive()) {
                     com.retrosnes.emulator.core.AzaharRfEngine.saveState(slot)
+                    if (currentRomCRC32 != 0L) {
+                        CartridgeManager.setStateSlotTimestamp(this, "3ds_$currentRomCRC32", slot, System.currentTimeMillis())
+                        captureStateThumbFromSurface(activeAzaharSurface ?: binding.azaharSurface, currentRomCRC32, slot, is3ds = true)
+                    }
                     binding.touchOverlay.tamagotchiWidget.engine.notifySaveState()
                     showToast(getString(R.string.notice_state_saved_slot, slot + 1))
                 } else if (currentRomCRC32 != 0L) {
-                    CartridgeManager.quickSaveState(this, currentRomCRC32, slot)
+                    val ok = CartridgeManager.quickSaveState(this, currentRomCRC32, slot)
+                    if (ok) {
+                        CartridgeManager.setStateSlotTimestamp(this, "lr_$currentRomCRC32", slot, System.currentTimeMillis())
+                        if (!CartridgeManager.captureStateThumbnailFromCore(this, currentRomCRC32, slot)) {
+                            captureStateThumbFromSurface(binding.glSurface, currentRomCRC32, slot, is3ds = false)
+                        }
+                    }
                     binding.touchOverlay.tamagotchiWidget.engine.notifySaveState()
                     showToast(getString(R.string.notice_state_saved_slot, slot + 1))
                 }
@@ -3930,11 +3946,25 @@ class MainActivity : AppCompatActivity() {
                         val tid = com.retrosnes.emulator.core.AzaharRfEngine.getRunningTitleId().takeIf { it != 0L } ?: current3dsProgramId
                         val tidLow = String.format(java.util.Locale.US, "%08x", tid and 0xFFFFFFFFL)
                         val direct = com.retrosnes.emulator.core.AzaharRfEngine.getCurrentSaveFileForTitle(this, tid)
-                        if (direct != null) {
+                        val resolved = if (direct != null) {
                             direct
                         } else {
                             val discovered = com.retrosnes.emulator.pkvault.Pk3dsSaveEngine.discover3dsPokemonSaves(this)
-                            discovered.firstOrNull { tid != 0L && it.titleIdLow == tidLow }?.saveFile
+                            val lowerTitle = currentRomTitle.lowercase(java.util.Locale.ROOT)
+                            val keywordTid = when {
+                                lowerTitle.contains("ultra moon") || lowerTitle.contains("ultra luna") || lowerTitle.contains("ultraluna") -> "001b5100"
+                                lowerTitle.contains("ultra sun") || lowerTitle.contains("ultra sol") || lowerTitle.contains("ultrasol") -> "001b5000"
+                                lowerTitle.contains("moon") || lowerTitle.contains("luna") -> "00175e00"
+                                lowerTitle.contains("sun") || lowerTitle.contains("sol") -> "00164800"
+                                lowerTitle.contains("omega") -> "0011c400"
+                                lowerTitle.contains("alpha") || lowerTitle.contains("alfa") || lowerTitle.contains("zafiro") -> "0011c500"
+                                lowerTitle.contains("pokemon x") || lowerTitle.contains("pokémon x") -> "00055d00"
+                                lowerTitle.contains("pokemon y") || lowerTitle.contains("pokémon y") -> "00055e00"
+                                else -> null
+                            }
+                            discovered.firstOrNull { tid != 0L && it.titleIdLow.equals(tidLow, ignoreCase = true) }?.saveFile
+                                ?: discovered.firstOrNull { keywordTid != null && it.titleIdLow.equals(keywordTid, ignoreCase = true) }?.saveFile
+                                ?: discovered.singleOrNull()?.saveFile
                                 ?: if (tid != 0L) {
                                     File(
                                         com.retrosnes.emulator.core.AzaharRfEngine.getUserDir(this),
@@ -3942,10 +3972,19 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 } else null
                         }
+                        Log.i(
+                            "PkVault",
+                            "3DS open tid=${String.format(java.util.Locale.US, "%016x", tid)} title='$currentRomTitle' activeSav='${resolved?.absolutePath}' exists=${resolved?.exists()} size=${resolved?.length() ?: -1}"
+                        )
+                        resolved
                     } else if (NativeCoreBridge.isRomLoaded() && currentRomTitle.isNotBlank()) {
                         // Flush live core SRAM (crucial for NDS melonDS saves) before inspecting
                         CartridgeManager.autoSaveSRAM(this, activeCons, currentRomTitle, currentRomCRC32, currentRomFileName)
-                        val f = CartridgeManager.getSaveFile(this, currentRomTitle, currentRomCRC32, currentRomFileName)
+                        val f = if (activeCons == ConsoleType.NDS) {
+                            CartridgeManager.migrateLegacyNdsSaveIfNeeded(this, currentRomTitle, currentRomCRC32, currentRomFileName)
+                        } else {
+                            CartridgeManager.getSaveFile(this, currentRomTitle, currentRomCRC32, currentRomFileName)
+                        }
                         if (!f.exists() || f.length() == 0L) {
                             runCatching {
                                 CartridgeManager.syncSaveFromExternalStorage(this, activeCons, currentRomTitle, f, currentRomFileName)
@@ -3957,20 +3996,47 @@ class MainActivity : AppCompatActivity() {
                         Log.i("PkVault", "Opening active game console=${activeCons.id} title='$currentRomTitle' sav='${f.absolutePath}' exists=${f.exists()} size=${f.length()} gen=$gen")
                         f
                     } else null
+                    var activeGameSaveModified = false
                     com.retrosnes.emulator.pkvault.PkVaultDialog(
                         context = this,
                         activeSaveFile = activeSav,
                         activeConsole = activeCons,
                         activeRomTitle = currentRomTitle.ifBlank { null },
                         onSaveModified = { modifiedFile ->
-                            if (activeCons == ConsoleType.N3DS) {
-                                showToast(getString(R.string.pkv_3ds_saved_restart_notice))
-                            } else if (NativeCoreBridge.isRomLoaded() && activeSav != null && modifiedFile.absolutePath == activeSav.absolutePath) {
-                                NativeCoreBridge.loadSRAM(modifiedFile.absolutePath)
+                            if (activeSav != null && modifiedFile.absolutePath == activeSav.absolutePath) {
+                                activeGameSaveModified = true
+                                if (!is3dsActive() && NativeCoreBridge.isRomLoaded()) {
+                                    NativeCoreBridge.loadSRAM(modifiedFile.absolutePath)
+                                }
                             }
                         },
                         onDismiss = {
-                            if (NativeCoreBridge.isRomLoaded() || is3dsActive()) resumeEmulation()
+                            if (activeGameSaveModified && activeSav != null) {
+                                showToast(getString(R.string.pkv_restarting_game_notice))
+                                if (is3dsActive()) {
+                                    com.retrosnes.emulator.core.AzaharRfEngine.restartCurrentGame(this)
+                                    binding.touchOverlay.tamagotchiWidget.engine.notifyGameReset()
+                                    binding.touchOverlay.invalidate()
+                                } else if (NativeCoreBridge.isRomLoaded()) {
+                                    // Safe restart WITHOUT calling pauseEmulation()/autoSaveSRAM first,
+                                    // so the freshly written .sav on disk can never be overwritten by stale core RAM.
+                                    if (NativeCoreBridge.isLinkActive()) {
+                                        stopLinkCableSession(silent = true, andResume = false)
+                                    }
+                                    NativeCoreBridge.loadSRAM(activeSav.absolutePath)
+                                    NativeCoreBridge.resetCore()
+                                    NativeCoreBridge.loadSRAM(activeSav.absolutePath)
+                                    CheatsManager.applyCheats(this, activeConsole, currentRomCRC32)
+                                    val rate = NativeCoreBridge.getAudioSampleRate()
+                                    val effectiveRate = if (rate in 8000..96000) rate else activeConsole.defaultSampleRate
+                                    audioDriver.restart(effectiveRate)
+                                    resumeEmulation()
+                                    binding.touchOverlay.tamagotchiWidget.engine.notifyGameReset()
+                                    binding.touchOverlay.invalidate()
+                                }
+                            } else if (NativeCoreBridge.isRomLoaded() || is3dsActive()) {
+                                resumeEmulation()
+                            }
                         }
                     ).show()
                 } catch (e: Exception) {
@@ -4516,6 +4582,41 @@ class MainActivity : AppCompatActivity() {
         val reg3ds = com.retrosnes.emulator.core.AzaharRfEngine.getRegion(this)
         val lang3ds = com.retrosnes.emulator.core.AzaharRfEngine.getLanguage(this)
 
+        val stateSlotsInfo = (0..2).map { slot ->
+            val thumbFile = if (currentRomCRC32 != 0L) {
+                CartridgeManager.getStateThumbFile(this, currentRomCRC32, slot)
+            } else null
+            if (console == ConsoleType.N3DS) {
+                val runningTid = com.retrosnes.emulator.core.AzaharRfEngine.getRunningTitleId()
+                val tid = if (runningTid != 0L) runningTid else current3dsProgramId
+                val coreMap = com.retrosnes.emulator.core.AzaharRfEngine.getSaveStateSlotTimestamps(this, tid)
+                val prefTs = if (currentRomCRC32 != 0L) {
+                    CartridgeManager.getStateSlotTimestamp(this, "3ds_$currentRomCRC32", slot)
+                } else 0L
+                val ts = maxOf(coreMap[slot] ?: 0L, prefTs)
+                val exists = ts > 0L
+                com.retrosnes.emulator.ui.compose.SaveStateSlotInfo(
+                    slot = slot,
+                    exists = exists,
+                    timestampMs = ts,
+                    thumbnailPath = thumbFile?.takeIf { exists && it.exists() && it.length() > 0L }?.absolutePath
+                )
+            } else if (currentRomCRC32 != 0L) {
+                val stateFile = CartridgeManager.getStateFile(this, currentRomCRC32, slot)
+                val exists = stateFile.exists() && stateFile.length() > 0L
+                val prefTs = CartridgeManager.getStateSlotTimestamp(this, "lr_$currentRomCRC32", slot)
+                val ts = if (exists) maxOf(stateFile.lastModified(), prefTs) else 0L
+                com.retrosnes.emulator.ui.compose.SaveStateSlotInfo(
+                    slot = slot,
+                    exists = exists,
+                    timestampMs = ts,
+                    thumbnailPath = thumbFile?.takeIf { exists && it.exists() && it.length() > 0L }?.absolutePath
+                )
+            } else {
+                com.retrosnes.emulator.ui.compose.SaveStateSlotInfo(slot = slot, exists = false)
+            }
+        }
+
         return QuickMenuSnapshot(
             console = console,
             gameTitle = currentRomTitle,
@@ -4563,7 +4664,8 @@ class MainActivity : AppCompatActivity() {
             volumePercent = prefs.getInt("app_volume_percent", 100),
             hapticEnabled = prefs.getBoolean("haptic_feedback_enabled", true),
             hudVisible = showAdvancedHud,
-            isLinkActive = NativeCoreBridge.isLinkActive()
+            isLinkActive = NativeCoreBridge.isLinkActive(),
+            stateSlots = stateSlotsInfo
         )
     }
 
@@ -4573,6 +4675,7 @@ class MainActivity : AppCompatActivity() {
         pauseEmulation()
         composeState.p2SelectionMode = p2SelectionMode
         composeState.isRomLoaded = NativeCoreBridge.isRomLoaded() || is3dsActive()
+        composeState.recentGamesVersion++
         if (console != null) composeState.selectedConsole = console
         composeState.isScanning = true
         composeState.route = ComposeOverlayRoute.LIBRARY
@@ -4590,11 +4693,16 @@ class MainActivity : AppCompatActivity() {
                 composeState.isScanning = false
             }
 
-            // Lazily auto-extract embedded icons for existing NDS / 3DS / PSP games missing covers
+            // Lazily auto-extract embedded icons for existing NDS / 3DS / PSP games missing covers (or outdated PSP square covers)
+            val libPrefs = getSharedPreferences("retro_shelf_prefs", Context.MODE_PRIVATE)
             val needsIcons = loaded.filter {
-                !it.isSpacer &&
-                    (it.console == ConsoleType.NDS || it.console == ConsoleType.PSP || it.console == ConsoleType.N3DS) &&
-                    !CartridgeManager.hasCover(this@MainActivity, it.crc32, it.title)
+                if (it.isSpacer) return@filter false
+                when (it.console) {
+                    ConsoleType.NDS, ConsoleType.N3DS -> !CartridgeManager.hasCover(this@MainActivity, it.crc32, it.title)
+                    ConsoleType.PSP -> !CartridgeManager.hasCover(this@MainActivity, it.crc32, it.title) ||
+                        libPrefs.getInt("psp_cover_version_${it.crc32}", 0) < 2
+                    else -> false
+                }
             }
             if (needsIcons.isNotEmpty()) {
                 for (g in needsIcons) {
@@ -5902,6 +6010,47 @@ class MainActivity : AppCompatActivity() {
         return org.citra.citra_emu.applets.SoftwareKeyboard.KeyboardData(resultText, resultBtn)
     }
 
+    private fun captureStateThumbFromSurface(
+        surfaceView: android.view.SurfaceView,
+        crc: Long,
+        slot: Int,
+        is3ds: Boolean
+    ) {
+        if (crc == 0L || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
+        if (surfaceView.width <= 0 || surfaceView.height <= 0 || !surfaceView.holder.surface.isValid) return
+        val bmp = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+        runCatching {
+            android.view.PixelCopy.request(surfaceView, bmp, { code ->
+                if (code == android.view.PixelCopy.SUCCESS) {
+                    val finalBmp = if (is3ds) {
+                        val ff = ScreenFormFactor.fromDimensions(surfaceView.width, surfaceView.height)
+                        val topRect = com.retrosnes.emulator.core.AzaharRfEngine.computeScreenRects(
+                            surfaceView.width, surfaceView.height, ff,
+                            com.retrosnes.emulator.core.AzaharRfEngine.isSwapScreens(this),
+                            resources.displayMetrics.density
+                        ).top
+                        runCatching {
+                            Bitmap.createBitmap(
+                                bmp,
+                                topRect.left.coerceIn(0, bmp.width - 1),
+                                topRect.top.coerceIn(0, bmp.height - 1),
+                                topRect.width().coerceIn(1, bmp.width - topRect.left.coerceIn(0, bmp.width - 1)),
+                                topRect.height().coerceIn(1, bmp.height - topRect.top.coerceIn(0, bmp.height - 1))
+                            )
+                        }.getOrDefault(bmp)
+                    } else {
+                        bmp
+                    }
+                    CartridgeManager.saveStateThumbnailBitmap(this, crc, slot, finalBmp)
+                    if (finalBmp !== bmp) finalBmp.recycle()
+                }
+                bmp.recycle()
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        }.onFailure {
+            bmp.recycle()
+        }
+    }
+
     private fun capture3dsCover(crc: Long, title: String) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
         val surf = activeAzaharSurface ?: binding.azaharSurface
@@ -6062,6 +6211,7 @@ class MainActivity : AppCompatActivity() {
         sv.visibility = View.VISIBLE
         closeComposeOverlay(resumeGame = false)
         CartridgeManager.recordRecentGame(this, GameCartridge(uri.toString(), title, crc, ConsoleType.N3DS))
+        composeState.recentGamesVersion++
         PlaytimeManager.onGameStarted(this, crc, title)
 
         val startedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -6243,9 +6393,11 @@ class MainActivity : AppCompatActivity() {
                         // Delete any stale .cue so it doesn't conflict
                         File(filesDir, "running_disc.cue").delete()
 
-                        // Delete stale running_disc files of other extensions so huge PSP/PSX ISOs don't accumulate
+                        // Delete stale running_disc image files of other extensions only; never delete saves/backups/tags
+                        val staleDiscExts = setOf(".bin", ".img", ".iso", ".chd", ".pbp", ".cso", ".nds", ".dsi", ".ids", ".cue")
                         filesDir.listFiles()?.forEach { f ->
-                            if (f.name.startsWith("running_disc.") && f.name != "running_disc$cleanExt" && f.name != "running_disc_other.tag") {
+                            val ext = if (f.name.contains('.')) "." + f.name.substringAfterLast('.').lowercase() else ""
+                            if (f.name.startsWith("running_disc.") && ext in staleDiscExts && f.name != "running_disc$cleanExt") {
                                 f.delete()
                             }
                         }
@@ -6283,16 +6435,41 @@ class MainActivity : AppCompatActivity() {
                             } catch (_: Exception) { null }
                             prepareN64PaksBeforeLoad(header64, preferredTitle ?: effectiveFilename)
                         } else if (console in listOf(ConsoleType.GB, ConsoleType.GBA, ConsoleType.NDS)) {
-                            headerPkCompat = try {
+                            val headerSlice = try {
                                 java.io.FileInputStream(targetFile).use { fis ->
                                     val h = ByteArray(0x200)
                                     val n = fis.read(h)
-                                    if (n > 0) {
-                                        val slice = if (n < h.size) h.copyOf(n) else h
-                                        com.retrosnes.emulator.pkvault.PkSaveEngine.isMainlinePokemonRomHeader(console, slice)
-                                    } else false
+                                    if (n > 0) (if (n < h.size) h.copyOf(n) else h) else null
                                 }
-                            } catch (_: Exception) { false }
+                            } catch (_: Exception) { null }
+                            headerPkCompat = if (headerSlice != null) {
+                                com.retrosnes.emulator.pkvault.PkSaveEngine.isMainlinePokemonRomHeader(console, headerSlice)
+                            } else false
+                            if (console == ConsoleType.NDS) {
+                                val ndsLang = getAppPreferences().getString("nds_language", "Spanish") ?: "Spanish"
+                                NativeCoreBridge.setNdsLanguage(ndsLang)
+                                binding.touchOverlay.isNdsMicActive = getAppPreferences().getBoolean("nds_mic_enabled", false)
+                                val ndsBaseName = effectiveFilename.substringBeforeLast(".")
+                                val ndsSave = CartridgeManager.migrateLegacyNdsSaveIfNeeded(
+                                    this@MainActivity,
+                                    preferredTitle ?: ndsBaseName,
+                                    preferredCrc,
+                                    ndsBaseName,
+                                    headerSlice
+                                )
+                                if (!ndsSave.exists() || ndsSave.length() == 0L) {
+                                    runCatching {
+                                        CartridgeManager.syncSaveFromExternalStorage(
+                                            this@MainActivity,
+                                            ConsoleType.NDS,
+                                            preferredTitle ?: ndsBaseName,
+                                            ndsSave,
+                                            ndsBaseName
+                                        )
+                                    }
+                                }
+                                NativeCoreBridge.setNdsSavePath(ndsSave.absolutePath)
+                            }
                         }
                         success = NativeCoreBridge.loadRomFile(targetFile.absolutePath, effectiveFilename, console.id)
                         if (success) {
@@ -6315,6 +6492,26 @@ class MainActivity : AppCompatActivity() {
                             val ndsLang = getAppPreferences().getString("nds_language", "Spanish") ?: "Spanish"
                             NativeCoreBridge.setNdsLanguage(ndsLang)
                             binding.touchOverlay.isNdsMicActive = getAppPreferences().getBoolean("nds_mic_enabled", false)
+                            val ndsBaseName = effectiveFilename.substringBeforeLast(".")
+                            val ndsSave = CartridgeManager.migrateLegacyNdsSaveIfNeeded(
+                                this@MainActivity,
+                                preferredTitle ?: ndsBaseName,
+                                preferredCrc,
+                                ndsBaseName,
+                                romBytes
+                            )
+                            if (!ndsSave.exists() || ndsSave.length() == 0L) {
+                                runCatching {
+                                    CartridgeManager.syncSaveFromExternalStorage(
+                                        this@MainActivity,
+                                        ConsoleType.NDS,
+                                        preferredTitle ?: ndsBaseName,
+                                        ndsSave,
+                                        ndsBaseName
+                                    )
+                                }
+                            }
+                            NativeCoreBridge.setNdsSavePath(ndsSave.absolutePath)
                         }
 
                         if (console == ConsoleType.GB) {
@@ -6387,6 +6584,7 @@ class MainActivity : AppCompatActivity() {
                         currentRomCRC32 = crc
 
                         CartridgeManager.recordRecentGame(this, GameCartridge(uri.toString(), title, crc, console))
+                        composeState.recentGamesVersion++
                         PlaytimeManager.onGameStarted(this, crc, title)
                         RetroAchievementsManager.startActiveGameSession(this, console, title, uri)
 

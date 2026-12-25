@@ -929,13 +929,78 @@ log_filter = *:Info
         return startGame(context, uri, activeRawFilename, surf, lastSurfaceW, lastSurfaceH, lastFormFactor)
     }
 
+    fun getSaveStateSlotTimestamps(context: Context, titleId: Long): Map<Int, Long> {
+        val result = mutableMapOf<Int, Long>()
+        if (isRunning()) {
+            runCatching {
+                NativeLibrary.getSavestateInfo()?.forEach { info ->
+                    val slotIdx = info.slot - 1
+                    val ms = info.time?.time ?: 0L
+                    if (slotIdx in 0..2 && ms > 0L) {
+                        result[slotIdx] = maxOf(result[slotIdx] ?: 0L, ms)
+                    }
+                }
+            }
+        }
+        if (titleId != 0L) {
+            val statesDir = File(getUserDir(context), "states")
+            val tidHex = String.format(Locale.US, "%016x", titleId)
+            val files = statesDir.listFiles() ?: emptyArray()
+            for (f in files) {
+                if (!f.isFile || f.length() <= 0L) continue
+                val name = f.name.lowercase(Locale.US)
+                if (!name.contains(tidHex)) continue
+                for (slotIdx in 0..2) {
+                    val slotNum = slotIdx + 1
+                    val padded = String.format(Locale.US, "%02d", slotNum)
+                    if (name.endsWith(".$padded.cst") || name.endsWith(".$slotNum.cst") || name.endsWith("_$slotNum.cst")) {
+                        val ms = f.lastModified()
+                        if (ms > 0L) {
+                            result[slotIdx] = maxOf(result[slotIdx] ?: 0L, ms)
+                        }
+                    }
+                }
+            }
+        }
+        return result
+    }
+
     fun getCurrentSaveFileForTitle(context: Context, titleId: Long): File? {
-        if (titleId == 0L) return null
-        val low = String.format(Locale.US, "%08x", titleId and 0xFFFFFFFFL)
-        val save = File(
-            getUserDir(context),
-            "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/$low/data/00000001/main"
-        )
-        return if (save.exists() && save.length() > 0L) save else null
+        val app = context.applicationContext
+        val userDir = getUserDir(app)
+        if (titleId != 0L) {
+            val low = String.format(Locale.US, "%08x", titleId and 0xFFFFFFFFL)
+            val direct = File(
+                userDir,
+                "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/$low/data/00000001/main"
+            )
+            if (direct.exists() && direct.length() > 0L) return direct
+
+            val discovered = runCatching {
+                com.retrosnes.emulator.pkvault.Pk3dsSaveEngine.discover3dsPokemonSaves(app)
+            }.getOrDefault(emptyList())
+            discovered.firstOrNull { it.titleIdLow.equals(low, ignoreCase = true) }?.saveFile?.let { return it }
+
+            // Bounded recursive search fallback for non-zero ID0/ID1 folders or alternate cases
+            val skipDirs = setOf("shaders", "gpu", "log", "states", "cache", "covers", "pkvault_sprites", "lib")
+            fun findMain(dir: File, depth: Int): File? {
+                if (depth > 10 || !dir.isDirectory) return null
+                val children = dir.listFiles() ?: return null
+                for (c in children) {
+                    if (c.isDirectory) {
+                        if (c.name.lowercase(Locale.US) !in skipDirs) {
+                            findMain(c, depth + 1)?.let { return it }
+                        }
+                    } else if (c.isFile && c.length() > 0L && c.name.equals("main", ignoreCase = true)) {
+                        val pLower = c.absolutePath.replace('\\', '/').lowercase(Locale.US)
+                        if (pLower.contains("/$low/")) return c
+                    }
+                }
+                return null
+            }
+            findMain(userDir, 0)?.let { return it }
+            findMain(app.filesDir, 0)?.let { return it }
+        }
+        return null
     }
 }

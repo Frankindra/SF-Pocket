@@ -1015,6 +1015,65 @@
                             android:textStyle="bold"
                             android:visibility="gone" />
                     </LinearLayout>
+
+                    <!-- Fila 5: Género, Pokérus y Origen / Fecha / Habilidad / Forma -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnEditGender"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:background="#1E283A"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/pkv_meta_gender_btn"
+                            android:textColor="#90CAF9"
+                            android:textSize="8.5sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnEditPokerus"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:background="#321F30"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/pkv_meta_pkrs_btn"
+                            android:textColor="#F48FB1"
+                            android:textSize="8.5sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnEditOriginMeta"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_weight="1.2"
+                            android:background="#263228"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="4dp"
+                            android:text="@string/pkv_meta_origin_btn"
+                            android:textColor="#A5D6A7"
+                            android:textSize="8.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -1045,9 +1104,26 @@
             android:textStyle="bold" />
 
         <Button
+            android:id="@+id/btnRestoreBackup"
+            style="@style/Widget.AppCompat.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:background="#263238"
+            android:backgroundTint="@null"
+            app:backgroundTint="@null"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="8dp"
+            android:text="@string/pkv_restore_bak"
+            android:textColor="#FFD54F"
+            android:textSize="9.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/btnExitVault"
             style="@style/Widget.AppCompat.Button"
-            android:layout_width="86dp"
+            android:layout_width="74dp"
             android:layout_height="38dp"
             android:background="#2E2E38"
             android:backgroundTint="@null"

@@ -46,7 +46,16 @@ data class UniversalMonster(
     var evDef: Int = 0,
     var evSpd: Int = 0,
     var evSpa: Int = 0,
-    var evSpdDef: Int = 0
+    var evSpdDef: Int = 0,
+    var metYear: Int = 0,           // Año completo (ej. 2026), 0 = sin definir
+    var metMonth: Int = 0,          // 1..12, 0 = sin definir
+    var metDay: Int = 0,            // 1..31, 0 = sin definir
+    var gender: Int = -1,           // -1 = auto, 0 = Macho, 1 = Hembra, 2 = Sin género
+    var pokerus: Int = 0,           // 0x00 = Sano, (strain<<4)|dias = Activo, (strain<<4) = Curado
+    var originGame: Int = 0,        // Juego de origen (ID oficial por generación)
+    var language: Int = 0,          // 0 = auto, 1=JPN, 2=ENG, 3=FRE, 4=ITA, 5=GER, 7=SPA, 8=KOR
+    var otGender: Int = 0,          // 0 = Macho, 1 = Hembra
+    var metLocation: Int = 0        // ID del lugar de encuentro
 ) {
     val effectiveNature: Int
         get() = if (nature in 0..24) nature else ((exp.toLong() and 0xFFFFFFFFL) % 25L).toInt()
@@ -77,7 +86,7 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
 
     companion object {
         const val DATABASE_NAME = "sfemu_pkvault.db"
-        const val DATABASE_VERSION = 4
+        const val DATABASE_VERSION = 5
 
         const val TABLE_VAULT = "vault_monsters"
         const val COL_ID = "id"
@@ -117,6 +126,15 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
         const val COL_EV_SPD = "ev_spd"
         const val COL_EV_SPA = "ev_spa"
         const val COL_EV_SPD_DEF = "ev_spd_def"
+        const val COL_MET_YEAR = "met_year"
+        const val COL_MET_MONTH = "met_month"
+        const val COL_MET_DAY = "met_day"
+        const val COL_GENDER = "gender"
+        const val COL_POKERUS = "pokerus"
+        const val COL_ORIGIN_GAME = "origin_game"
+        const val COL_LANGUAGE = "language"
+        const val COL_OT_GENDER = "ot_gender"
+        const val COL_MET_LOCATION = "met_location"
 
         const val TOTAL_BOXES = 10
         const val SLOTS_PER_BOX = 30
@@ -171,6 +189,15 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
                 $COL_EV_SPD INTEGER DEFAULT 0,
                 $COL_EV_SPA INTEGER DEFAULT 0,
                 $COL_EV_SPD_DEF INTEGER DEFAULT 0,
+                $COL_MET_YEAR INTEGER DEFAULT 0,
+                $COL_MET_MONTH INTEGER DEFAULT 0,
+                $COL_MET_DAY INTEGER DEFAULT 0,
+                $COL_GENDER INTEGER DEFAULT -1,
+                $COL_POKERUS INTEGER DEFAULT 0,
+                $COL_ORIGIN_GAME INTEGER DEFAULT 0,
+                $COL_LANGUAGE INTEGER DEFAULT 0,
+                $COL_OT_GENDER INTEGER DEFAULT 0,
+                $COL_MET_LOCATION INTEGER DEFAULT 0,
                 UNIQUE($COL_VAULT_BOX, $COL_VAULT_SLOT) ON CONFLICT REPLACE
             )
         """.trimIndent()
@@ -209,6 +236,22 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
         }
         if (oldVersion < 4) {
             runCatching { db.execSQL("ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_RAW_3DS_BYTES BLOB") }
+        }
+        if (oldVersion < 5) {
+            val alterV5 = listOf(
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_MET_YEAR INTEGER DEFAULT 0",
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_MET_MONTH INTEGER DEFAULT 0",
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_MET_DAY INTEGER DEFAULT 0",
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_GENDER INTEGER DEFAULT -1",
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_POKERUS INTEGER DEFAULT 0",
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_ORIGIN_GAME INTEGER DEFAULT 0",
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_LANGUAGE INTEGER DEFAULT 0",
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_OT_GENDER INTEGER DEFAULT 0",
+                "ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_MET_LOCATION INTEGER DEFAULT 0"
+            )
+            for (stmt in alterV5) {
+                runCatching { db.execSQL(stmt) }
+            }
         }
     }
 
@@ -307,6 +350,15 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
             put(COL_EV_SPD, monster.evSpd)
             put(COL_EV_SPA, monster.evSpa)
             put(COL_EV_SPD_DEF, monster.evSpdDef)
+            put(COL_MET_YEAR, monster.metYear)
+            put(COL_MET_MONTH, monster.metMonth)
+            put(COL_MET_DAY, monster.metDay)
+            put(COL_GENDER, monster.gender)
+            put(COL_POKERUS, monster.pokerus)
+            put(COL_ORIGIN_GAME, monster.originGame)
+            put(COL_LANGUAGE, monster.language)
+            put(COL_OT_GENDER, monster.otGender)
+            put(COL_MET_LOCATION, monster.metLocation)
         }
         val insertedId = db.insertWithOnConflict(TABLE_VAULT, null, values, SQLiteDatabase.CONFLICT_REPLACE)
         monster.id = insertedId
@@ -408,7 +460,16 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
             evDef = getIntSafe(COL_EV_DEF, 0),
             evSpd = getIntSafe(COL_EV_SPD, 0),
             evSpa = getIntSafe(COL_EV_SPA, 0),
-            evSpdDef = getIntSafe(COL_EV_SPD_DEF, 0)
+            evSpdDef = getIntSafe(COL_EV_SPD_DEF, 0),
+            metYear = getIntSafe(COL_MET_YEAR, 0),
+            metMonth = getIntSafe(COL_MET_MONTH, 0),
+            metDay = getIntSafe(COL_MET_DAY, 0),
+            gender = getIntSafe(COL_GENDER, -1),
+            pokerus = getIntSafe(COL_POKERUS, 0),
+            originGame = getIntSafe(COL_ORIGIN_GAME, 0),
+            language = getIntSafe(COL_LANGUAGE, 0),
+            otGender = getIntSafe(COL_OT_GENDER, 0),
+            metLocation = getIntSafe(COL_MET_LOCATION, 0)
         )
     }
 }

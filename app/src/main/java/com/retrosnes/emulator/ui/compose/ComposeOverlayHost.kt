@@ -56,6 +56,7 @@ class ComposeUiState {
     var isScanning by mutableStateOf(false)
     var isRomLoaded by mutableStateOf(false)
     var coverCacheVersion by mutableIntStateOf(0)
+    var recentGamesVersion by mutableIntStateOf(0)
     var coverScrapeRunning by mutableStateOf(false)
     var coverScrapeProgress by mutableStateOf<Pair<Int, Int>?>(null)
     var scrapeCancelConfirmVisible by mutableStateOf(false)
@@ -114,6 +115,7 @@ fun ComposeOverlayHost(
                     selectedConsole = state.selectedConsole,
                     showFavoritesOnly = state.showFavoritesOnly,
                     coverCacheVersion = state.coverCacheVersion,
+                    recentGamesVersion = state.recentGamesVersion,
                     coverScrapeRunning = state.coverScrapeRunning,
                     coverScrapeProgress = state.coverScrapeProgress,
                     p2SelectionMode = state.p2SelectionMode,

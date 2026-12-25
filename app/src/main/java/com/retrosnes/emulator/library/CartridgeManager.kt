@@ -535,11 +535,23 @@ object CartridgeManager {
         }
     }
 
+    private val KNOWN_ROM_EXTENSION_REGEX = Regex(
+        "\\.(nds|dsi|ids|gba|gb|gbc|sfc|smc|nes|n64|z64|v64|iso|cso|chd|pbp|bin|3ds|cci|cia|cxi)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun stripKnownRomExtension(name: String?): String? {
+        if (name.isNullOrBlank()) return name
+        return name.trim().replace(KNOWN_ROM_EXTENSION_REGEX, "")
+    }
+
     fun getSaveFile(context: Context, title: String?, crc32: Long = 0L, romBaseName: String? = null): File {
-        val primarySafeName = if (!romBaseName.isNullOrBlank()) getSafeGameFileName(romBaseName) else getSafeGameFileName(title)
+        val cleanBase = stripKnownRomExtension(romBaseName)
+        val cleanTitle = stripKnownRomExtension(title)
+        val primarySafeName = if (!cleanBase.isNullOrBlank()) getSafeGameFileName(cleanBase) else getSafeGameFileName(cleanTitle)
         val file = File(getSavesDir(context), "${primarySafeName}.sav")
         if (!file.exists()) {
-            val fallbackTitleFile = File(getSavesDir(context), "${getSafeGameFileName(title)}.sav")
+            val fallbackTitleFile = File(getSavesDir(context), "${getSafeGameFileName(cleanTitle)}.sav")
             if (fallbackTitleFile.exists() && fallbackTitleFile.length() > 0) {
                 fallbackTitleFile.copyTo(file, overwrite = true)
             } else if (crc32 != 0L) {
@@ -553,6 +565,108 @@ object CartridgeManager {
             }
         }
         return file
+    }
+
+    /**
+     * Migrates legacy melonDS saves saved under files/saves/<game>.nds.sav (double extension),
+     * files/running_disc.sav, files/running_game.sav, or files/<name>.sav into
+     * files/saves/<game>.sav so per-game NDS saves never overwrite each other or mismatch PK-Vault.
+     */
+    fun migrateLegacyNdsSaveIfNeeded(
+        context: Context,
+        title: String?,
+        crc32: Long = 0L,
+        romBaseName: String? = null,
+        romHeaderBytes: ByteArray? = null
+    ): File {
+        val cleanBase = stripKnownRomExtension(romBaseName)
+        val cleanTitle = stripKnownRomExtension(title)
+        val targetSav = getSaveFile(context, cleanTitle, crc32, cleanBase)
+        if (targetSav.exists() && targetSav.length() > 0L) return targetSav
+
+        val expectedGen = if (romHeaderBytes != null && romHeaderBytes.size >= 0x10) {
+            val codePrefix = String(romHeaderBytes, 0x0C, 3, Charsets.US_ASCII).uppercase()
+            when (codePrefix) {
+                "IPK", "IPG" -> com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN4_HGSS
+                "ADA", "APA" -> com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN4_DP
+                "CPU" -> com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN4_PT
+                "IRB", "IRA" -> com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN5_BW
+                "IRE", "IRD" -> com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN5_B2W2
+                else -> com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.UNKNOWN
+            }
+        } else {
+            val tl = (cleanTitle ?: cleanBase ?: "").lowercase()
+            when {
+                tl.contains("heart") || tl.contains("hearth") || tl.contains("soul") || tl.contains("plata soul") || tl.contains("oro heart") ->
+                    com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN4_HGSS
+                tl.contains("platinum") || tl.contains("platino") ->
+                    com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN4_PT
+                tl.contains("diamond") || tl.contains("diamante") || tl.contains("pearl") || tl.contains("perla") ->
+                    com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN4_DP
+                tl.contains("black 2") || tl.contains("negro 2") || tl.contains("white 2") || tl.contains("blanco 2") ->
+                    com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN5_B2W2
+                tl.contains("black") || tl.contains("negro") || tl.contains("white") || tl.contains("blanco") ->
+                    com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.GEN5_BW
+                else -> com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.UNKNOWN
+            }
+        }
+
+        val savesDir = getSavesDir(context)
+        val safePrimary = getSafeGameFileName(cleanBase ?: cleanTitle)
+        val safeTitle = getSafeGameFileName(cleanTitle)
+        val doubleExtCandidates = listOf(
+            File(savesDir, "${safePrimary}.nds.sav"),
+            File(savesDir, "${safePrimary}.dsi.sav"),
+            File(savesDir, "${safePrimary}.ids.sav"),
+            File(savesDir, "${safeTitle}.nds.sav")
+        )
+        val doubleExtPaths = doubleExtCandidates.map { it.absolutePath }.toSet()
+
+        val candidates = (doubleExtCandidates + listOf(
+            File(context.filesDir, "${safePrimary}.sav"),
+            File(context.filesDir, "${safeTitle}.sav"),
+            File(context.filesDir, "running_disc.sav"),
+            File(context.filesDir, "running_game.sav")
+        )).distinctBy { it.absolutePath }
+
+        for (cand in candidates) {
+            if (!cand.exists() || cand.length() <= 0L) continue
+            if (cand.absolutePath == targetSav.absolutePath) continue
+            val isGenericLegacy = cand.name == "running_disc.sav" || cand.name == "running_game.sav"
+            val isDoubleExtInSavesDir = cand.absolutePath in doubleExtPaths
+            if (isGenericLegacy && cand.length() >= 524_288L) {
+                val detGen = runCatching {
+                    com.retrosnes.emulator.pkvault.PkSaveEngine.detectGeneration(cand)
+                }.getOrDefault(com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.UNKNOWN)
+                // If both expectedGen and detGen are known Pokémon NDS saves, require exact match
+                if (expectedGen != com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.UNKNOWN &&
+                    detGen != com.retrosnes.emulator.pkvault.PkSaveEngine.SaveGeneration.UNKNOWN &&
+                    detGen != expectedGen
+                ) {
+                    continue
+                }
+            }
+            try {
+                targetSav.parentFile?.mkdirs()
+                cand.copyTo(targetSav, overwrite = true)
+                if (targetSav.exists() && targetSav.length() == cand.length()) {
+                    Log.i("CartridgeManager", "Migrated legacy NDS save '${cand.absolutePath}' (${cand.length()}B) -> '${targetSav.absolutePath}'")
+                    // Keep a safety backup next to target and remove shared/double-ext source so games don't clash or duplicate in PK-Vault
+                    runCatching {
+                        val legacyBak = File("${targetSav.absolutePath}.legacy.bak")
+                        if (!legacyBak.exists()) cand.copyTo(legacyBak, overwrite = false)
+                    }
+                    if (isGenericLegacy || isDoubleExtInSavesDir) {
+                        runCatching { cand.delete() }
+                    }
+                    syncSaveToExternalStorageAsync(context, ConsoleType.NDS, cleanTitle, targetSav, cleanBase)
+                    break
+                }
+            } catch (e: Exception) {
+                Log.w("CartridgeManager", "Failed migrating legacy NDS save ${cand.absolutePath}: ${e.message}")
+            }
+        }
+        return targetSav
     }
 
     fun getPlayerTempSaveFile(context: Context, title: String?, romBaseName: String? = null, playerIndex: Int = 2): File {
@@ -690,6 +804,58 @@ object CartridgeManager {
 
     fun getStateFile(context: Context, crc32: Long, slot: Int = 0): File {
         return File(getSavesDir(context), "state_${crc32}_slot${slot}.bin")
+    }
+
+    fun getStateThumbFile(context: Context, crc32: Long, slot: Int = 0): File {
+        return File(getSavesDir(context), "state_${crc32}_slot${slot}.jpg")
+    }
+
+    fun setStateSlotTimestamp(context: Context, key: String, slot: Int, timeMs: Long) {
+        getPrefs(context).edit().putLong("state_ts_${key}_slot$slot", timeMs).apply()
+    }
+
+    fun getStateSlotTimestamp(context: Context, key: String, slot: Int): Long {
+        return getPrefs(context).getLong("state_ts_${key}_slot$slot", 0L)
+    }
+
+    fun saveStateThumbnailBitmap(context: Context, crc32: Long, slot: Int, bmp: Bitmap): Boolean {
+        if (crc32 == 0L || bmp.isRecycled) return false
+        return try {
+            val file = getStateThumbFile(context, crc32, slot)
+            val scaled = scaleDownCover(bmp, 160)
+            FileOutputStream(file).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 78, fos)
+                fos.flush()
+            }
+            if (scaled !== bmp) scaled.recycle()
+            file.exists() && file.length() > 0L
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun captureStateThumbnailFromCore(context: Context, crc32: Long, slot: Int): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isRomLoaded()) return false
+        return try {
+            val w = NativeCoreBridge.getVideoWidth().coerceIn(160, 1024)
+            val h = NativeCoreBridge.getVideoHeight().coerceIn(144, 1024)
+            val pixels = IntArray(w * h)
+            if (!NativeCoreBridge.getFramePixels(pixels)) return false
+            val argb = IntArray(pixels.size)
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val r = p and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = (p shr 16) and 0xFF
+                argb[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            val bmp = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888)
+            val ok = saveStateThumbnailBitmap(context, crc32, slot, bmp)
+            bmp.recycle()
+            ok
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun autoSaveSRAM(context: Context, console: ConsoleType, title: String?, crc32: Long, romBaseName: String? = null): Boolean {
@@ -1355,22 +1521,23 @@ object CartridgeManager {
     }
 
     fun createPspCartridgeCover(icon: Bitmap): Bitmap {
-        val width = 192
-        val height = 192
+        val width = 288
+        val height = 160
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         canvas.drawColor(Color.parseColor("#10141C"))
+        val dstAspect = width.toFloat() / height.toFloat()
         val srcAspect = icon.width.toFloat() / icon.height.coerceAtLeast(1)
-        val dstRect = if (srcAspect >= 1f) {
-            val h = (width / srcAspect).coerceAtLeast(1f)
-            val top = (height - h) * 0.5f
-            RectF(0f, top, width.toFloat(), top + h)
+        val srcRect = if (srcAspect > dstAspect) {
+            val cropW = (icon.height * dstAspect).toInt().coerceIn(1, icon.width)
+            val left = (icon.width - cropW) / 2
+            Rect(left, 0, left + cropW, icon.height)
         } else {
-            val w = (height * srcAspect).coerceAtLeast(1f)
-            val left = (width - w) * 0.5f
-            RectF(left, 0f, left + w, height.toFloat())
+            val cropH = (icon.width / dstAspect).toInt().coerceIn(1, icon.height)
+            val top = (icon.height - cropH) / 2
+            Rect(0, top, icon.width, top + cropH)
         }
-        canvas.drawBitmap(icon, null, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        canvas.drawBitmap(icon, srcRect, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         return result
     }
 
@@ -1384,7 +1551,8 @@ object CartridgeManager {
     ): Boolean {
         val prefs = getPrefs(context)
         val verKey = "${console.id}_cover_version_$crc"
-        if (hasCover(context, crc, cleanTitle) && prefs.getInt(verKey, 0) >= 1) return true
+        val requiredVer = if (console == ConsoleType.PSP) 2 else 1
+        if (hasCover(context, crc, cleanTitle) && prefs.getInt(verKey, 0) >= requiredVer) return true
         if (prefs.getBoolean("${console.id}_icon_missing_$crc", false)) return false
 
         val icon = when (console) {
@@ -1405,7 +1573,7 @@ object CartridgeManager {
         }
         val ok = saveCoverBitmap(context, crc, cleanTitle, cover)
         if (ok) {
-            prefs.edit().putInt(verKey, 1).apply()
+            prefs.edit().putInt(verKey, requiredVer).apply()
         }
         if (cover !== icon) cover.recycle()
         icon.recycle()
@@ -1942,6 +2110,25 @@ object CartridgeManager {
                     }
                     canvas.clipPath(ndsPath)
                     canvas.drawBitmap(coverBmp, null, dstRect, paint)
+                } else if (console == ConsoleType.PSP) {
+                    val cornerR = dstRect.height() * 0.085f
+                    val umdPath = Path().apply {
+                        addRoundRect(dstRect, cornerR, cornerR, Path.Direction.CW)
+                    }
+                    canvas.clipPath(umdPath)
+                    canvas.drawBitmap(coverBmp, null, dstRect, paint)
+                    // Subtle diagonal polycarbonate window gloss matching the UMD shell
+                    val glossPath = Path().apply {
+                        moveTo(dstRect.left, dstRect.top)
+                        lineTo(dstRect.left + dstRect.width() * 0.28f, dstRect.top)
+                        lineTo(dstRect.left + dstRect.width() * 0.13f, dstRect.bottom)
+                        lineTo(dstRect.left, dstRect.bottom)
+                        close()
+                    }
+                    val glossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(26, 255, 255, 255)
+                    }
+                    canvas.drawPath(glossPath, glossPaint)
                 } else {
                     canvas.drawBitmap(coverBmp, null, dstRect, paint)
                 }

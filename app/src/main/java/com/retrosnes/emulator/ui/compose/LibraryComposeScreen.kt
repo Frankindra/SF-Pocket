@@ -12,11 +12,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +49,10 @@ import com.retrosnes.emulator.library.ConsoleType
 import com.retrosnes.emulator.library.GameCartridge
 import com.retrosnes.emulator.library.PlaytimeManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Caché ligera en memoria para portadas cargadas en background (cero decodificación en hilo UI).
@@ -55,10 +64,23 @@ object LibraryCoverCache {
     fun clear() { cache.evictAll() }
 }
 
+private val ALPHABET_RAIL_CHARS: List<Char> = listOf('#') + ('A'..'Z').toList()
+
+private fun normalizeLeadingIndexChar(title: String): Char {
+    val trimmed = title.trim()
+    if (trimmed.isEmpty()) return '#'
+    val nfd = Normalizer.normalize(trimmed.take(1), Normalizer.Form.NFD)
+    val base = nfd.firstOrNull { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+        ?.uppercaseChar() ?: return '#'
+    return if (base in 'A'..'Z') base else '#'
+}
+
 /**
  * Biblioteca unificada SF-Pocket ("Obsidian & Crystal") en Jetpack Compose.
  * - Funciona sin trabas en Vertical, 1:1, 4:3 y Horizontal panorámico.
- * - Pestañas con colores de marca verificados para TODAS + las 8 consolas.
+ * - Pestañas dinámicas (solo muestra consolas con ROMs detectadas).
+ * - Top 6 recientes al inicio de TODAS (también repetidos en su letra A–Z).
+ * - Barra rápida A–Z a la derecha en cada pestaña.
  * - Carga 100% asíncrona de carátulas y tiempos jugados.
  */
 @Composable
@@ -69,6 +91,7 @@ fun LibraryComposeScreen(
     selectedConsole: ConsoleType?,
     showFavoritesOnly: Boolean = false,
     coverCacheVersion: Int = 0,
+    recentGamesVersion: Int = 0,
     coverScrapeRunning: Boolean = false,
     coverScrapeProgress: Pair<Int, Int>? = null,
     p2SelectionMode: Boolean = false,
@@ -87,12 +110,32 @@ fun LibraryComposeScreen(
     onGameLongClick: (GameCartridge) -> Unit
 ) {
     val context = LocalContext.current
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var activeRailLetter by remember { mutableStateOf<Char?>(null) }
     val headerAccent = if (showFavoritesOnly) SFPocketColors.AccentGold else (selectedConsole?.brandStyle()?.accent ?: SFPocketColors.AccentCyan)
 
     val countsByConsole = remember(games) {
         games.filter { !it.isSpacer }.groupingBy { it.console }.eachCount()
+    }
+
+    val availableConsoles = remember(countsByConsole) {
+        ConsoleType.entries.filter { (countsByConsole[it] ?: 0) > 0 }
+    }
+
+    // Si se re-escanea y la consola seleccionada ya no tiene ROMs, volver a TODAS
+    LaunchedEffect(availableConsoles, selectedConsole, showFavoritesOnly) {
+        if (!showFavoritesOnly && selectedConsole != null && (countsByConsole[selectedConsole] ?: 0) == 0) {
+            onSelectConsole(null)
+        }
+    }
+
+    // Reiniciar scroll al cambiar de pestaña
+    LaunchedEffect(selectedConsole, showFavoritesOnly) {
+        gridState.scrollToItem(0)
+        activeRailLetter = null
     }
 
     val favoriteGames = remember(games, coverCacheVersion) {
@@ -113,14 +156,59 @@ fun LibraryComposeScreen(
     }
 
     val filteredGames = remember(games, selectedConsole, showFavoritesOnly, searchQuery, favoriteGames) {
-        val q = searchQuery.trim().lowercase()
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
         val base = if (showFavoritesOnly) favoriteGames else games
         base.filter { g ->
             !g.isSpacer &&
                 (showFavoritesOnly || selectedConsole == null || g.console == selectedConsole) &&
-                (q.isEmpty() || g.title.lowercase().contains(q) || g.console.displayName.lowercase().contains(q))
-        }.sortedBy { it.title.lowercase() }
+                (q.isEmpty() || g.title.lowercase(Locale.ROOT).contains(q) || g.console.displayName.lowercase(Locale.ROOT).contains(q))
+        }.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
+
+    // Top 6 últimos jugados en la pestaña TODAS (también se mantienen abajo en su letra A–Z)
+    val recentTop6 = remember(games, recentGamesVersion) {
+        val active = games.filter { !it.isSpacer }
+        if (active.isEmpty()) {
+            emptyList()
+        } else {
+            val savedRecents = try {
+                CartridgeManager.getRecentGames(context)
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            val matched = mutableListOf<GameCartridge>()
+            val seenKeys = HashSet<String>()
+            for (r in savedRecents) {
+                val match = active.firstOrNull { it.uriString == r.uriString }
+                    ?: if (r.crc32 != 0L) active.firstOrNull { it.console == r.console && it.crc32 == r.crc32 } else null
+                    ?: active.firstOrNull { it.console == r.console && it.title.equals(r.title, ignoreCase = true) }
+                if (match != null) {
+                    val key = "${match.console.id}_${match.crc32}_${match.uriString}"
+                    if (seenKeys.add(key)) {
+                        matched.add(match)
+                        if (matched.size >= 6) break
+                    }
+                }
+            }
+            matched
+        }
+    }
+
+    val showRecentSection = !showFavoritesOnly && selectedConsole == null && searchQuery.isBlank() && recentTop6.isNotEmpty()
+    val alphaStartOffset = if (showRecentSection) (1 + recentTop6.size + 1) else 0
+
+    val letterToGridIndex = remember(filteredGames, alphaStartOffset) {
+        val map = LinkedHashMap<Char, Int>()
+        filteredGames.forEachIndexed { idx, g ->
+            val ch = normalizeLeadingIndexChar(g.title)
+            if (!map.containsKey(ch)) {
+                map[ch] = alphaStartOffset + idx
+            }
+        }
+        map
+    }
+
+    val showAlphaRail = filteredGames.isNotEmpty() && searchQuery.isBlank()
 
     BoxWithConstraints(
         modifier = Modifier
@@ -376,7 +464,7 @@ fun LibraryComposeScreen(
                         onClick = onSelectFavoritesOnly
                     )
                 }
-                ConsoleType.entries.forEach { console ->
+                availableConsoles.forEach { console ->
                     val style = console.brandStyle()
                     val count = countsByConsole[console] ?: 0
                     PocketBadgeChip(
@@ -464,31 +552,122 @@ fun LibraryComposeScreen(
                     }
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = minCellDp),
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        top = 12.dp,
-                        end = 12.dp,
-                        bottom = if (isRomLoaded && !p2SelectionMode) 88.dp else 12.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .fillMaxWidth()
                 ) {
-                    items(
-                        items = filteredGames,
-                        key = { "${it.console.id}_${it.crc32}_${it.uriString}" }
-                    ) { game ->
-                        GameCartridgeCard(
-                            game = game,
-                            context = context,
-                            coverCacheVersion = coverCacheVersion,
-                            onClick = { onLaunchGame(game) },
-                            onLongClick = { onGameLongClick(game) }
+                    val isCompactRailHeight = maxHeight < 460.dp
+
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(minSize = minCellDp),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            top = 12.dp,
+                            end = if (showAlphaRail) 30.dp else 12.dp,
+                            bottom = if (isRomLoaded && !p2SelectionMode) 88.dp else 12.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (showRecentSection) {
+                            item(
+                                key = "header_recent",
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) {
+                                LibrarySectionHeader(
+                                    title = stringResource(R.string.lib_section_recent),
+                                    accentColor = SFPocketColors.AccentCyan
+                                )
+                            }
+                            items(
+                                items = recentTop6,
+                                key = { "recent_${it.console.id}_${it.crc32}_${it.uriString}" }
+                            ) { game ->
+                                GameCartridgeCard(
+                                    game = game,
+                                    context = context,
+                                    coverCacheVersion = coverCacheVersion,
+                                    onClick = { onLaunchGame(game) },
+                                    onLongClick = { onGameLongClick(game) }
+                                )
+                            }
+                            item(
+                                key = "header_all_az",
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) {
+                                LibrarySectionHeader(
+                                    title = stringResource(R.string.lib_section_all_az),
+                                    accentColor = headerAccent,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                        }
+
+                        items(
+                            items = filteredGames,
+                            key = { "${it.console.id}_${it.crc32}_${it.uriString}" }
+                        ) { game ->
+                            GameCartridgeCard(
+                                game = game,
+                                context = context,
+                                coverCacheVersion = coverCacheVersion,
+                                onClick = { onLaunchGame(game) },
+                                onLongClick = { onGameLongClick(game) }
+                            )
+                        }
+                    }
+
+                    if (showAlphaRail) {
+                        AlphabetFastScrollRail(
+                            availableLetters = letterToGridIndex.keys,
+                            activeLetter = activeRailLetter,
+                            accentColor = headerAccent,
+                            compact = isCompactRailHeight,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .padding(
+                                    top = 6.dp,
+                                    end = 3.dp,
+                                    bottom = if (isRomLoaded && !p2SelectionMode) 80.dp else 8.dp
+                                ),
+                            onSelectLetter = { ch ->
+                                activeRailLetter = ch
+                                val targetIdx = findNearestGridIndex(ch, letterToGridIndex)
+                                if (targetIdx != null) {
+                                    scope.launch { gridState.scrollToItem(targetIdx) }
+                                }
+                            },
+                            onGestureEnd = { activeRailLetter = null }
                         )
+                    }
+
+                    // Indicador flotante de letra al deslizar la barra A–Z
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = activeRailLetter != null,
+                        enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                        exit = fadeOut() + scaleOut(targetScale = 0.8f),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 44.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SFPocketColors.SurfaceElevated.copy(alpha = 0.94f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = activeRailLetter?.toString().orEmpty(),
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = headerAccent
+                            )
+                        }
                     }
                 }
             }
@@ -524,6 +703,127 @@ fun LibraryComposeScreen(
                         maxLines = 1
                     )
                 }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibrarySectionHeader(
+    title: String,
+    accentColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(14.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(accentColor)
+        )
+        Text(
+            text = title.uppercase(Locale.ROOT),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = SFPocketColors.TextSecondary,
+            letterSpacing = 0.8.sp,
+            maxLines = 1
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = SFPocketColors.BorderSubtle,
+            thickness = 1.dp
+        )
+    }
+}
+
+private fun findNearestGridIndex(letter: Char, map: Map<Char, Int>): Int? {
+    map[letter]?.let { return it }
+    val pos = ALPHABET_RAIL_CHARS.indexOf(letter)
+    if (pos < 0) return null
+    for (i in pos + 1 until ALPHABET_RAIL_CHARS.size) {
+        map[ALPHABET_RAIL_CHARS[i]]?.let { return it }
+    }
+    for (i in pos - 1 downTo 0) {
+        map[ALPHABET_RAIL_CHARS[i]]?.let { return it }
+    }
+    return null
+}
+
+@Composable
+private fun AlphabetFastScrollRail(
+    availableLetters: Set<Char>,
+    activeLetter: Char?,
+    accentColor: androidx.compose.ui.graphics.Color,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    onSelectLetter: (Char) -> Unit,
+    onGestureEnd: () -> Unit
+) {
+    var railHeightPx by remember { mutableIntStateOf(1) }
+    val currentOnSelect by rememberUpdatedState(onSelectLetter)
+    val currentOnGestureEnd by rememberUpdatedState(onGestureEnd)
+
+    fun letterAtY(y: Float): Char {
+        val frac = (y / railHeightPx.coerceAtLeast(1).toFloat()).coerceIn(0f, 0.9999f)
+        val idx = (frac * ALPHABET_RAIL_CHARS.size).toInt().coerceIn(0, ALPHABET_RAIL_CHARS.lastIndex)
+        return ALPHABET_RAIL_CHARS[idx]
+    }
+
+    Column(
+        modifier = modifier
+            .width(22.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(SFPocketColors.SurfaceCard.copy(alpha = 0.62f))
+            .padding(vertical = 3.dp)
+            .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = { offset ->
+                        currentOnSelect(letterAtY(offset.y))
+                        tryAwaitRelease()
+                        currentOnGestureEnd()
+                    }
+                )
+            }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { offset -> currentOnSelect(letterAtY(offset.y)) },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        currentOnSelect(letterAtY(change.position.y))
+                    },
+                    onDragEnd = { currentOnGestureEnd() },
+                    onDragCancel = { currentOnGestureEnd() }
+                )
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly
+    ) {
+        val letterSize = if (compact) 7.5.sp else 9.sp
+        val letterLine = if (compact) 8.5.sp else 10.sp
+        ALPHABET_RAIL_CHARS.forEach { ch ->
+            val isActive = (ch == activeLetter)
+            val isPresent = ch in availableLetters
+            Text(
+                text = ch.toString(),
+                fontSize = if (isActive) letterSize * 1.15f else letterSize,
+                lineHeight = letterLine,
+                fontWeight = if (isActive || isPresent) FontWeight.Bold else FontWeight.Normal,
+                color = when {
+                    isActive -> accentColor
+                    isPresent -> SFPocketColors.TextPrimary.copy(alpha = 0.88f)
+                    else -> SFPocketColors.TextMuted.copy(alpha = 0.30f)
+                },
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

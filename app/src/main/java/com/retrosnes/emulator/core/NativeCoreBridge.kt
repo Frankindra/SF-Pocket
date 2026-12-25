@@ -41,6 +41,7 @@ object NativeCoreBridge {
     external fun saveSRAM(path: String): Boolean
     external fun loadSRAM(path: String): Boolean
     external fun setSramSavePath(path: String)
+    external fun setNdsSavePath(path: String)
     external fun checkAndClearSramDirty(): Int
     external fun saveStateFile(path: String): Boolean
     external fun loadStateFile(path: String): Boolean

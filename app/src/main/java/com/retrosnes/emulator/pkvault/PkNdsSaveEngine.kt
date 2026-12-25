@@ -325,6 +325,131 @@ object PkNdsSaveEngine {
         return if (off + 40 <= bytes.size) decodeGen5String(bytes, off, 20) else ""
     }
 
+    fun getPlayerName(bytes: ByteArray, gen: PkSaveEngine.SaveGeneration): String {
+        val base = getActiveSlotBase(bytes, gen)
+        val name = when (gen) {
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS -> {
+                val off = base + 0x64
+                if (off + 16 <= bytes.size) decodeGen4String(bytes, off, 8) else ""
+            }
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                val off = base + 0x19404
+                if (off + 16 <= bytes.size) decodeGen5String(bytes, off, 8) else ""
+            }
+            else -> ""
+        }
+        return name.ifBlank { "TRAINER" }
+    }
+
+    fun getPlayerId(bytes: ByteArray, gen: PkSaveEngine.SaveGeneration): Int {
+        val base = getActiveSlotBase(bytes, gen)
+        return when (gen) {
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS -> {
+                val off = base + 0x74
+                if (off + 2 <= bytes.size) readLE16(bytes, off) else 0
+            }
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                val off = base + 0x19414
+                if (off + 2 <= bytes.size) readLE16(bytes, off) else 0
+            }
+            else -> 0
+        }
+    }
+
+    fun getPlayerSid(bytes: ByteArray, gen: PkSaveEngine.SaveGeneration): Int {
+        val base = getActiveSlotBase(bytes, gen)
+        return when (gen) {
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS -> {
+                val off = base + 0x76
+                if (off + 2 <= bytes.size) readLE16(bytes, off) else 0
+            }
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                val off = base + 0x19416
+                if (off + 2 <= bytes.size) readLE16(bytes, off) else 0
+            }
+            else -> 0
+        }
+    }
+
+    fun getPlayerGender(bytes: ByteArray, gen: PkSaveEngine.SaveGeneration): Int {
+        val base = getActiveSlotBase(bytes, gen)
+        return when (gen) {
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS -> {
+                val off = base + 0x7C
+                if (off < bytes.size) bytes[off].toInt() and 0x01 else 0
+            }
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                val off = base + 0x19421
+                if (off < bytes.size) bytes[off].toInt() and 0x01 else 0
+            }
+            else -> 0
+        }
+    }
+
+    fun updatePlayerName(bytes: ByteArray, gen: PkSaveEngine.SaveGeneration, newName: String): Boolean {
+        val clean = newName.trim().take(7)
+        if (clean.isEmpty()) return false
+        val base = getActiveSlotBase(bytes, gen)
+        return when (gen) {
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS -> {
+                val generalSize = when (gen) {
+                    PkSaveEngine.SaveGeneration.GEN4_DP -> DP_GENERAL_SIZE
+                    PkSaveEngine.SaveGeneration.GEN4_PT -> PT_GENERAL_SIZE
+                    else -> HGSS_GENERAL_SIZE
+                }
+                val footerSize = if (gen == PkSaveEngine.SaveGeneration.GEN4_HGSS) 0x10 else 0x14
+                val crcRel = if (gen == PkSaveEngine.SaveGeneration.GEN4_HGSS) 0x0E else 0x12
+                val footerStart = base + generalSize - footerSize
+                if (footerStart < 0 || footerStart + footerSize > bytes.size) return false
+                val magic = readLE32(bytes, footerStart + (if (gen == PkSaveEngine.SaveGeneration.GEN4_HGSS) 0x08 else 0x0C))
+                if (magic != GEN4_STORAGE_MAGIC) return false
+                val enc = encodeGen4String(clean, 8)
+                System.arraycopy(enc, 0, bytes, base + 0x64, enc.size)
+                val newCrc = crc16Ccitt(bytes, base, generalSize - footerSize)
+                writeLE16(bytes, footerStart + crcRel, newCrc)
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                val trainerBase = base + 0x19400
+                val trainerLen = 0xB0
+                val trainerCrcOff = trainerBase + trainerLen + 0x02
+                val (infoOff, infoLen, masterCrcOff, blockMirrorIdx) = if (gen == PkSaveEngine.SaveGeneration.GEN5_BW) {
+                    listOf(BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET, 27)
+                } else {
+                    listOf(B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET, 27)
+                }
+                if (trainerCrcOff + 2 > bytes.size || base + masterCrcOff + 2 > bytes.size) return false
+                val enc = encodeGen5String(clean, 8)
+                System.arraycopy(enc, 0, bytes, trainerBase + 0x04, enc.size)
+                val newTrainerCrc = crc16Ccitt(bytes, trainerBase, trainerLen)
+                writeLE16(bytes, trainerCrcOff, newTrainerCrc)
+                val mirrorOff = base + infoOff + (blockMirrorIdx * 2)
+                if (mirrorOff + 2 <= base + infoOff + infoLen) {
+                    writeLE16(bytes, mirrorOff, newTrainerCrc)
+                }
+                val newMaster = crc16Ccitt(bytes, base + infoOff, infoLen)
+                writeLE16(bytes, base + masterCrcOff, newMaster)
+                true
+            }
+            else -> false
+        }
+    }
+
     // -----------------------------------------------------------------------------------------
     // 3. CRIPTOGRAFÍA PK4 / PK5 (136 BYTES)
     // -----------------------------------------------------------------------------------------
@@ -359,9 +484,9 @@ object PkNdsSaveEngine {
         val shift = ((pid ushr 13) and 0x1FL).toInt() % 24
         val order = BLOCK_ORDERS[shift]
         val canonical = work.copyOf()
-        for (slot in 0 until 4) {
-            val blockId = order[slot]
-            System.arraycopy(work, 8 + slot * 32, canonical, 8 + blockId * 32, 32)
+        for (logicalBlock in 0 until 4) {
+            val srcSlot = order[logicalBlock]
+            System.arraycopy(work, 8 + srcSlot * 32, canonical, 8 + logicalBlock * 32, 32)
         }
         return canonical
     }
@@ -376,9 +501,9 @@ object PkNdsSaveEngine {
         val shift = ((pid ushr 13) and 0x1FL).toInt() % 24
         val order = BLOCK_ORDERS[shift]
         val shuffled = work.copyOf()
-        for (slot in 0 until 4) {
-            val blockId = order[slot]
-            System.arraycopy(work, 8 + blockId * 32, shuffled, 8 + slot * 32, 32)
+        for (logicalBlock in 0 until 4) {
+            val dstSlot = order[logicalBlock]
+            System.arraycopy(work, 8 + logicalBlock * 32, shuffled, 8 + dstSlot * 32, 32)
         }
         xorCryptoWords(shuffled, checksum)
         return shuffled
@@ -463,6 +588,8 @@ object PkNdsSaveEngine {
         slotIndex: Int
     ): UniversalMonster? {
         val dec = decryptPk(encrypted)
+        val storedChk = readLE16(dec, 0x06)
+        if (storedChk != computePkChecksum(dec)) return null
         val species = readLE16(dec, 0x08)
         val maxDex = gen.maxNationalDex.coerceAtLeast(493)
         if (species !in 1..maxDex) return null
@@ -495,6 +622,17 @@ object PkNdsSaveEngine {
 
         val formByte = dec[0x40].toInt() and 0xFF
         val formId = (formByte ushr 3) and 0x1F
+        val rawGender = (formByte ushr 1) and 0x03
+        val gender = PkLegalityAndDataEngine.sanitizeGenderForSpecies(species, rawGender)
+        val language = dec[0x17].toInt() and 0xFF
+        val originGame = dec[0x5F].toInt() and 0xFF
+        val metYrRaw = dec[0x7B].toInt() and 0xFF
+        val metYear = if (metYrRaw > 0) 2000 + metYrRaw else 0
+        val metMonth = dec[0x7C].toInt() and 0xFF
+        val metDay = dec[0x7D].toInt() and 0xFF
+        val metLocation = readLE16(dec, 0x7E)
+        val pokerus = dec[0x82].toInt() and 0xFF
+        val otGender = ((dec[0x84].toInt() and 0xFF) ushr 7) and 0x01
 
         val isGen5 = gen.generationNumber >= 5
         val nature = if (isGen5) {
@@ -505,7 +643,13 @@ object PkNdsSaveEngine {
 
         val nickname = if (isGen5) decodeGen5String(dec, 0x48, 11) else decodeGen4String(dec, 0x48, 11)
         val otName = if (isGen5) decodeGen5String(dec, 0x68, 8) else decodeGen4String(dec, 0x68, 8)
-        val ball = (dec[0x83].toInt() and 0xFF).coerceIn(1, 25)
+        val ballRaw = dec[0x83].toInt() and 0xFF
+        val hgssBallRaw = if (gen == PkSaveEngine.SaveGeneration.GEN4_HGSS && dec.size > 0x86) dec[0x86].toInt() and 0xFF else 0
+        val ball = when {
+            gen == PkSaveEngine.SaveGeneration.GEN4_HGSS && hgssBallRaw in 17..24 -> hgssBallRaw
+            ballRaw in 1..25 -> ballRaw
+            else -> 4
+        }
 
         val pidLo = (pid and 0xFFFFL).toInt()
         val pidHi = ((pid ushr 16) and 0xFFFFL).toInt()
@@ -545,7 +689,16 @@ object PkNdsSaveEngine {
             evDef = evDef,
             evSpd = evSpd,
             evSpa = evSpa,
-            evSpdDef = evSpdDef
+            evSpdDef = evSpdDef,
+            metYear = metYear,
+            metMonth = metMonth,
+            metDay = metDay,
+            gender = gender,
+            pokerus = pokerus,
+            originGame = originGame,
+            language = language,
+            otGender = otGender,
+            metLocation = metLocation
         )
     }
 
@@ -560,71 +713,183 @@ object PkNdsSaveEngine {
                 ByteArray(PK_SIZE)
             }
 
+            val targetGenNum = targetGen.generationNumber.coerceIn(4, 5)
+            val maxMove = targetGen.maxMoveId.takeIf { it > 0 } ?: if (isGen5) 559 else 467
+            val maxItem = targetGen.maxItemId.takeIf { it > 0 } ?: if (isGen5) 638 else 536
             val tid = mon.otId and 0xFFFF
             val sid = mon.otSid and 0xFFFF
+            val targetNature = mon.effectiveNature.coerceIn(0, 24)
             var pid = readLE32(base, 0x00)
             if (pid == 0L) {
-                val targetNature = mon.effectiveNature.coerceIn(0, 24)
                 pid = generatePid(tid, sid, targetNature, mon.isShiny)
             } else {
                 val pidLo = (pid and 0xFFFFL).toInt()
                 val pidHi = ((pid ushr 16) and 0xFFFFL).toInt()
                 val currentlyShiny = (tid xor sid xor pidLo xor pidHi) < 8
-                if (currentlyShiny != mon.isShiny) {
-                    pid = generatePid(tid, sid, mon.effectiveNature.coerceIn(0, 24), mon.isShiny)
+                val natureMismatch = !isGen5 && ((pid % 25L).toInt() != targetNature)
+                if (currentlyShiny != mon.isShiny || natureMismatch) {
+                    pid = generatePid(tid, sid, targetNature, mon.isShiny)
                 }
             }
+            val species = mon.nationalDex.coerceIn(1, targetGen.maxNationalDex.coerceAtLeast(493))
+            val safeAbility = PkSaveEngine.sanitizeAbilityForGeneration(mon.abilityId, targetGen)
+            val safeForm = PkSaveEngine.sanitizeFormForGeneration(species, mon.formId, targetGen)
+
             writeLE32(base, 0x00, pid)
             writeLE16(base, 0x04, 0) // sanity flags
-            writeLE16(base, 0x08, mon.nationalDex.coerceIn(1, targetGen.maxNationalDex.coerceAtLeast(649)))
-            writeLE16(base, 0x0A, mon.heldItem and 0xFFFF)
+            writeLE16(base, 0x08, species)
+            val safeItem = PkLegalityAndDataEngine.mapOrSanitizeItemForSaveGen(mon.heldItem, mon.sourceGen, targetGen)
+            writeLE16(base, 0x0A, safeItem and 0xFFFF)
             writeLE16(base, 0x0C, tid)
             writeLE16(base, 0x0E, sid)
-            val expToWrite = if (mon.exp > 0) mon.exp else PkSaveEngine.getExpForLevel(mon.nationalDex, mon.level)
+            val safeLevel = mon.level.coerceIn(1, 100)
+            val minExp = PkSaveEngine.getExpForLevel(species, safeLevel)
+            val maxExp = if (safeLevel >= 100) minExp else (PkSaveEngine.getExpForLevel(species, safeLevel + 1) - 1).coerceAtLeast(minExp)
+            val expToWrite = if (mon.exp in minExp..maxExp) mon.exp else minExp
             writeLE32(base, 0x10, expToWrite.toLong() and 0xFFFFFFFFL)
-            base[0x15] = (mon.abilityId and 0xFF).toByte()
+            if ((base[0x14].toInt() and 0xFF) == 0) base[0x14] = 70 // base friendship
+            base[0x15] = (safeAbility and 0xFF).toByte()
+            if (mon.language > 0) {
+                base[0x17] = mon.language.toByte()
+            } else if ((base[0x17].toInt() and 0xFF) == 0) {
+                base[0x17] = PkLegalityAndDataEngine.defaultLanguageForLocale().toByte()
+            }
 
-            base[0x18] = mon.evHp.coerceIn(0, 255).toByte()
-            base[0x19] = mon.evAtk.coerceIn(0, 255).toByte()
-            base[0x1A] = mon.evDef.coerceIn(0, 255).toByte()
-            base[0x1B] = mon.evSpd.coerceIn(0, 255).toByte()
-            base[0x1C] = mon.evSpa.coerceIn(0, 255).toByte()
-            base[0x1D] = mon.evSpdDef.coerceIn(0, 255).toByte()
+            val evs = intArrayOf(
+                mon.evHp.coerceIn(0, 255),
+                mon.evAtk.coerceIn(0, 255),
+                mon.evDef.coerceIn(0, 255),
+                mon.evSpd.coerceIn(0, 255),
+                mon.evSpa.coerceIn(0, 255),
+                mon.evSpdDef.coerceIn(0, 255)
+            )
+            var evSum = evs.sum()
+            if (evSum > 510) {
+                val scale = 510.0 / evSum.toDouble()
+                for (i in evs.indices) evs[i] = (evs[i] * scale).toInt().coerceIn(0, 255)
+                evSum = evs.sum()
+                var idx = 0
+                while (evSum > 510 && idx < evs.size) {
+                    val cut = minOf(evs[idx], evSum - 510)
+                    evs[idx] -= cut
+                    evSum -= cut
+                    idx++
+                }
+            }
+            for (i in 0..5) base[0x18 + i] = evs[i].toByte()
 
-            writeLE16(base, 0x28, mon.move1.coerceAtLeast(0))
-            writeLE16(base, 0x2A, mon.move2.coerceAtLeast(0))
-            writeLE16(base, 0x2C, mon.move3.coerceAtLeast(0))
-            writeLE16(base, 0x2E, mon.move4.coerceAtLeast(0))
+            val moves = intArrayOf(
+                if (mon.move1 in 1..maxMove) mon.move1 else 33,
+                if (mon.move2 in 1..maxMove) mon.move2 else 0,
+                if (mon.move3 in 1..maxMove) mon.move3 else 0,
+                if (mon.move4 in 1..maxMove) mon.move4 else 0
+            )
+            for (i in 0..3) {
+                writeLE16(base, 0x28 + i * 2, moves[i])
+                if (moves[i] > 0) {
+                    if ((base[0x30 + i].toInt() and 0xFF) == 0) {
+                        base[0x30 + i] = PkLegalityAndDataEngine.getMoveInfo(moves[i]).pp.coerceIn(5, 40).toByte()
+                    }
+                } else {
+                    base[0x30 + i] = 0
+                }
+            }
 
-            val iv32 = (mon.ivHp.toLong() and 0x1FL) or
-                ((mon.ivAtk.toLong() and 0x1FL) shl 5) or
-                ((mon.ivDef.toLong() and 0x1FL) shl 10) or
-                ((mon.ivSpd.toLong() and 0x1FL) shl 15) or
-                ((mon.ivSpa.toLong() and 0x1FL) shl 20) or
-                ((mon.ivSpdDef.toLong() and 0x1FL) shl 25)
+            val oldIv32 = readLE32(base, 0x38)
+            val preservedFlags = oldIv32 and 0xC0000000L
+            val iv32 = preservedFlags or
+                (mon.ivHp.coerceIn(0, 31).toLong()) or
+                (mon.ivAtk.coerceIn(0, 31).toLong() shl 5) or
+                (mon.ivDef.coerceIn(0, 31).toLong() shl 10) or
+                (mon.ivSpd.coerceIn(0, 31).toLong() shl 15) or
+                (mon.ivSpa.coerceIn(0, 31).toLong() shl 20) or
+                (mon.ivSpdDef.coerceIn(0, 31).toLong() shl 25)
             writeLE32(base, 0x38, iv32)
 
-            val prevFormByte = base[0x40].toInt() and 0x07
-            base[0x40] = (prevFormByte or ((mon.formId and 0x1F) shl 3)).toByte()
+            val safeGender = PkLegalityAndDataEngine.sanitizeGenderForSpecies(species, mon.gender)
+            val fatefulBit = base[0x40].toInt() and 0x01
+            base[0x40] = (fatefulBit or ((safeGender and 0x03) shl 1) or ((safeForm and 0x1F) shl 3)).toByte()
             if (isGen5) {
-                base[0x41] = mon.effectiveNature.coerceIn(0, 24).toByte()
+                base[0x41] = targetNature.toByte()
             }
 
             val nickBytes = if (isGen5) {
-                encodeGen5String(mon.displayName, 11)
+                encodeGen5String(mon.displayName.take(10), 11)
             } else {
-                encodeGen4String(mon.displayName, 11)
+                encodeGen4String(mon.displayName.take(10), 11)
             }
             System.arraycopy(nickBytes, 0, base, 0x48, nickBytes.size)
 
+            if (mon.originGame > 0) {
+                base[0x5F] = mon.originGame.toByte()
+            } else if ((base[0x5F].toInt() and 0xFF) == 0) {
+                base[0x5F] = when (targetGen) {
+                    PkSaveEngine.SaveGeneration.GEN4_DP -> 10
+                    PkSaveEngine.SaveGeneration.GEN4_PT -> 12
+                    PkSaveEngine.SaveGeneration.GEN4_HGSS -> 7
+                    PkSaveEngine.SaveGeneration.GEN5_BW -> 21
+                    PkSaveEngine.SaveGeneration.GEN5_B2W2 -> 23
+                    else -> 10
+                }.toByte()
+            }
+
+            // Coherent MetDate (0x7B..0x7D) — never write 0-0-2000!
+            if (mon.metYear in 2000..2099 && mon.metMonth in 1..12 && mon.metDay in 1..31) {
+                base[0x7B] = (mon.metYear - 2000).toByte()
+                base[0x7C] = mon.metMonth.toByte()
+                base[0x7D] = mon.metDay.toByte()
+            } else if ((base[0x7B].toInt() and 0xFF) == 0 || (base[0x7C].toInt() and 0xFF) == 0 || (base[0x7D].toInt() and 0xFF) == 0) {
+                val cal = java.util.Calendar.getInstance()
+                base[0x7B] = (cal.get(java.util.Calendar.YEAR) - 2000).coerceIn(1, 99).toByte()
+                base[0x7C] = (cal.get(java.util.Calendar.MONTH) + 1).coerceIn(1, 12).toByte()
+                base[0x7D] = cal.get(java.util.Calendar.DAY_OF_MONTH).coerceIn(1, 31).toByte()
+            }
+
+            // Coherent MetLocation (0x7E..0x7F)
+            if (mon.metLocation > 0) {
+                writeLE16(base, 0x7E, mon.metLocation)
+            } else if (readLE16(base, 0x7E) == 0) {
+                val defaultLoc = when (targetGen) {
+                    PkSaveEngine.SaveGeneration.GEN4_DP,
+                    PkSaveEngine.SaveGeneration.GEN4_PT -> 16   // Route 201 (Sinnoh)
+                    PkSaveEngine.SaveGeneration.GEN4_HGSS -> 149 // Route 29 (Johto)
+                    PkSaveEngine.SaveGeneration.GEN5_BW,
+                    PkSaveEngine.SaveGeneration.GEN5_B2W2 -> 14  // Route 1 (Unova)
+                    else -> 16
+                }
+                writeLE16(base, 0x7E, defaultLoc)
+            }
+
+            // Preserve Pokérus (0x82)
+            base[0x82] = (mon.pokerus and 0xFF).toByte()
+
             val otBytes = if (isGen5) {
-                encodeGen5String(mon.otName, 8)
+                encodeGen5String(mon.otName.ifBlank { "SF-EMU" }.take(7), 8)
             } else {
-                encodeGen4String(mon.otName, 8)
+                encodeGen4String(mon.otName.ifBlank { "SF-EMU" }.take(7), 8)
             }
             System.arraycopy(otBytes, 0, base, 0x68, otBytes.size)
 
-            base[0x83] = mon.pokeBall.coerceIn(1, 25).toByte()
+            when (targetGen) {
+                PkSaveEngine.SaveGeneration.GEN4_HGSS -> {
+                    if (mon.pokeBall in 17..24) {
+                        base[0x83] = 4.toByte()
+                        base[0x86] = mon.pokeBall.toByte()
+                    } else {
+                        base[0x83] = mon.pokeBall.coerceIn(1, 16).toByte()
+                        base[0x86] = 0
+                    }
+                }
+                PkSaveEngine.SaveGeneration.GEN4_DP,
+                PkSaveEngine.SaveGeneration.GEN4_PT -> {
+                    base[0x83] = mon.pokeBall.coerceIn(1, 16).toByte()
+                }
+                else -> {
+                    base[0x83] = mon.pokeBall.coerceIn(1, 25).toByte()
+                }
+            }
+            val metLvl = if ((base[0x84].toInt() and 0x7F) == 0) safeLevel else (base[0x84].toInt() and 0x7F)
+            base[0x84] = ((metLvl and 0x7F) or ((mon.otGender and 0x01) shl 7)).toByte()
             base
         }
         return encryptPk(dec)
@@ -632,6 +897,14 @@ object PkNdsSaveEngine {
 
     private fun generatePid(tid: Int, sid: Int, desiredNature: Int, shiny: Boolean): Long {
         if (shiny) {
+            var attempts = 0
+            while (attempts < 2000) {
+                val lo = Random.nextInt(0, 0x10000)
+                val hi = (tid xor sid xor lo) and 0xFFFF
+                val pid = ((hi.toLong() shl 16) or lo.toLong()) and 0xFFFFFFFFL
+                if ((pid % 25L).toInt() == desiredNature) return pid
+                attempts++
+            }
             val lo = Random.nextInt(0, 0x10000)
             val hi = (tid xor sid xor lo) and 0xFFFF
             return ((hi.toLong() shl 16) or lo.toLong()) and 0xFFFFFFFFL
@@ -691,6 +964,48 @@ object PkNdsSaveEngine {
             result[slot] = runCatching { decodePkToMonster(buf, gen, clampedBox, slot) }.getOrNull()
         }
         return result
+    }
+
+    /**
+     * Surgical single-slot write for NDS PK4/PK5 boxes.
+     * Leaves the other 29 slots in the box completely untouched bit-for-bit.
+     */
+    fun writeNdsSlot(
+        bytes: ByteArray,
+        gen: PkSaveEngine.SaveGeneration,
+        boxIndex: Int,
+        slotIndex: Int,
+        monster: UniversalMonster?
+    ): Boolean {
+        if (slotIndex !in 0 until SLOTS_PER_BOX) return false
+        val clampedBox = boxIndex.coerceIn(0, (gen.maxBoxes - 1).coerceAtLeast(0))
+        val base = getActiveSlotBase(bytes, gen)
+        val off = getBoxSlotOffset(base, gen, clampedBox, slotIndex)
+        if (off < 0 || off + PK_SIZE > bytes.size) return false
+        if (monster == null) {
+            bytes.fill(0, off, off + PK_SIZE)
+        } else {
+            val enc = encodeMonsterToEncryptedPk(monster, gen)
+            System.arraycopy(enc, 0, bytes, off, PK_SIZE)
+        }
+        recalculateChecksumsForBox(bytes, base, gen, clampedBox)
+        return true
+    }
+
+    fun verifyNdsSaveIntegrity(bytes: ByteArray, gen: PkSaveEngine.SaveGeneration): Boolean {
+        if (bytes.size < NDS_SAVE_SIZE) return false
+        val base = getActiveSlotBase(bytes, gen)
+        val layout = layoutForGen4(gen)
+        if (layout != null) {
+            return isValidGen4Slot(bytes, base, layout)
+        }
+        return when (gen) {
+            PkSaveEngine.SaveGeneration.GEN5_BW ->
+                isValidGen5Slot(bytes, base, BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET)
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 ->
+                isValidGen5Slot(bytes, base, B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET)
+            else -> false
+        }
     }
 
     fun writeNdsBox(

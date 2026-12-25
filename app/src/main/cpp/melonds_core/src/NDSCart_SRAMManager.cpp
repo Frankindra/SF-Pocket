@@ -186,6 +186,18 @@ bool NeedsFlush()
     return FlushVersion != PreviousFlushVersion;
 }
 
+void DiscardPendingFlush()
+{
+#ifndef __LIBRETRO__
+    Platform::Mutex_Lock(SecondaryBufferLock);
+#endif
+    PreviousFlushVersion = FlushVersion;
+    TimeAtLastFlushRequest = 0;
+#ifndef __LIBRETRO__
+    Platform::Mutex_Unlock(SecondaryBufferLock);
+#endif
+}
+
 void UpdateBuffer(u8* src, s32 srcLength)
 {
     if (!src || srcLength != Length) return;

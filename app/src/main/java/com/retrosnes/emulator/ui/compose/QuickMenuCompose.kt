@@ -1,6 +1,7 @@
 package com.retrosnes.emulator.ui.compose
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,11 +20,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.retrosnes.emulator.R
 import com.retrosnes.emulator.gl.AspectRatio
 import com.retrosnes.emulator.gl.ShaderType
@@ -96,6 +107,13 @@ data class QuickMenuCallbacks(
     val onOpenAbout: () -> Unit = {}
 )
 
+data class SaveStateSlotInfo(
+    val slot: Int,
+    val exists: Boolean,
+    val timestampMs: Long = 0L,
+    val thumbnailPath: String? = null
+)
+
 data class QuickMenuSnapshot(
     val console: ConsoleType,
     val gameTitle: String,
@@ -138,7 +156,8 @@ data class QuickMenuSnapshot(
     val volumePercent: Int,
     val hapticEnabled: Boolean,
     val hudVisible: Boolean = false,
-    val isLinkActive: Boolean
+    val isLinkActive: Boolean,
+    val stateSlots: List<SaveStateSlotInfo> = emptyList()
 )
 
 /**
@@ -296,23 +315,112 @@ private fun GameTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
         PocketPanel {
             (0..2).forEach { slot ->
                 if (slot > 0) PocketDivider()
+                val slotInfo = s.stateSlots.firstOrNull { it.slot == slot }
+                    ?: SaveStateSlotInfo(slot = slot, exists = false)
+                val thumbBmp by produceState<Bitmap?>(
+                    initialValue = null,
+                    key1 = slotInfo.thumbnailPath,
+                    key2 = slotInfo.timestampMs
+                ) {
+                    val path = slotInfo.thumbnailPath
+                    value = if (slotInfo.exists && !path.isNullOrBlank()) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val f = File(path)
+                                if (f.exists() && f.length() > 0L) BitmapFactory.decodeFile(f.absolutePath) else null
+                            }.getOrNull()
+                        }
+                    } else null
+                }
+                val dateLabel = remember(slotInfo.exists, slotInfo.timestampMs) {
+                    if (slotInfo.exists && slotInfo.timestampMs > 0L) {
+                        runCatching {
+                            SimpleDateFormat("dd MMM • HH:mm", Locale.getDefault()).format(Date(slotInfo.timestampMs))
+                        }.getOrDefault("")
+                    } else ""
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.qm_slot_n, slot + 1),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SFPocketColors.TextPrimary,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 64.dp, height = 42.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (slotInfo.exists) SFPocketColors.SurfaceElevated
+                                else SFPocketColors.SurfaceCanvas.copy(alpha = 0.7f)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = thumbBmp
+                        if (bmp != null && !bmp.isRecycled) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = stringResource(R.string.qm_slot_n, slot + 1),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else if (slotInfo.exists) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bookmark,
+                                contentDescription = null,
+                                tint = SFPocketColors.AccentCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.CropFree,
+                                contentDescription = null,
+                                tint = SFPocketColors.TextMuted.copy(alpha = 0.5f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.qm_slot_n, slot + 1),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (slotInfo.exists) SFPocketColors.TextPrimary else SFPocketColors.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (slotInfo.exists) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(SFPocketColors.AccentCyan)
+                                )
+                            }
+                        }
+                        Text(
+                            text = when {
+                                !slotInfo.exists -> stringResource(R.string.qm_slot_empty)
+                                dateLabel.isNotBlank() -> dateLabel
+                                else -> stringResource(R.string.qm_slot_occupied)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.5.sp,
+                            color = if (slotInfo.exists) SFPocketColors.AccentCyan.copy(alpha = 0.9f) else SFPocketColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     FilledTonalButton(
                         onClick = { cb.onSaveStateSlot(slot) },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = SFPocketColors.AccentCyan.copy(alpha = 0.16f),
                             contentColor = SFPocketColors.AccentCyan
@@ -320,23 +428,26 @@ private fun GameTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.heightIn(min = 34.dp)
                     ) {
-                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.common_save), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.common_save), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     FilledTonalButton(
                         onClick = { cb.onLoadStateSlot(slot) },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        enabled = slotInfo.exists,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = SFPocketColors.AccentSuccess.copy(alpha = 0.16f),
-                            contentColor = SFPocketColors.AccentSuccess
+                            contentColor = SFPocketColors.AccentSuccess,
+                            disabledContainerColor = SFPocketColors.SurfaceElevated.copy(alpha = 0.45f),
+                            disabledContentColor = SFPocketColors.TextMuted.copy(alpha = 0.55f)
                         ),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.heightIn(min = 34.dp)
                     ) {
-                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.common_load), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.common_load), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

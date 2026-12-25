@@ -50,6 +50,8 @@
     <string name="lib_choose_folder">Seleccionar carpeta de ROMs</string>
     <string name="lib_tab_all">TODAS</string>
     <string name="lib_tab_favorites">★ FAVORITOS</string>
+    <string name="lib_section_recent">Recientes</string>
+    <string name="lib_section_all_az">Todos A–Z</string>
     <string name="lib_empty_title">Tu biblioteca está vacía</string>
     <string name="lib_empty_search">Sin coincidencias para \"%1$s\"</string>
     <string name="lib_empty_console">No hay juegos de %1$s</string>
@@ -94,6 +96,8 @@
     <string name="qm_ff_4x">Velocidad: 4x</string>
     <string name="qm_slots_title">Ranuras rápidas (Save States)</string>
     <string name="qm_slot_n">Ranura %1$d</string>
+    <string name="qm_slot_empty">Vacía</string>
+    <string name="qm_slot_occupied">Ocupada</string>
     <string name="qm_tools_title">Herramientas del juego</string>
     <string name="qm_psx_disc">Cambiar disco PSX</string>
     <string name="qm_psx_disc_sub">Disco %1$d / %2$d • Expulsar e insertar</string>
@@ -250,7 +254,7 @@
 
     <!-- PK-Vault XML y etiquetas clave -->
     <string name="pkv_title">PK-VAULT • BANCO Y LABORATORIO</string>
-    <string name="pkv_subtitle">Transferencia Segura y Legalidad (GB / GBC / GBA / NDS)</string>
+    <string name="pkv_subtitle">Transferencia Segura y Legalidad (GB / GBC / GBA / NDS / 3DS)</string>
     <string name="pkv_subtitle_vault_only">Modo Bóveda (abre un juego Pokémon para transferir)</string>
     <string name="pkv_status_vault_only">Modo Bóveda • Solo banco local (sin juego activo).</string>
     <string name="pkv_view_dual">VISTA: DUAL</string>
@@ -363,4 +367,20 @@
     <string name="qm_3ds_encrypted_error">Esta ROM de 3DS está cifrada. Usa una versión descifrada.</string>
     <string name="n3ds_installing_cia">Instalando título de 3DS…</string>
     <string name="pkv_3ds_saved_restart_notice">Partida 3DS actualizada. Reinicia o reabre el juego para recargarla.</string>
+    <string name="pkv_restore_bak">RESTAURAR .BAK</string>
+    <string name="pkv_restore_bak_title">¿Restaurar respaldo (.bak)?</string>
+    <string name="pkv_restore_bak_msg">Esto revertirá \"%1$s\" al respaldo automático creado antes de editar en PK-Vault.</string>
+    <string name="pkv_restore_bak_done">Respaldo restaurado y verificado para \"%1$s\".</string>
+    <string name="pkv_write_aborted_integrity">Escritura abortada: la verificación previa de integridad falló. Tu partida y la Bóveda NO fueron modificadas.</string>
+    <string name="pkv_restarting_game_notice">Reiniciando juego para cargar la partida actualizada...</string>
+    <string name="pkv_meta_gender_btn">GÉNERO: --</string>
+    <string name="pkv_meta_pkrs_btn">PKRS: NO</string>
+    <string name="pkv_meta_origin_btn">ORIGEN / FECHA</string>
+    <string name="pkv_meta_editor_title">Origen, Fecha, Idioma y Forma</string>
+    <string name="pkv_meta_today">HOY</string>
+    <string name="pkv_meta_save">Aplicar</string>
+    <string name="pkv_meta_date_label">Fecha de encuentro (Año / Mes / Día):</string>
+    <string name="pkv_meta_lang_label">Idioma / Región:</string>
+    <string name="pkv_meta_ability_label">ID Habilidad (máx %1$d):</string>
+    <string name="pkv_meta_form_label">ID Forma (0 = base):</string>
 </resources>

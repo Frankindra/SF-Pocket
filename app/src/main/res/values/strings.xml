@@ -50,6 +50,8 @@
     <string name="lib_choose_folder">Select ROMs folder</string>
     <string name="lib_tab_all">ALL</string>
     <string name="lib_tab_favorites">★ FAVORITES</string>
+    <string name="lib_section_recent">Recent</string>
+    <string name="lib_section_all_az">All A–Z</string>
     <string name="lib_empty_title">Your library is empty</string>
     <string name="lib_empty_search">No matches for \"%1$s\"</string>
     <string name="lib_empty_console">No games found for %1$s</string>
@@ -94,6 +96,8 @@
     <string name="qm_ff_4x">Speed: 4x</string>
     <string name="qm_slots_title">Quick Save Slots</string>
     <string name="qm_slot_n">Slot %1$d</string>
+    <string name="qm_slot_empty">Empty</string>
+    <string name="qm_slot_occupied">Saved</string>
     <string name="qm_tools_title">Game Tools</string>
     <string name="qm_psx_disc">Swap PSX Disc</string>
     <string name="qm_psx_disc_sub">Disc %1$d / %2$d • Eject &amp; insert</string>
@@ -250,7 +254,7 @@
 
     <!-- PK-Vault XML & Key Labels -->
     <string name="pkv_title">PK-VAULT • BANK &amp; LAB</string>
-    <string name="pkv_subtitle">Safe Transfers &amp; Legality (GB / GBC / GBA / NDS)</string>
+    <string name="pkv_subtitle">Safe Transfers &amp; Legality (GB / GBC / GBA / NDS / 3DS)</string>
     <string name="pkv_subtitle_vault_only">Vault Mode (open a Pokémon game to transfer)</string>
     <string name="pkv_status_vault_only">Vault Mode • Local bank only (no active game).</string>
     <string name="pkv_view_dual">VIEW: DUAL</string>
@@ -363,4 +367,20 @@
     <string name="qm_3ds_encrypted_error">This 3DS ROM is encrypted. Please use a decrypted ROM.</string>
     <string name="n3ds_installing_cia">Installing 3DS title…</string>
     <string name="pkv_3ds_saved_restart_notice">3DS save updated. Reset or reopen the game to reload it.</string>
+    <string name="pkv_restore_bak">RESTORE .BAK</string>
+    <string name="pkv_restore_bak_title">Restore Backup (.bak)?</string>
+    <string name="pkv_restore_bak_msg">This will revert \"%1$s\" to the automatic backup created before your PK-Vault edits.</string>
+    <string name="pkv_restore_bak_done">Backup restored and verified for \"%1$s\".</string>
+    <string name="pkv_write_aborted_integrity">Write aborted: pre-write integrity verification failed. Your save file and Vault were NOT modified.</string>
+    <string name="pkv_restarting_game_notice">Reloading game with updated save...</string>
+    <string name="pkv_meta_gender_btn">GENDER: --</string>
+    <string name="pkv_meta_pkrs_btn">PKRS: NO</string>
+    <string name="pkv_meta_origin_btn">ORIGIN / DATE</string>
+    <string name="pkv_meta_editor_title">Origin, Date, Language &amp; Form</string>
+    <string name="pkv_meta_today">TODAY</string>
+    <string name="pkv_meta_save">Apply</string>
+    <string name="pkv_meta_date_label">Met Date (Year / Month / Day):</string>
+    <string name="pkv_meta_lang_label">Language / Region:</string>
+    <string name="pkv_meta_ability_label">Ability ID (max %1$d):</string>
+    <string name="pkv_meta_form_label">Form ID (0 = base):</string>
 </resources>

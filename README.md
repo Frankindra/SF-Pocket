@@ -1,13 +1,13 @@
 # SF-Pocket
 
-> **v0.0.4 (Alpha)** — Fourth public alpha release adding **PSP (PPSSPP)** and **Nintendo 3DS (Azahar RF + embedded Turnip Adreno Vulkan driver)**, **PK-Vault Gen 1–7 (up to #807 Zeraora)** with live zero-copyright ROM sprite/text extraction & ROM-header detection, automatic 3DS/PSP embedded covers, and Library-first startup with floating Resume button.
+> **v0.0.5 (Alpha)** — Fifth public alpha release with verified **PK-Vault Gen 1–7 cross-generation transfers (Yellow → Ultra Moon)** powered by pure-Kotlin **3DS `MemeCrypto` V1** signing, exact per-sub-version legality caps, full metadata editing (Gender, Pokérus, Origin, Met Date), per-game **NDS (`melonDS`)** save routing with safe legacy migration, **save-state slot thumbnails & timestamps**, dynamic Library console tabs / Top-6 Recent Games / right-side A–Z jump bar, and redesigned **PSP UMD** cartridges.
 
 Independent multi-system retro handheld emulator for Android, built with **Jetpack Compose (Obsidian & Crystal)** UI, tactile skins with **Crystal** color palettes, and responsive layouts for **portrait, square (1:1), and landscape** screens.
 
 ## Download
 
 Get the latest APK from **[Releases](https://github.com/Frankindra/SF-Pocket/releases)**:
-- File: `SF-Pocket-v0.0.4-alpha.apk` (`~51.6 MB`)
+- File: `SF-Pocket-v0.0.5-alpha.apk` (`~51.65 MB`)
 - Requirements: **Android 7.0+ (API 24)**, **64-bit (`arm64-v8a`)** (3DS with embedded Turnip Adreno Vulkan driver recommended on **Android 10+ / API 29+**)
 
 ## Supported Systems
@@ -26,11 +26,11 @@ Powered by open-source Libretro cores and Azahar RF:
 
 ## Key Features
 
-- **Unified Library & Favorites:** All 10 consoles in one grid with Library-first startup, floating Resume Play button, dynamic **Favorites** tab, golden cartridge frames, automatic embedded icon extraction for NDS / 3DS / PSP plus hybrid online/offline cover scraping, and home-screen cartridge shortcuts.
+- **Unified Library & Favorites:** All 10 consoles in one grid with Library-first startup, floating Resume Play button, dynamic console tabs (hides consoles with 0 ROMs), Top-6 Recent Games pinned in the All tab, right-side A–Z fast-jump bar, dynamic **Favorites** tab, golden cartridge frames, redesigned **PSP UMD** cartridges, automatic embedded icon extraction for NDS / 3DS / PSP plus hybrid online/offline cover scraping, home-screen cartridge shortcuts, and **save-state slot mini-thumbnails & timestamps** (3 slots per game).
 - **Obsidian & Crystal Skins:** Classic and Crystal translucent skins across all 10 consoles (including New 3DS C-Stick and decoupled D-Pad/analog on PSP & 3DS) with portrait, 1:1, and landscape adaptation, live 3DS screen rotation & swapchain rebuild, and cutout-safe headers.
 - **Multiplayer:** Local Cable Link (GB / GBA / NDS) and Wi-Fi rooms with 4-digit PIN (omitted from single-player PSP/3DS menus).
 - **Peripherals:** NES Zapper, SNES Mouse, GB Palette/RTC/Rumble/Printer/Tilt (mutually exclusive Printer & Rumble), GBA Solar & Tilt sensors, NDS Microphone & Firmware Language, and **N64 Controller Pak** (`Auto`, `Rumble Pak`, `Controller Pak`, `Transfer Pak` mounting real GB/GBC `.sav` files with RTC-safe sync; built-in 4 MB Expansion Pak).
-- **PK-Vault:** Local Pokémon bank & legality lab supporting **Gen 1–7 (up to #807 Zeraora)** across GB / GBC / GBA / NDS / 3DS (`.cci`, `.3ds`, `.zcci`, `.cia`) with live zero-copyright ROM icon extraction (`BCLIM`/`BFLIM`, Seekable `Z3DS`, ExeFS `.code` species table), dynamic ES/EN move & item GameText extraction, exact 807-species EXP curves, Gen 6/7 Mega Stone & Z-Crystal legality rules, and strict ROM-header & save-signature detection.
+- **PK-Vault:** Zero-corruption local Pokémon bank & legality lab verified across **Gen 1–7 (Yellow → Ultra Moon, up to #807 Zeraora)** on GB / GBC / GBA / NDS / 3DS (`.cci`, `.3ds`, `.zcci`, `.cia`). Includes pure-Kotlin **3DS `MemeCrypto` V1** signing, surgical single-slot writes, pre-write RAM verification, automatic `.bak` backups with one-tap Restore, safe game auto-restart after edits, exact per-sub-version species/move/ability/item caps, full metadata editor (Gender, Pokérus, Origin, Met Date), per-game **NDS (`melonDS`)** save routing with safe legacy migration, live zero-copyright ROM icon extraction (`BCLIM`/`BFLIM`, Seekable `Z3DS`, ExeFS `.code` species table), dynamic ES/EN move & item GameText extraction, exact 807-species EXP curves, and strict ROM-header & save-signature detection.
 - **RetroAchievements:** On-demand local cache with optional RA account login.
 - **Pocket Buddy (`:pocketbuddy`):** Independent silent virtual companion module with 20 original species, progression, monochrome accessories, and two touch mini-games.
 - **Genuine Fast-Forward (`1x / 2x / 4x`) & Performance:** Multi-step frame pacing across all supported consoles (60/90/120 Hz) with skipped video/audio copy on intermediate frames, ARM64 NEON SIMD `RGB565`/`XRGB8888` conversion, Zero-GC touch overlay, R8 minification, resource shrinking, lossless/high-quality WebP assets, and low-latency Wi-Fi Netplay.

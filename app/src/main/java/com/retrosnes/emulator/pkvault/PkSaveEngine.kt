@@ -543,21 +543,174 @@ object PkSaveEngine {
         val slotsPerBox: Int,
         val maxNationalDex: Int,
         val isNds: Boolean,
-        val displayName: String
+        val displayName: String,
+        val maxMoveId: Int = 0,
+        val maxAbilityId: Int = 0,
+        val maxItemId: Int = 0,
+        val maxBallId: Int = 4
     ) {
-        GEN1(1, 12, 20, 151, false, "Gen 1 (RB/Y)"),
-        GEN2(2, 14, 20, 251, false, "Gen 2 (G/S/C)"),
-        GEN3(3, 14, 30, 386, false, "Gen 3 (R/S/E/FR/LG)"),
-        GEN4_DP(4, 18, 30, 493, true, "Gen 4 (D/P)"),
-        GEN4_PT(4, 18, 30, 493, true, "Gen 4 (Platino)"),
-        GEN4_HGSS(4, 18, 30, 493, true, "Gen 4 (HG/SS)"),
-        GEN5_BW(5, 24, 30, 649, true, "Gen 5 (B/N)"),
-        GEN5_B2W2(5, 24, 30, 649, true, "Gen 5 (B2/N2)"),
-        GEN6_XY(6, 31, 30, 721, true, "Gen 6 (X/Y)"),
-        GEN6_ORAS(6, 31, 30, 721, true, "Gen 6 (OR/AS)"),
-        GEN7_SM(7, 32, 30, 807, true, "Gen 7 (S/M)"),
-        GEN7_USUM(7, 32, 30, 807, true, "Gen 7 (US/UM)"),
-        UNKNOWN(0, 14, 30, 0, false, "Desconocida")
+        GEN1(1, 12, 20, 151, false, "Gen 1 (RB/Y)", maxMoveId = 165, maxAbilityId = 0, maxItemId = 0, maxBallId = 4),
+        GEN2(2, 14, 20, 251, false, "Gen 2 (G/S/C)", maxMoveId = 251, maxAbilityId = 0, maxItemId = 255, maxBallId = 4),
+        GEN3(3, 14, 30, 386, false, "Gen 3 (R/S/E/FR/LG)", maxMoveId = 354, maxAbilityId = 77, maxItemId = 376, maxBallId = 12),
+        GEN4_DP(4, 18, 30, 493, true, "Gen 4 (D/P)", maxMoveId = 467, maxAbilityId = 123, maxItemId = 464, maxBallId = 16),
+        GEN4_PT(4, 18, 30, 493, true, "Gen 4 (Platino)", maxMoveId = 467, maxAbilityId = 123, maxItemId = 467, maxBallId = 16),
+        GEN4_HGSS(4, 18, 30, 493, true, "Gen 4 (HG/SS)", maxMoveId = 467, maxAbilityId = 123, maxItemId = 536, maxBallId = 24),
+        GEN5_BW(5, 24, 30, 649, true, "Gen 5 (B/N)", maxMoveId = 559, maxAbilityId = 164, maxItemId = 626, maxBallId = 25),
+        GEN5_B2W2(5, 24, 30, 649, true, "Gen 5 (B2/N2)", maxMoveId = 559, maxAbilityId = 164, maxItemId = 638, maxBallId = 25),
+        GEN6_XY(6, 31, 30, 721, true, "Gen 6 (X/Y)", maxMoveId = 617, maxAbilityId = 188, maxItemId = 717, maxBallId = 25),
+        GEN6_ORAS(6, 31, 30, 721, true, "Gen 6 (OR/AS)", maxMoveId = 621, maxAbilityId = 191, maxItemId = 775, maxBallId = 25),
+        GEN7_SM(7, 32, 30, 802, true, "Gen 7 (S/M)", maxMoveId = 719, maxAbilityId = 232, maxItemId = 920, maxBallId = 26),
+        GEN7_USUM(7, 32, 30, 807, true, "Gen 7 (US/UM)", maxMoveId = 728, maxAbilityId = 233, maxItemId = 959, maxBallId = 26),
+        UNKNOWN(0, 14, 30, 0, false, "Desconocida", maxMoveId = 0, maxAbilityId = 0, maxItemId = 0, maxBallId = 0)
+    }
+
+    private val ALOLAN_BASE_SPECIES = setOf(
+        19, 20, 26, 27, 28, 37, 38, 50, 51, 52, 53, 74, 75, 76, 88, 89, 103, 105
+    )
+
+    /**
+     * Normalizes species formId so a Pokémon transferred into an earlier generation or sub-version
+     * never carries an unsupported form that could freeze/crash box rendering.
+     */
+    fun sanitizeFormForGeneration(species: Int, formId: Int, targetGen: SaveGeneration): Int {
+        if (formId <= 0) return 0
+        if (targetGen.generationNumber <= 3) {
+            return if (targetGen == SaveGeneration.GEN2 && species == 201) formId.coerceIn(0, 25) else 0
+        }
+        return when (targetGen) {
+            SaveGeneration.GEN4_DP -> {
+                when (species) {
+                    172, 479, 487, 492 -> 0
+                    201 -> formId.coerceIn(0, 27)
+                    351 -> formId.coerceIn(0, 3)
+                    386 -> formId.coerceIn(0, 3)
+                    412, 413 -> formId.coerceIn(0, 2)
+                    422, 423 -> formId.coerceIn(0, 1)
+                    493 -> formId.coerceIn(0, 16)
+                    else -> 0
+                }
+            }
+            SaveGeneration.GEN4_PT -> {
+                when (species) {
+                    172 -> 0
+                    201 -> formId.coerceIn(0, 27)
+                    351, 386 -> formId.coerceIn(0, 3)
+                    412, 413 -> formId.coerceIn(0, 2)
+                    422, 423, 487, 492 -> formId.coerceIn(0, 1)
+                    479 -> formId.coerceIn(0, 5)
+                    493 -> formId.coerceIn(0, 16)
+                    else -> 0
+                }
+            }
+            SaveGeneration.GEN4_HGSS -> {
+                when (species) {
+                    172 -> formId.coerceIn(0, 1)
+                    201 -> formId.coerceIn(0, 27)
+                    351, 386 -> formId.coerceIn(0, 3)
+                    412, 413 -> formId.coerceIn(0, 2)
+                    422, 423, 487, 492 -> formId.coerceIn(0, 1)
+                    479 -> formId.coerceIn(0, 5)
+                    493 -> formId.coerceIn(0, 16)
+                    else -> 0
+                }
+            }
+            SaveGeneration.GEN5_BW -> {
+                when (species) {
+                    172, 641, 642, 645, 646, 647 -> 0
+                    201 -> formId.coerceIn(0, 27)
+                    351, 386 -> formId.coerceIn(0, 3)
+                    412, 413 -> formId.coerceIn(0, 2)
+                    422, 423, 487, 492, 550, 555, 648 -> formId.coerceIn(0, 1)
+                    479 -> formId.coerceIn(0, 5)
+                    493 -> formId.coerceIn(0, 16)
+                    585, 586 -> formId.coerceIn(0, 3)
+                    649 -> formId.coerceIn(0, 4)
+                    else -> 0
+                }
+            }
+            SaveGeneration.GEN5_B2W2 -> {
+                when (species) {
+                    172 -> 0
+                    201 -> formId.coerceIn(0, 27)
+                    351, 386 -> formId.coerceIn(0, 3)
+                    412, 413, 646 -> formId.coerceIn(0, 2)
+                    422, 423, 487, 492, 550, 555, 641, 642, 645, 647, 648 -> formId.coerceIn(0, 1)
+                    479 -> formId.coerceIn(0, 5)
+                    493 -> formId.coerceIn(0, 16)
+                    585, 586 -> formId.coerceIn(0, 3)
+                    649 -> formId.coerceIn(0, 4)
+                    else -> 0
+                }
+            }
+            SaveGeneration.GEN6_XY -> {
+                if (species in ALOLAN_BASE_SPECIES) return 0
+                when (species) {
+                    25, 172, 720 -> 0
+                    666 -> formId.coerceIn(0, 19)
+                    676 -> formId.coerceIn(0, 9)
+                    678, 681 -> formId.coerceIn(0, 1)
+                    710, 711 -> formId.coerceIn(0, 3)
+                    493 -> formId.coerceIn(0, 17)
+                    646 -> formId.coerceIn(0, 2)
+                    641, 642, 645, 647, 648, 487, 492, 550, 555, 422, 423 -> formId.coerceIn(0, 1)
+                    479 -> formId.coerceIn(0, 5)
+                    351, 386, 585, 586 -> formId.coerceIn(0, 3)
+                    412, 413 -> formId.coerceIn(0, 2)
+                    201 -> formId.coerceIn(0, 27)
+                    649 -> formId.coerceIn(0, 4)
+                    else -> if (formId in 1..1) formId else 0
+                }
+            }
+            SaveGeneration.GEN6_ORAS -> {
+                if (species in ALOLAN_BASE_SPECIES) return 0
+                when (species) {
+                    25 -> formId.coerceIn(0, 6)
+                    720 -> formId.coerceIn(0, 1)
+                    172 -> 0
+                    666 -> formId.coerceIn(0, 19)
+                    676 -> formId.coerceIn(0, 9)
+                    678, 681 -> formId.coerceIn(0, 1)
+                    710, 711 -> formId.coerceIn(0, 3)
+                    493 -> formId.coerceIn(0, 17)
+                    646 -> formId.coerceIn(0, 2)
+                    641, 642, 645, 647, 648, 487, 492, 550, 555, 422, 423 -> formId.coerceIn(0, 1)
+                    479 -> formId.coerceIn(0, 5)
+                    351, 386, 585, 586 -> formId.coerceIn(0, 3)
+                    412, 413 -> formId.coerceIn(0, 2)
+                    201 -> formId.coerceIn(0, 27)
+                    649 -> formId.coerceIn(0, 4)
+                    else -> if (formId in 1..1) formId else 0
+                }
+            }
+            SaveGeneration.GEN7_SM -> {
+                when (species) {
+                    25 -> if (formId in 1..6) formId else 0 // Cap Pikachu 1..6 only (no Partner Cap 7 or Cosplay)
+                    744, 800 -> 0 // Own Tempo Rockruff & fused Necrozma are USUM-only
+                    745 -> if (formId >= 2) 0 else formId // Dusk Lycanroc is USUM-only
+                    105 -> if (formId >= 2) 0 else formId // Totem Marowak is USUM-only
+                    738, 743, 752, 777, 784 -> 0 // USUM-only Totem forms
+                    else -> formId.coerceIn(0, 27)
+                }
+            }
+            SaveGeneration.GEN7_USUM -> {
+                when (species) {
+                    25 -> formId.coerceIn(0, 7)
+                    744 -> formId.coerceIn(0, 1)
+                    745 -> formId.coerceIn(0, 2)
+                    800 -> formId.coerceIn(0, 3)
+                    else -> formId.coerceIn(0, 27)
+                }
+            }
+            else -> 0
+        }
+    }
+
+    /**
+     * Ensures abilityId is never 0 (in Gen 3+) and never exceeds the target sub-version's maxAbilityId.
+     */
+    fun sanitizeAbilityForGeneration(abilityId: Int, targetGen: SaveGeneration): Int {
+        if (targetGen.maxAbilityId <= 0) return 0
+        return if (abilityId in 1..targetGen.maxAbilityId) abilityId else 1
     }
 
     private val MAINLINE_GB_EXACT_TITLES = setOf(
@@ -650,12 +803,16 @@ object PkSaveEngine {
         if (!saveFile.exists()) return SaveGeneration.UNKNOWN
         val len = saveFile.length()
         return when (len) {
-            32768L, 32768L + 44L, 32768L + 48L, 65536L,
-            in 131072L..(131072L + 64L),
             Pk3dsSaveEngine.SIZE_XY.toLong(),
             Pk3dsSaveEngine.SIZE_ORAS.toLong(),
             Pk3dsSaveEngine.SIZE_SM.toLong(),
-            Pk3dsSaveEngine.SIZE_USUM.toLong(),
+            Pk3dsSaveEngine.SIZE_USUM.toLong() -> {
+                val bytes = ByteArray(len.toInt())
+                saveFile.inputStream().use { it.read(bytes) }
+                Pk3dsSaveEngine.detect3dsGeneration(bytes, saveFile)
+            }
+            32768L, 32768L + 44L, 32768L + 48L, 65536L,
+            in 131072L..(131072L + 64L),
             524288L -> {
                 val bytes = ByteArray(len.toInt())
                 saveFile.inputStream().use { it.read(bytes) }
@@ -709,6 +866,10 @@ object PkSaveEngine {
         }
         val storedChk = (bytes[0x2D69].toInt() and 0xFF) or ((bytes[0x2D6A].toInt() and 0xFF) shl 8)
         if (sum == storedChk && sum != 0) return true
+        if (bytes.size >= 0x7E6F) {
+            val storedChk2 = (bytes[0x7E6D].toInt() and 0xFF) or ((bytes[0x7E6E].toInt() and 0xFF) shl 8)
+            if (sum == storedChk2 && sum != 0) return true
+        }
 
         var sumCrystal = 0
         for (i in 0x2009..0x2B82) {
@@ -716,6 +877,8 @@ object PkSaveEngine {
         }
         val storedCrystalChk = (bytes[0x2D0D].toInt() and 0xFF) or ((bytes[0x2D0E].toInt() and 0xFF) shl 8)
         if (sumCrystal == storedCrystalChk && sumCrystal != 0) return true
+        val storedCrystalChk2 = (bytes[0x1F0D].toInt() and 0xFF) or ((bytes[0x1F0E].toInt() and 0xFF) shl 8)
+        if (sumCrystal == storedCrystalChk2 && sumCrystal != 0) return true
 
         // Japanese G/S checksum (0x2009..0x2C8B -> 0x2D0D)
         var sumJpGs = 0
@@ -742,8 +905,9 @@ object PkSaveEngine {
                 } else 0
             }
             SaveGeneration.GEN2 -> {
-                if (saveBytes.size > 0x2724) {
-                    (saveBytes[0x2724].toInt() and 0xFF).coerceIn(0, 13)
+                val curBoxOff = if (isCrystalSave(saveBytes)) 0x2700 else 0x2724
+                if (saveBytes.size > curBoxOff) {
+                    (saveBytes[curBoxOff].toInt() and 0xFF).coerceIn(0, 13)
                 } else 0
             }
             SaveGeneration.GEN3 -> {
@@ -825,6 +989,24 @@ object PkSaveEngine {
         return 12345
     }
 
+    fun getGen2PlayerName(saveBytes: ByteArray): String {
+        if (saveBytes.size >= 0x2016) {
+            val primary = RetroCharset.decodeGen12String(saveBytes, 0x200B, 11)
+            if (!isGenericPlaceholderTrainerName(primary)) {
+                return primary
+            }
+        }
+        return "GOLD"
+    }
+
+    fun getGen2PlayerId(saveBytes: ByteArray): Int {
+        if (saveBytes.size >= 0x200B) {
+            val id = ((saveBytes[0x2009].toInt() and 0xFF) shl 8) or (saveBytes[0x200A].toInt() and 0xFF)
+            if (id != 0) return id
+        }
+        return 12345
+    }
+
     fun getGen3PlayerName(saveBytes: ByteArray): String {
         val blockOffset = getActiveGen3BlockStart(saveBytes)
         for (sec in 0..13) {
@@ -845,6 +1027,28 @@ object PkSaveEngine {
             }
         }
         return 12345
+    }
+
+    fun getGen3PlayerSid(saveBytes: ByteArray): Int {
+        val blockOffset = getActiveGen3BlockStart(saveBytes)
+        for (sec in 0..13) {
+            val off = blockOffset + (sec * 4096)
+            if (off + 4096 <= saveBytes.size && readLE16(saveBytes, off + 0x0FF4) == 0) {
+                return readLE16(saveBytes, off + 0x000C)
+            }
+        }
+        return 0
+    }
+
+    fun getGen3PlayerGender(saveBytes: ByteArray): Int {
+        val blockOffset = getActiveGen3BlockStart(saveBytes)
+        for (sec in 0..13) {
+            val off = blockOffset + (sec * 4096)
+            if (off + 4096 <= saveBytes.size && readLE16(saveBytes, off + 0x0FF4) == 0) {
+                return saveBytes[off + 0x0008].toInt() and 0x01
+            }
+        }
+        return 0
     }
 
     /**
@@ -1180,9 +1384,26 @@ object PkSaveEngine {
 
     private const val GEN2_BOX_SIZE = 1102
 
+    private fun getGen2ActiveBoxOffset(saveBytes: ByteArray): Int {
+        return if (isCrystalSave(saveBytes)) 0x2D10 else 0x2D6C
+    }
+
     fun readGen2Box(saveBytes: ByteArray, boxIndex: Int): List<UniversalMonster?> {
         val result = MutableList<UniversalMonster?>(30) { null }
-        val boxOffset = getGen2BoxOffset(boxIndex)
+        val idx = boxIndex.coerceIn(0, 13)
+        val activeBox = getActiveBoxIndex(saveBytes, SaveGeneration.GEN2)
+        val bankOffset = getGen2BoxOffset(idx)
+        val activeOffset = getGen2ActiveBoxOffset(saveBytes)
+        // Prefer main bank box (matches PKHeX SAV2 behavior); fall back to sBox if bank slot looks empty
+        val boxOffset = if (bankOffset + GEN2_BOX_SIZE <= saveBytes.size &&
+            (saveBytes[bankOffset].toInt() and 0xFF) in 1..20
+        ) {
+            bankOffset
+        } else if (idx == activeBox && activeOffset + GEN2_BOX_SIZE <= saveBytes.size) {
+            activeOffset
+        } else {
+            bankOffset
+        }
         if (boxOffset + GEN2_BOX_SIZE > saveBytes.size) return result
 
         val count = saveBytes[boxOffset].toInt() and 0xFF
@@ -1214,6 +1435,7 @@ object PkSaveEngine {
 
             val dvByte1 = saveBytes[structOff + 21].toInt() and 0xFF
             val dvByte2 = saveBytes[structOff + 22].toInt() and 0xFF
+            val pokerus = saveBytes[structOff + 28].toInt() and 0xFF
             val dvAtk = (dvByte1 ushr 4) and 0x0F
             val dvDef = dvByte1 and 0x0F
             val dvSpd = (dvByte2 ushr 4) and 0x0F
@@ -1255,14 +1477,16 @@ object PkSaveEngine {
                 otName = otName,
                 otId = otId,
                 sourceGen = 2,
-                heldItem = heldItem
+                heldItem = heldItem,
+                pokerus = pokerus
             )
         }
         return result
     }
 
     fun writeGen2Box(saveBytes: ByteArray, boxIndex: Int, monsters: List<UniversalMonster?>) {
-        val boxOffset = getGen2BoxOffset(boxIndex)
+        val idx = boxIndex.coerceIn(0, 13)
+        val boxOffset = getGen2BoxOffset(idx)
         if (boxOffset + GEN2_BOX_SIZE > saveBytes.size) return
         val validMons = monsters.filterNotNull().take(20)
         val count = validMons.size
@@ -1322,6 +1546,7 @@ object PkSaveEngine {
             saveBytes[structOff + 25] = 30
             saveBytes[structOff + 26] = 30
             saveBytes[structOff + 27] = 70
+            saveBytes[structOff + 28] = (mon.pokerus and 0xFF).toByte()
             saveBytes[structOff + 31] = lvl.toByte()
 
             val otEncoded = RetroCharset.encodeGen12String(mon.otName.ifBlank { "GOLD" }, 11)
@@ -1329,6 +1554,15 @@ object PkSaveEngine {
 
             val nickEncoded = RetroCharset.encodeGen12String(mon.nickname.ifBlank { getSpeciesName(natDex).uppercase() }, 11)
             System.arraycopy(nickEncoded, 0, saveBytes, nickOff, 11)
+        }
+
+        // Mirror active box to sBox so the game immediately sees the updated box
+        val activeBox = getActiveBoxIndex(saveBytes, SaveGeneration.GEN2)
+        if (idx == activeBox) {
+            val activeOffset = getGen2ActiveBoxOffset(saveBytes)
+            if (activeOffset + GEN2_BOX_SIZE <= saveBytes.size) {
+                System.arraycopy(saveBytes, boxOffset, saveBytes, activeOffset, GEN2_BOX_SIZE)
+            }
         }
 
         recalculateGen2Checksums(saveBytes)
@@ -1376,7 +1610,11 @@ object PkSaveEngine {
             }
             saveBytes[0x2D0D] = (sum and 0xFF).toByte()
             saveBytes[0x2D0E] = ((sum ushr 8) and 0xFF).toByte()
-            Log.d(TAG, "Recalculated Gen 2 (Crystal) checksum: 0x${Integer.toHexString(sum)}")
+            saveBytes[0x1F0D] = (sum and 0xFF).toByte()
+            saveBytes[0x1F0E] = ((sum ushr 8) and 0xFF).toByte()
+            // Sync international Crystal backup block (matches PKHeX SAV2.GetFinalData)
+            System.arraycopy(saveBytes, 0x2009, saveBytes, 0x1209, 0xB7A)
+            runCatching { Log.d(TAG, "Recalculated Gen 2 (Crystal) checksums: 0x${Integer.toHexString(sum)}") }
         } else if (saveBytes.size >= 0x2D6B) {
             var sum = 0
             for (i in 0x2009..0x2D68) {
@@ -1384,7 +1622,74 @@ object PkSaveEngine {
             }
             saveBytes[0x2D69] = (sum and 0xFF).toByte()
             saveBytes[0x2D6A] = ((sum ushr 8) and 0xFF).toByte()
-            Log.d(TAG, "Recalculated Gen 2 (Gold/Silver) checksum: 0x${Integer.toHexString(sum)}")
+            if (saveBytes.size >= 0x7E6F) {
+                saveBytes[0x7E6D] = (sum and 0xFF).toByte()
+                saveBytes[0x7E6E] = ((sum ushr 8) and 0xFF).toByte()
+                // Sync international Gold/Silver backup segments (matches PKHeX SAV2.GetFinalData)
+                System.arraycopy(saveBytes, 0x2009, saveBytes, 0x15C7, 0x222F - 0x2009)
+                System.arraycopy(saveBytes, 0x222F, saveBytes, 0x3D69, 0x23D9 - 0x222F)
+                System.arraycopy(saveBytes, 0x23D9, saveBytes, 0x0C6B, 0x2856 - 0x23D9)
+                System.arraycopy(saveBytes, 0x2856, saveBytes, 0x7E39, 0x288A - 0x2856)
+                System.arraycopy(saveBytes, 0x288A, saveBytes, 0x10E8, 0x2D69 - 0x288A)
+            }
+            runCatching { Log.d(TAG, "Recalculated Gen 2 (Gold/Silver) checksums: 0x${Integer.toHexString(sum)}") }
+        }
+    }
+
+    /**
+     * Full save integrity verification across Gen 1-7 before committing any write to disk.
+     */
+    fun verifySaveIntegrity(saveBytes: ByteArray, gen: SaveGeneration): Boolean {
+        return when (gen) {
+            SaveGeneration.GEN1 -> {
+                if (saveBytes.size < 0x3524) return false
+                var sum = 0
+                for (i in 0x2598..0x3522) sum = (sum + (saveBytes[i].toInt() and 0xFF)) and 0xFF
+                if ((sum.inv() and 0xFF) != (saveBytes[0x3523].toInt() and 0xFF)) return false
+                if (saveBytes.size >= 0x8000) {
+                    var sumB2 = 0
+                    for (b in 0 until 6) {
+                        val s = 0x4000 + b * GEN1_BOX_SIZE
+                        for (i in 0 until GEN1_BOX_SIZE) sumB2 = (sumB2 + (saveBytes[s + i].toInt() and 0xFF)) and 0xFF
+                    }
+                    if ((sumB2.inv() and 0xFF) != (saveBytes[0x5A4C].toInt() and 0xFF)) return false
+                    var sumB3 = 0
+                    for (b in 0 until 6) {
+                        val s = 0x6000 + b * GEN1_BOX_SIZE
+                        for (i in 0 until GEN1_BOX_SIZE) sumB3 = (sumB3 + (saveBytes[s + i].toInt() and 0xFF)) and 0xFF
+                    }
+                    if ((sumB3.inv() and 0xFF) != (saveBytes[0x7A4C].toInt() and 0xFF)) return false
+                }
+                true
+            }
+            SaveGeneration.GEN2 -> isGen2Save(saveBytes)
+            SaveGeneration.GEN3 -> {
+                if (saveBytes.size < 114688) return false
+                val active = getActiveGen3BlockStart(saveBytes)
+                var verified = 0
+                for (sec in 0..13) {
+                    val off = active + sec * 4096
+                    val secId = readLE16(saveBytes, off + 0x0FF4)
+                    val sig = readLE32(saveBytes, off + 0x0FF8)
+                    if (sig == GEN3_SECTOR_SIGNATURE && secId in 5..13) {
+                        val stored = readLE16(saveBytes, off + 0x0FF6)
+                        val calc = calculateGen3SectorChecksum(saveBytes, off, secId)
+                        if (stored != calc) return false
+                        verified++
+                    }
+                }
+                verified >= 9
+            }
+            SaveGeneration.GEN4_DP,
+            SaveGeneration.GEN4_PT,
+            SaveGeneration.GEN4_HGSS,
+            SaveGeneration.GEN5_BW,
+            SaveGeneration.GEN5_B2W2 -> PkNdsSaveEngine.verifyNdsSaveIntegrity(saveBytes, gen)
+            SaveGeneration.GEN6_XY,
+            SaveGeneration.GEN6_ORAS,
+            SaveGeneration.GEN7_SM,
+            SaveGeneration.GEN7_USUM -> Pk3dsSaveEngine.verify3dsSaveIntegrity(saveBytes, gen)
+            SaveGeneration.UNKNOWN -> false
         }
     }
 
@@ -1392,7 +1697,8 @@ object PkSaveEngine {
      * Actualiza de forma segura el Nombre de Entrenador principal del cartucho y recalcula los checksums.
      */
     fun updateCartridgeTrainerName(saveBytes: ByteArray, gen: SaveGeneration, oldName: String, newName: String): Boolean {
-        val cleanNew = newName.trim().uppercase().take(7)
+        val maxLen = if (gen.generationNumber >= 6) 12 else 7
+        val cleanNew = if (gen.generationNumber >= 6) newName.trim().take(maxLen) else newName.trim().uppercase().take(maxLen)
         if (cleanNew.isEmpty()) return false
         return when (gen) {
             SaveGeneration.GEN1 -> {
@@ -1445,6 +1751,15 @@ object PkSaveEngine {
                 }
                 updatedAny
             }
+            SaveGeneration.GEN4_DP,
+            SaveGeneration.GEN4_PT,
+            SaveGeneration.GEN4_HGSS,
+            SaveGeneration.GEN5_BW,
+            SaveGeneration.GEN5_B2W2 -> PkNdsSaveEngine.updatePlayerName(saveBytes, gen, cleanNew)
+            SaveGeneration.GEN6_XY,
+            SaveGeneration.GEN6_ORAS,
+            SaveGeneration.GEN7_SM,
+            SaveGeneration.GEN7_USUM -> Pk3dsSaveEngine.updatePlayerName(saveBytes, gen, cleanNew)
             else -> false
         }
     }
@@ -1821,6 +2136,11 @@ object PkSaveEngine {
 
         val originsInfo = readLE16(decBytes, miscOff + 2)
         val pokeBall = ((originsInfo ushr 11) and 0x0F).let { if (it in 1..12) it else 4 }
+        val otGender = (originsInfo ushr 15) and 0x01
+        val pokerus = decBytes[miscOff].toInt() and 0xFF
+        val metLocation = decBytes[miscOff + 1].toInt() and 0xFF
+        val language = buffer[offset + 18].toInt() and 0xFF
+        val rawG3Gender = PkLegalityAndDataEngine.sanitizeGenderForSpecies(nationalDex, if ((pid and 0xFFL) < 127L) 1 else 0)
 
         val ivData = readLE32(decBytes, miscOff + 4).toInt()
         val ivHp = ivData and 0x1F
@@ -1870,7 +2190,12 @@ object PkSaveEngine {
             evDef = evDef,
             evSpd = evSpd,
             evSpa = evSpa,
-            evSpdDef = evSpdDef
+            evSpdDef = evSpdDef,
+            gender = rawG3Gender,
+            pokerus = pokerus,
+            language = language,
+            otGender = otGender,
+            metLocation = metLocation
         )
     }
 
@@ -1926,7 +2251,7 @@ object PkSaveEngine {
         val nickBytes = RetroCharset.encodeGen3String(cleanNick, 10)
         System.arraycopy(nickBytes, 0, out, 8, 10)
 
-        out[18] = 0x07.toByte()
+        out[18] = (if (mon.language in 1..8) mon.language else PkLegalityAndDataEngine.defaultLanguageForLocale()).toByte()
         out[19] = 0x02.toByte() // HAS_SPECIES_FLAG obligatorio en Gen 3
 
         val cleanOt = if (!isGenericPlaceholderTrainerName(mon.otName)) mon.otName else "RED"
@@ -1976,12 +2301,12 @@ object PkSaveEngine {
         decBlocks[2][5] = mon.evSpdDef.coerceIn(0, 255).toByte()
 
         // Bloque 3: Misc
-        decBlocks[3][0] = 0
-        decBlocks[3][1] = 88.toByte()
+        decBlocks[3][0] = (mon.pokerus and 0xFF).toByte()
+        decBlocks[3][1] = (if (mon.metLocation in 1..255) mon.metLocation else 88).toByte()
         val metLevel = lvl and 0x7F
-        val gameOfOrigin = 4
+        val gameOfOrigin = if (mon.originGame in 1..5) mon.originGame else 4
         val pokeBall = mon.pokeBall.coerceIn(1, 12)
-        val originsInfo = metLevel or (gameOfOrigin shl 7) or (pokeBall shl 11)
+        val originsInfo = metLevel or (gameOfOrigin shl 7) or (pokeBall shl 11) or ((mon.otGender and 0x01) shl 15)
         writeLE16(decBlocks[3], 2, originsInfo)
 
         val ivData = (mon.ivHp and 0x1F) or
@@ -2113,7 +2438,8 @@ object PkSaveEngine {
     data class TransferResult(
         val success: Boolean,
         val monster: UniversalMonster? = null,
-        val errorMessage: String? = null
+        val errorMessage: String? = null,
+        val sanitizationNotes: List<String> = emptyList()
     )
 
     private fun compactMovesForGen(m1: Int, m2: Int, m3: Int, m4: Int, maxMoveId: Int, targetGen: Int): IntArray {
@@ -2138,168 +2464,181 @@ object PkSaveEngine {
     }
 
     fun canTransferToGen(monster: UniversalMonster, targetGen: Int): TransferResult {
-        repairLegacyCorruptedMonster(monster)
-        when (targetGen) {
-            1 -> {
-                if (monster.nationalDex !in 1..151) {
-                    return TransferResult(false, null, "No se puede transferir a Gen 1: Especie #${monster.nationalDex} (${monster.nickname}) supera los 151 originales.")
-                }
-                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 165, 1)
-                val converted = monster.copy(
-                    move1 = moves[0],
-                    move2 = moves[1],
-                    move3 = moves[2],
-                    move4 = moves[3],
-                    heldItem = 0,
-                    pokeBall = 4,
-                    rawGen3Bytes = null,
-                    rawNdsBytes = null,
-                    raw3dsBytes = null
-                )
-                return TransferResult(true, converted)
-            }
-            2 -> {
-                if (monster.nationalDex !in 1..251) {
-                    return TransferResult(false, null, "No se puede transferir a Gen 2: Especie #${monster.nationalDex} (${monster.nickname}) supera los 251 de Johto.")
-                }
-                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 251, 2)
-                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 2)
-                val safeBall = if (monster.pokeBall in 1..5) monster.pokeBall else 4
-                val converted = monster.copy(
-                    move1 = moves[0],
-                    move2 = moves[1],
-                    move3 = moves[2],
-                    move4 = moves[3],
-                    heldItem = mappedItem,
-                    pokeBall = safeBall,
-                    rawGen3Bytes = null,
-                    rawNdsBytes = null,
-                    raw3dsBytes = null
-                )
-                return TransferResult(true, converted)
-            }
-            3 -> {
-                if (monster.nationalDex !in 1..386) {
-                    return TransferResult(false, null, "No se puede transferir a Gen 3: Especie #${monster.nationalDex} (${monster.displayName}) excede los 386 de Hoenn.")
-                }
-                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 354, 3)
-                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 3)
-                val safeBall = if (monster.pokeBall in 1..12) monster.pokeBall else 4
-                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
-                    moves[2] == monster.move3 && moves[3] == monster.move4
-                val keepRaw = monster.sourceGen == 3 && movesUnchanged &&
-                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
-                val converted = monster.copy(
-                    move1 = moves[0],
-                    move2 = moves[1],
-                    move3 = moves[2],
-                    move4 = moves[3],
-                    heldItem = mappedItem,
-                    pokeBall = safeBall,
-                    rawGen3Bytes = if (keepRaw) monster.rawGen3Bytes else null,
-                    rawNdsBytes = null,
-                    raw3dsBytes = null
-                )
-                return TransferResult(true, converted)
-            }
-            4 -> {
-                if (monster.nationalDex !in 1..493) {
-                    return TransferResult(false, null, "No se puede transferir a Gen 4: Especie #${monster.nationalDex} (${monster.displayName}) excede los 493 de Sinnoh.")
-                }
-                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 467, 4)
-                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 4)
-                val safeBall = if (monster.pokeBall in 1..24) monster.pokeBall else 4
-                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
-                    moves[2] == monster.move3 && moves[3] == monster.move4
-                val keepRaw = monster.sourceGen == 4 && movesUnchanged &&
-                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
-                val converted = monster.copy(
-                    move1 = moves[0],
-                    move2 = moves[1],
-                    move3 = moves[2],
-                    move4 = moves[3],
-                    heldItem = mappedItem,
-                    pokeBall = safeBall,
-                    rawGen3Bytes = null,
-                    rawNdsBytes = if (keepRaw) monster.rawNdsBytes else null,
-                    raw3dsBytes = null
-                )
-                return TransferResult(true, converted)
-            }
-            5 -> {
-                if (monster.nationalDex !in 1..649) {
-                    return TransferResult(false, null, "No se puede transferir a Gen 5: Especie #${monster.nationalDex} (${monster.displayName}) excede los 649 de Teselia.")
-                }
-                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 559, 5)
-                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 5)
-                val safeBall = if (monster.pokeBall in 1..25) monster.pokeBall else 4
-                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
-                    moves[2] == monster.move3 && moves[3] == monster.move4
-                val keepRaw = monster.sourceGen == 5 && movesUnchanged &&
-                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
-                val converted = monster.copy(
-                    move1 = moves[0],
-                    move2 = moves[1],
-                    move3 = moves[2],
-                    move4 = moves[3],
-                    heldItem = mappedItem,
-                    pokeBall = safeBall,
-                    rawGen3Bytes = null,
-                    rawNdsBytes = if (keepRaw) monster.rawNdsBytes else null,
-                    raw3dsBytes = null
-                )
-                return TransferResult(true, converted)
-            }
-            6 -> {
-                if (monster.nationalDex !in 1..721) {
-                    return TransferResult(false, null, "No se puede transferir a Gen 6: Especie #${monster.nationalDex} (${monster.displayName}) excede los 721 de Kalos.")
-                }
-                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 621, 6)
-                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 6)
-                val safeBall = if (monster.pokeBall in 1..25) monster.pokeBall else 4
-                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
-                    moves[2] == monster.move3 && moves[3] == monster.move4
-                val keepRaw3ds = monster.sourceGen == 6 && movesUnchanged &&
-                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
-                val converted = monster.copy(
-                    move1 = moves[0],
-                    move2 = moves[1],
-                    move3 = moves[2],
-                    move4 = moves[3],
-                    heldItem = mappedItem,
-                    pokeBall = safeBall,
-                    rawGen3Bytes = null,
-                    rawNdsBytes = null,
-                    raw3dsBytes = if (keepRaw3ds) monster.raw3dsBytes else null
-                )
-                return TransferResult(true, converted)
-            }
-            7 -> {
-                if (monster.nationalDex !in 1..807) {
-                    return TransferResult(false, null, "No se puede transferir a Gen 7: Especie #${monster.nationalDex} (${monster.displayName}) excede los 807 de Alola.")
-                }
-                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 728, 7)
-                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 7)
-                val safeBall = if (monster.pokeBall in 1..26) monster.pokeBall else 4
-                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
-                    moves[2] == monster.move3 && moves[3] == monster.move4
-                val keepRaw3ds = monster.sourceGen == 7 && movesUnchanged &&
-                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
-                val converted = monster.copy(
-                    move1 = moves[0],
-                    move2 = moves[1],
-                    move3 = moves[2],
-                    move4 = moves[3],
-                    heldItem = mappedItem,
-                    pokeBall = safeBall,
-                    rawGen3Bytes = null,
-                    rawNdsBytes = null,
-                    raw3dsBytes = if (keepRaw3ds) monster.raw3dsBytes else null
-                )
-                return TransferResult(true, converted)
-            }
-            else -> return TransferResult(false, null, "Generación destino desconocida.")
+        val saveGen = when (targetGen) {
+            1 -> SaveGeneration.GEN1
+            2 -> SaveGeneration.GEN2
+            3 -> SaveGeneration.GEN3
+            4 -> SaveGeneration.GEN4_HGSS
+            5 -> SaveGeneration.GEN5_B2W2
+            6 -> SaveGeneration.GEN6_ORAS
+            7 -> SaveGeneration.GEN7_USUM
+            else -> SaveGeneration.UNKNOWN
         }
+        return canTransferToGen(monster, saveGen)
+    }
+
+    fun canTransferToGen(monster: UniversalMonster, targetSaveGen: SaveGeneration): TransferResult {
+        if (targetSaveGen == SaveGeneration.UNKNOWN || targetSaveGen.generationNumber !in 1..7) {
+            return TransferResult(false, null, "Generación destino desconocida o partida no válida.")
+        }
+        repairLegacyCorruptedMonster(monster)
+
+        val targetGen = targetSaveGen.generationNumber
+        val notes = mutableListOf<String>()
+
+        val maxDex = targetSaveGen.maxNationalDex
+        if (monster.nationalDex !in 1..maxDex) {
+            return TransferResult(
+                false,
+                null,
+                "No se puede transferir a ${targetSaveGen.displayName}: Especie #${monster.nationalDex} (${monster.displayName}) supera el límite (#$maxDex) de esta edición."
+            )
+        }
+
+        val maxMove = targetSaveGen.maxMoveId
+        val rawMoves = intArrayOf(monster.move1, monster.move2, monster.move3, monster.move4)
+        val moves = IntArray(4)
+        var outIdx = 0
+        for (m in rawMoves) {
+            if (m > 0 && m > maxMove) {
+                val mName = PkLegalityAndDataEngine.getMoveInfo(m).name
+                notes.add("Ataque $mName (#$m) retirado (no existe en ${targetSaveGen.displayName}).")
+            } else if (m in 1..maxMove && !moves.contains(m) && outIdx < 4) {
+                moves[outIdx++] = m
+            }
+        }
+        if (moves[0] == 0) {
+            val fallback = PkLegalityAndDataEngine.getRecommendedLegalMovesForSpecies(
+                monster.nationalDex,
+                monster.level.coerceIn(1, 100),
+                targetGen
+            ).firstOrNull { it in 1..maxMove } ?: 33
+            moves[0] = fallback.coerceIn(1, maxMove)
+            notes.add("Se asignó ${PkLegalityAndDataEngine.getMoveInfo(moves[0]).name} como movimiento base seguro.")
+        }
+
+        val mappedItem = if (targetGen == 1) {
+            0
+        } else {
+            PkLegalityAndDataEngine.mapOrSanitizeItemForSaveGen(monster.heldItem, monster.sourceGen, targetSaveGen)
+        }
+        if (monster.heldItem > 0 && mappedItem == 0) {
+            notes.add("Objeto equipado retirado (incompatible con ${targetSaveGen.displayName}).")
+        }
+
+        val maxBall = targetSaveGen.maxBallId
+        val safeBall = if (monster.pokeBall in 1..maxBall) monster.pokeBall else 4
+        if (monster.pokeBall != safeBall) {
+            notes.add("Poké Ball ajustada a Poké Ball estándar (incompatible con ${targetSaveGen.displayName}).")
+        }
+
+        val safeAbility = sanitizeAbilityForGeneration(monster.abilityId, targetSaveGen)
+        if (monster.abilityId > 0 && targetSaveGen.maxAbilityId > 0 && monster.abilityId > targetSaveGen.maxAbilityId) {
+            notes.add("Habilidad #${monster.abilityId} no existe en ${targetSaveGen.displayName}; se ajustó a una válida (#$safeAbility).")
+        }
+
+        val safeForm = sanitizeFormForGeneration(monster.nationalDex, monster.formId, targetSaveGen)
+        if (monster.formId > 0 && safeForm != monster.formId) {
+            notes.add("Forma #${monster.formId} no existe en ${targetSaveGen.displayName}; se normalizó a forma base (#$safeForm).")
+        }
+
+        val safeGender = PkLegalityAndDataEngine.sanitizeGenderForSpecies(monster.nationalDex, monster.gender)
+        val cal = java.util.Calendar.getInstance()
+        val safeYear = if (targetGen >= 4 && monster.metYear !in 2000..2099) cal.get(java.util.Calendar.YEAR) else monster.metYear
+        val safeMonth = if (targetGen >= 4 && monster.metMonth !in 1..12) cal.get(java.util.Calendar.MONTH) + 1 else monster.metMonth
+        val safeDay = if (targetGen >= 4 && monster.metDay !in 1..31) cal.get(java.util.Calendar.DAY_OF_MONTH) else monster.metDay
+        val sameGenFamily = monster.sourceGen == targetGen
+        val safeOriginGame = if (sameGenFamily) monster.originGame else 0
+        val safeMetLocation = if (sameGenFamily) monster.metLocation else 0
+
+        val safeLevel = monster.level.coerceIn(1, 100)
+        val minExp = getExpForLevel(monster.nationalDex, safeLevel)
+        val maxExp = if (safeLevel >= 100) minExp else (getExpForLevel(monster.nationalDex, safeLevel + 1) - 1).coerceAtLeast(minExp)
+        val safeExp = if (monster.exp in minExp..maxExp) monster.exp else minExp
+
+        val maxEvPerStat = if (targetGen >= 6) 252 else 255
+        val evs = intArrayOf(
+            monster.evHp.coerceIn(0, maxEvPerStat),
+            monster.evAtk.coerceIn(0, maxEvPerStat),
+            monster.evDef.coerceIn(0, maxEvPerStat),
+            monster.evSpd.coerceIn(0, maxEvPerStat),
+            monster.evSpa.coerceIn(0, maxEvPerStat),
+            monster.evSpdDef.coerceIn(0, maxEvPerStat)
+        )
+        var evSum = evs.sum()
+        if (evSum > 510) {
+            val scale = 510.0 / evSum.toDouble()
+            for (i in evs.indices) evs[i] = (evs[i] * scale).toInt().coerceIn(0, maxEvPerStat)
+            evSum = evs.sum()
+            var idx = 0
+            while (evSum > 510 && idx < evs.size) {
+                val cut = minOf(evs[idx], evSum - 510)
+                evs[idx] -= cut
+                evSum -= cut
+                idx++
+            }
+        }
+
+        val maxNickLen = if (targetGen >= 6) 12 else 10
+        val maxOtLen = if (targetGen >= 6) 12 else 7
+        val safeNick = monster.nickname.ifBlank { getSpeciesName(monster.nationalDex).uppercase() }.trim().take(maxNickLen)
+        val safeOt = monster.otName.ifBlank { "SF-EMU" }.trim().take(maxOtLen)
+        val safeTid = monster.otId and 0xFFFF
+        val safeSid = monster.otSid and 0xFFFF
+        val safeNature = monster.effectiveNature.coerceIn(0, 24)
+
+        val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
+            moves[2] == monster.move3 && moves[3] == monster.move4
+        val unchangedCore = movesUnchanged &&
+            mappedItem == monster.heldItem &&
+            safeBall == monster.pokeBall &&
+            safeAbility == monster.abilityId &&
+            safeForm == monster.formId &&
+            safeLevel == monster.level &&
+            safeExp == monster.exp &&
+            evs[0] == monster.evHp && evs[1] == monster.evAtk && evs[2] == monster.evDef &&
+            evs[3] == monster.evSpd && evs[4] == monster.evSpa && evs[5] == monster.evSpdDef &&
+            safeNick == monster.nickname && safeOt == monster.otName
+
+        val converted = monster.copy(
+            nickname = safeNick,
+            level = safeLevel,
+            exp = safeExp,
+            move1 = moves[0],
+            move2 = moves[1],
+            move3 = moves[2],
+            move4 = moves[3],
+            ivHp = monster.ivHp.coerceIn(0, 31),
+            ivAtk = monster.ivAtk.coerceIn(0, 31),
+            ivDef = monster.ivDef.coerceIn(0, 31),
+            ivSpd = monster.ivSpd.coerceIn(0, 31),
+            ivSpa = monster.ivSpa.coerceIn(0, 31),
+            ivSpdDef = monster.ivSpdDef.coerceIn(0, 31),
+            evHp = evs[0],
+            evAtk = evs[1],
+            evDef = evs[2],
+            evSpd = evs[3],
+            evSpa = evs[4],
+            evSpdDef = evs[5],
+            otName = safeOt,
+            otId = safeTid,
+            otSid = safeSid,
+            abilityId = safeAbility,
+            formId = safeForm,
+            heldItem = mappedItem,
+            pokeBall = safeBall,
+            nature = safeNature,
+            metYear = safeYear,
+            metMonth = safeMonth,
+            metDay = safeDay,
+            gender = safeGender,
+            originGame = safeOriginGame,
+            metLocation = safeMetLocation,
+            rawGen3Bytes = if (targetGen == 3 && monster.sourceGen == 3 && unchangedCore) monster.rawGen3Bytes else null,
+            rawNdsBytes = if (targetGen in 4..5 && monster.sourceGen == targetGen && unchangedCore) monster.rawNdsBytes else null,
+            raw3dsBytes = if (targetGen in 6..7 && monster.sourceGen == targetGen && unchangedCore) monster.raw3dsBytes else null
+        )
+        return TransferResult(true, converted, sanitizationNotes = notes)
     }
 
     // -----------------------------------------------------------------------------------------

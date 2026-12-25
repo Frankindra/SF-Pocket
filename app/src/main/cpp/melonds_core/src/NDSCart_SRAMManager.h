@@ -32,6 +32,7 @@ namespace NDSCart_SRAMManager
     void RequestFlush();
 
     bool NeedsFlush();
+    void DiscardPendingFlush();
     void FlushSecondaryBuffer(u8* dst = NULL, s32 dstLength = 0);
     void UpdateBuffer(u8* src, s32 srcLength);
 #ifdef __LIBRETRO__

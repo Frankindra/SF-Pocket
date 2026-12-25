@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
+import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -39,7 +40,7 @@ class PkVaultDialog(
     private val onDismiss: (() -> Unit)? = null
 ) {
 
-    private val db = PkVaultDB(context)
+    private val db = PkVaultDB.getInstance(context)
     private var dialog: AlertDialog? = null
 
     private data class CartridgeEntry(
@@ -107,6 +108,7 @@ class PkVaultDialog(
     private lateinit var btnDepositToVault: Button
     private lateinit var btnWithdrawFromVault: Button
     private lateinit var btnSaveAndSync: Button
+    private lateinit var btnRestoreBackup: Button
 
     // Vistas de Candado, Semáforo de Legalidad y Editor
     private lateinit var btnToggleEditLock: LinearLayout
@@ -125,6 +127,9 @@ class PkVaultDialog(
     private lateinit var txtShinyToggle: TextView
     private lateinit var btnEditTrainerOt: Button
     private lateinit var btnSyncRtcClock: Button
+    private lateinit var btnEditGender: Button
+    private lateinit var btnEditPokerus: Button
+    private lateinit var btnEditOriginMeta: Button
 
     // Vistas de los 4 Ataques
     private lateinit var btnMoveSlots: Array<LinearLayout>
@@ -174,6 +179,7 @@ class PkVaultDialog(
             layoutTransferActionsRow.visibility = View.GONE
             btnViewModeToggle.visibility = View.GONE
             btnSaveAndSync.visibility = View.GONE
+            btnRestoreBackup.visibility = View.GONE
             panelGameBox.visibility = View.GONE
             panelVaultBox.visibility = View.VISIBLE
             txtVaultSubtitle.text = context.getString(R.string.pkv_subtitle_vault_only)
@@ -219,6 +225,7 @@ class PkVaultDialog(
         btnDepositToVault = view.findViewById(R.id.btnDepositToVault)
         btnWithdrawFromVault = view.findViewById(R.id.btnWithdrawFromVault)
         btnSaveAndSync = view.findViewById(R.id.btnSaveAndSync)
+        btnRestoreBackup = view.findViewById(R.id.btnRestoreBackup)
 
         btnToggleEditLock = view.findViewById(R.id.btnToggleEditLock)
         imgEditLockIcon = view.findViewById(R.id.imgEditLockIcon)
@@ -236,6 +243,9 @@ class PkVaultDialog(
         txtShinyToggle = view.findViewById(R.id.txtShinyToggle)
         btnEditTrainerOt = view.findViewById(R.id.btnEditTrainerOt)
         btnSyncRtcClock = view.findViewById(R.id.btnSyncRtcClock)
+        btnEditGender = view.findViewById(R.id.btnEditGender)
+        btnEditPokerus = view.findViewById(R.id.btnEditPokerus)
+        btnEditOriginMeta = view.findViewById(R.id.btnEditOriginMeta)
 
         btnMoveSlots = arrayOf(
             view.findViewById(R.id.btnMoveSlot1),
@@ -330,9 +340,9 @@ class PkVaultDialog(
         mon.rawNdsBytes = null
         mon.raw3dsBytes = null
         if (selectedIsGame) {
-            flushGameMonstersToBuffer()
-            isCartridgeDirty = true
-            persistSaveBytesToDiskOnly()
+            if (!applySlotMutationSafely(selectedSlotIndex, mon)) {
+                return
+            }
             gameAdapter.notifyDataSetChanged()
         } else {
             db.saveMonster(mon)
@@ -379,10 +389,17 @@ class PkVaultDialog(
         }
 
         val savesDir = CartridgeManager.getSavesDir(context)
-        val files = savesDir.listFiles { _, name -> name.endsWith(".sav", ignoreCase = true) } ?: emptyArray()
+        val files = savesDir.listFiles { _, name ->
+            val lower = name.lowercase()
+            lower.endsWith(".sav") || lower.endsWith(".srm") || lower.endsWith(".dsv")
+        } ?: emptyArray()
         for (f in files) {
+            if (f.name.lowercase().contains("_temp.")) continue
             if (cartridgeList.any { it.saveFile.absolutePath == f.absolutePath }) continue
             val detGen = PkSaveEngine.detectGeneration(f)
+            runCatching {
+                Log.i("PkVault", "SaveScan file='${f.name}' size=${f.length()} gen=${detGen.name}")
+            }
             if (detGen == PkSaveEngine.SaveGeneration.UNKNOWN) continue
             val assumedConsole = when (detGen) {
                 PkSaveEngine.SaveGeneration.GEN1,
@@ -429,9 +446,27 @@ class PkVaultDialog(
                             if (defaultGen1TrainerName == null) defaultGen1TrainerName = name
                         }
                     }
+                    PkSaveEngine.SaveGeneration.GEN2 -> {
+                        val tid = PkSaveEngine.getGen2PlayerId(bytes)
+                        val name = PkSaveEngine.getGen2PlayerName(bytes)
+                        if (!PkSaveEngine.isGenericPlaceholderTrainerName(name)) {
+                            knownTrainersById[tid] = name
+                        }
+                    }
                     PkSaveEngine.SaveGeneration.GEN3 -> {
                         val tid = PkSaveEngine.getGen3PlayerId(bytes)
                         val name = PkSaveEngine.getGen3PlayerName(bytes)
+                        if (!PkSaveEngine.isGenericPlaceholderTrainerName(name)) {
+                            knownTrainersById[tid] = name
+                        }
+                    }
+                    PkSaveEngine.SaveGeneration.GEN4_DP,
+                    PkSaveEngine.SaveGeneration.GEN4_PT,
+                    PkSaveEngine.SaveGeneration.GEN4_HGSS,
+                    PkSaveEngine.SaveGeneration.GEN5_BW,
+                    PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                        val tid = PkNdsSaveEngine.getPlayerId(bytes, gen)
+                        val name = PkNdsSaveEngine.getPlayerName(bytes, gen)
                         if (!PkSaveEngine.isGenericPlaceholderTrainerName(name)) {
                             knownTrainersById[tid] = name
                         }
@@ -485,14 +520,21 @@ class PkVaultDialog(
         return null
     }
 
+    private fun getDetectedTargetGenOrNull(): Int? {
+        return currentSaveGen.generationNumber.takeIf { it > 0 }
+    }
+
     private fun getTargetGenNumber(): Int {
-        return currentSaveGen.generationNumber.takeIf { it > 0 } ?: 3
+        return getDetectedTargetGenOrNull()
+            ?: getCurrentSelectedMonster()?.sourceGen?.coerceIn(1, 7)
+            ?: 7
     }
 
     private fun loadCartridge(entry: CartridgeEntry) {
         selectedCartridge = entry
         isCartridgeDirty = false
         hasBackupCreatedForCurrentCart = false
+        currentSaveGen = PkSaveEngine.SaveGeneration.UNKNOWN
 
         val file = entry.saveFile
         if (!file.exists() || file.length() == 0L) {
@@ -504,9 +546,17 @@ class PkVaultDialog(
         }
 
         currentSaveGen = PkSaveEngine.detectGeneration(file)
+        if (currentSaveGen == PkSaveEngine.SaveGeneration.UNKNOWN) {
+            txtStatusFeedback.text = context.getString(R.string.pkv_no_save_yet, entry.title)
+            currentSaveBytes = null
+            currentGameMonsters.fill(null)
+            gameAdapter.notifyDataSetChanged()
+            return
+        }
         val bytes = ByteArray(file.length().toInt())
         FileInputStream(file).use { it.read(bytes) }
         currentSaveBytes = bytes
+        updateRestoreBackupVisibility()
 
         val isRtcSupported = PkSaveEngine.isRtcCompatibleCartridge(currentSaveGen, entry.title, bytes)
         btnSyncRtcClock.visibility = if (isRtcSupported) View.VISIBLE else View.GONE
@@ -627,13 +677,13 @@ class PkVaultDialog(
         // Auto-Legalizar Criatura
         btnAutoFixLegality.setOnClickListener {
             val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
-            PkLegalityAndDataEngine.autoFixMonsterToLegal(mon, getTargetGenNumber())
-            if (selectedIsGame) {
-                flushGameMonstersToBuffer()
-                isCartridgeDirty = true
-                persistSaveBytesToDiskOnly()
+            if (selectedIsGame && currentSaveGen != PkSaveEngine.SaveGeneration.UNKNOWN) {
+                PkLegalityAndDataEngine.autoFixMonsterToLegal(mon, currentSaveGen)
+                if (!applySlotMutationSafely(selectedSlotIndex, mon)) return@setOnClickListener
                 gameAdapter.notifyDataSetChanged()
             } else {
+                val fixGen = maxOf(mon.sourceGen.coerceIn(1, 7), PkLegalityAndDataEngine.minDebutGenForSpecies(mon.nationalDex))
+                PkLegalityAndDataEngine.autoFixMonsterToLegal(mon, fixGen)
                 db.saveMonster(mon)
                 vaultAdapter.notifyDataSetChanged()
             }
@@ -733,6 +783,43 @@ class PkVaultDialog(
             showRtcSyncDialog()
         }
 
+        // Fila 5: Género, Pokérus y Origen / Fecha / Idioma / Habilidad / Forma
+        btnEditGender.setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            val allowed = PkLegalityAndDataEngine.getAllowedGendersForSpecies(mon.nationalDex)
+            if (allowed.size <= 1) {
+                val fixed = allowed.first()
+                mon.gender = fixed
+                persistCurrentSelectedMonsterModification(mon)
+                txtStatusFeedback.text = "${mon.displayName}: género fijo por especie (${formatGenderLabel(fixed)})."
+                return@setOnClickListener
+            }
+            val curIdx = allowed.indexOf(mon.gender)
+            val next = allowed[(curIdx + 1) % allowed.size]
+            mon.gender = next
+            persistCurrentSelectedMonsterModification(mon)
+            txtStatusFeedback.text = "${mon.displayName}: género cambiado a ${formatGenderLabel(next)}."
+        }
+
+        btnEditPokerus.setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            mon.pokerus = when {
+                mon.pokerus == 0 -> 0x13 // Strain 1, 3 days remaining (Active)
+                (mon.pokerus and 0x0F) > 0 -> 0x10 // Strain 1, 0 days (Cured)
+                else -> 0x00 // Clean
+            }
+            persistCurrentSelectedMonsterModification(mon)
+            txtStatusFeedback.text = "${mon.displayName}: Pokérus = ${formatPokerusLabel(mon.pokerus)}."
+        }
+
+        btnEditOriginMeta.setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            showOriginMetadataEditorDialog(mon)
+        }
+
         // Navegación de Cajas de Juego (12 Gen 1, 14 Gen 2/3, 18 Gen 4, 24 Gen 5)
         view.findViewById<View>(R.id.btnGameBoxPrev).setOnClickListener {
             val maxBoxes = currentSaveGen.maxBoxes.coerceAtLeast(1)
@@ -769,6 +856,10 @@ class PkVaultDialog(
 
         btnSaveAndSync.setOnClickListener {
             saveChangesToCartridge()
+        }
+
+        btnRestoreBackup.setOnClickListener {
+            confirmAndRestoreBackup()
         }
 
         btnDepositToVault.setOnClickListener {
@@ -1103,14 +1194,20 @@ class PkVaultDialog(
     }
 
     private fun showHeldItemSelectorDialog(mon: UniversalMonster) {
-        val effectiveGen = if (selectedIsGame) getTargetGenNumber() else mon.sourceGen.coerceIn(1, 7)
-        val catalogMap = when (effectiveGen) {
-            2 -> PkLegalityAndDataEngine.HOLD_ITEMS_GEN2
-            4, 5 -> PkLegalityAndDataEngine.HOLD_ITEMS_GEN4_5
-            6 -> PkLegalityAndDataEngine.HOLD_ITEMS_GEN6
-            7 -> PkLegalityAndDataEngine.HOLD_ITEMS_GEN7
-            else -> PkLegalityAndDataEngine.HOLD_ITEMS_GEN3
+        val effectiveSaveGen = if (selectedIsGame && currentSaveGen != PkSaveEngine.SaveGeneration.UNKNOWN) {
+            currentSaveGen
+        } else {
+            when (mon.sourceGen) {
+                1 -> PkSaveEngine.SaveGeneration.GEN1
+                2 -> PkSaveEngine.SaveGeneration.GEN2
+                3 -> PkSaveEngine.SaveGeneration.GEN3
+                4 -> PkSaveEngine.SaveGeneration.GEN4_HGSS
+                5 -> PkSaveEngine.SaveGeneration.GEN5_B2W2
+                6 -> PkSaveEngine.SaveGeneration.GEN6_ORAS
+                else -> PkSaveEngine.SaveGeneration.GEN7_USUM
+            }
         }
+        val catalogMap = PkLegalityAndDataEngine.getSelectableItemsForSaveGen(effectiveSaveGen)
         val entries = catalogMap.entries.toList()
         val labels = entries.map { (id, name) ->
             val currentTag = if (id == mon.heldItem) " [EQUIPADO]" else ""
@@ -1118,7 +1215,7 @@ class PkVaultDialog(
         }.toTypedArray()
 
         AlertDialog.Builder(context)
-            .setTitle("Equipar Objeto • ${mon.displayName}")
+            .setTitle("Equipar Objeto (${effectiveSaveGen.displayName}) • ${mon.displayName}")
             .setItems(labels) { _, which ->
                 val chosen = entries[which]
                 mon.heldItem = chosen.key
@@ -1269,10 +1366,10 @@ class PkVaultDialog(
 
         val success = db.depositMonster(currentVaultBoxIndex, freeSlot, mon)
         if (success) {
-            currentGameMonsters[selectedSlotIndex] = null
-            flushGameMonstersToBuffer()
-            isCartridgeDirty = true
-            persistSaveBytesToDiskOnly()
+            if (!applySlotMutationSafely(selectedSlotIndex, null)) {
+                db.deleteMonster(currentVaultBoxIndex, freeSlot)
+                return
+            }
 
             loadVaultBox(currentVaultBoxIndex)
             gameAdapter.notifyDataSetChanged()
@@ -1301,10 +1398,21 @@ class PkVaultDialog(
 
         PkSaveEngine.repairLegacyCorruptedMonster(mon, resolveFallbackTrainerForMonster(mon))
 
-        val targetGen = getTargetGenNumber()
+        val targetGen = getDetectedTargetGenOrNull()
+        if (currentSaveBytes == null || targetGen == null) {
+            val title = selectedCartridge?.title ?: activeRomTitle ?: "Game"
+            val msg = context.getString(R.string.pkv_no_save_yet, title)
+            txtStatusFeedback.text = msg
+            AlertDialog.Builder(context)
+                .setTitle("Partida no detectada")
+                .setMessage(msg)
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
 
-        // 1. Verificar límite estricto de especies por Generación (151 en Gen 1, 251 en Gen 2, 386 en Gen 3)
-        val check = PkSaveEngine.canTransferToGen(mon, targetGen)
+        // 1. Verificar filtro completo de transferencia por edición exacta (sub-versión)
+        val check = PkSaveEngine.canTransferToGen(mon, currentSaveGen)
         if (!check.success || check.monster == null) {
             txtStatusFeedback.text = check.errorMessage ?: "Incompatible con la generación de este cartucho."
             AlertDialog.Builder(context)
@@ -1315,16 +1423,17 @@ class PkVaultDialog(
             return
         }
 
-        // 2. Inspeccionar advertencias de pérdida de ataques/objetos o ilegalidad antes de escribir en el cartucho
+        // 2. Inspeccionar advertencias de pérdida de ataques/objetos/habilidades/formas antes de escribir
         val report = PkLegalityAndDataEngine.inspectMonsterLegality(mon, currentSaveGen, currentSaveBytes)
         val warningsList = mutableListOf<String>()
+        warningsList.addAll(check.sanitizationNotes)
         warningsList.addAll(report.transferWarnings)
         if (report.status == PkLegalityAndDataEngine.SemaphoreStatus.ILLEGAL) {
             warningsList.addAll(report.details)
         }
 
         if (warningsList.isNotEmpty()) {
-            val msg = StringBuilder("Antes de enviar a ${mon.displayName} (#${mon.nationalDex}) a ${currentSaveGen.name}, ten en cuenta:\n\n")
+            val msg = StringBuilder("Antes de enviar a ${mon.displayName} (#${mon.nationalDex}) a ${currentSaveGen.displayName}, ten en cuenta:\n\n")
             for (w in warningsList.distinct()) {
                 msg.append("• ").append(w).append("\n")
             }
@@ -1334,13 +1443,13 @@ class PkVaultDialog(
                 .setTitle("Aviso de Compatibilidad y Legalidad")
                 .setMessage(msg.toString())
                 .setPositiveButton("Auto-Legalizar y Enviar") { _, _ ->
-                    PkLegalityAndDataEngine.autoFixMonsterToLegal(mon, targetGen)
-                    val fixedCheck = PkSaveEngine.canTransferToGen(mon, targetGen)
+                    PkLegalityAndDataEngine.autoFixMonsterToLegal(mon, currentSaveGen)
+                    val fixedCheck = PkSaveEngine.canTransferToGen(mon, currentSaveGen)
                     if (fixedCheck.success && fixedCheck.monster != null) {
                         executeWithdrawToGameSlot(fixedCheck.monster)
                     }
                 }
-                .setNeutralButton("Enviar Así") { _, _ ->
+                .setNeutralButton("Enviar Adaptado") { _, _ ->
                     executeWithdrawToGameSlot(check.monster)
                 }
                 .setNegativeButton("Cancelar", null)
@@ -1355,14 +1464,14 @@ class PkVaultDialog(
         val maxSlotsForGen = currentSaveGen.slotsPerBox
         val freeGameSlot = (0 until maxSlotsForGen).firstOrNull { currentGameMonsters[it] == null }
         if (freeGameSlot == null) {
-            txtStatusFeedback.text = "La Caja actual del Cartucho está llena (máx $maxSlotsForGen en ${currentSaveGen.name})."
+            txtStatusFeedback.text = "La Caja actual del Cartucho está llena (máx $maxSlotsForGen en ${currentSaveGen.displayName})."
             return
         }
 
-        currentGameMonsters[freeGameSlot] = transferredMon
-        flushGameMonstersToBuffer()
-        isCartridgeDirty = true
-        persistSaveBytesToDiskOnly()
+        // Surgical write + in-memory checksum/MemeCrypto/round-trip verification BEFORE touching disk or deleting from Vault!
+        if (!applySlotMutationSafely(freeGameSlot, transferredMon)) {
+            return
+        }
 
         db.deleteMonster(currentVaultBoxIndex, selectedSlotIndex)
         loadVaultBox(currentVaultBoxIndex)
@@ -1608,44 +1717,84 @@ class PkVaultDialog(
     }
 
     private fun createLegalMonsterInVaultSlot(nationalDex: Int, targetSlot: Int, targetGen: Int) {
+        val debutGen = PkLegalityAndDataEngine.minDebutGenForSpecies(nationalDex)
+        val effectiveTargetGen = getDetectedTargetGenOrNull() ?: maxOf(7, debutGen)
         val spName = PkSaveEngine.getSpeciesName(nationalDex).uppercase()
         val minLvl = PkLegalityAndDataEngine.getMinLegalLevelForSpecies(nationalDex).coerceAtLeast(5)
         val exp = PkSaveEngine.getExpForLevel(nationalDex, minLvl)
-        val moves = PkLegalityAndDataEngine.getRecommendedLegalMovesForSpecies(nationalDex, minLvl, targetGen)
+        val moves = PkLegalityAndDataEngine.getRecommendedLegalMovesForSpecies(nationalDex, minLvl, effectiveTargetGen)
 
-        // Determinar OT y ID del cartucho actual si existe para que sea obediente al jugador
+        // Determinar OT, ID, SID, género, idioma y juego de origen del cartucho activo si existe
         val bytes = currentSaveBytes
-        val (otName, otId) = when {
-            bytes != null && currentSaveGen == PkSaveEngine.SaveGeneration.GEN1 ->
-                Pair(PkSaveEngine.getGen1PlayerName(bytes), PkSaveEngine.getGen1PlayerId(bytes))
-            bytes != null && currentSaveGen == PkSaveEngine.SaveGeneration.GEN3 ->
-                Pair(PkSaveEngine.getGen3PlayerName(bytes), PkSaveEngine.getGen3PlayerId(bytes))
+        var otName = "SF-EMU"
+        var otId = 12345
+        var otSid = 0
+        var otGender = 0
+        var lang = PkLegalityAndDataEngine.defaultLanguageForLocale()
+        var originGame = 0
+        when {
+            bytes != null && currentSaveGen == PkSaveEngine.SaveGeneration.GEN1 -> {
+                otName = PkSaveEngine.getGen1PlayerName(bytes)
+                otId = PkSaveEngine.getGen1PlayerId(bytes)
+            }
+            bytes != null && currentSaveGen == PkSaveEngine.SaveGeneration.GEN2 -> {
+                otName = PkSaveEngine.getGen2PlayerName(bytes)
+                otId = PkSaveEngine.getGen2PlayerId(bytes)
+            }
+            bytes != null && currentSaveGen == PkSaveEngine.SaveGeneration.GEN3 -> {
+                otName = PkSaveEngine.getGen3PlayerName(bytes)
+                otId = PkSaveEngine.getGen3PlayerId(bytes)
+                otSid = PkSaveEngine.getGen3PlayerSid(bytes)
+                otGender = PkSaveEngine.getGen3PlayerGender(bytes)
+            }
+            bytes != null && currentSaveGen in listOf(
+                PkSaveEngine.SaveGeneration.GEN4_DP,
+                PkSaveEngine.SaveGeneration.GEN4_PT,
+                PkSaveEngine.SaveGeneration.GEN4_HGSS,
+                PkSaveEngine.SaveGeneration.GEN5_BW,
+                PkSaveEngine.SaveGeneration.GEN5_B2W2
+            ) -> {
+                otName = PkNdsSaveEngine.getPlayerName(bytes, currentSaveGen)
+                otId = PkNdsSaveEngine.getPlayerId(bytes, currentSaveGen)
+                otSid = PkNdsSaveEngine.getPlayerSid(bytes, currentSaveGen)
+                otGender = PkNdsSaveEngine.getPlayerGender(bytes, currentSaveGen)
+            }
             bytes != null && currentSaveGen in listOf(
                 PkSaveEngine.SaveGeneration.GEN6_XY,
                 PkSaveEngine.SaveGeneration.GEN6_ORAS,
                 PkSaveEngine.SaveGeneration.GEN7_SM,
                 PkSaveEngine.SaveGeneration.GEN7_USUM
-            ) -> Pair(Pk3dsSaveEngine.getPlayerName(bytes, currentSaveGen), Pk3dsSaveEngine.getPlayerId(bytes, currentSaveGen))
+            ) -> {
+                otName = Pk3dsSaveEngine.getPlayerName(bytes, currentSaveGen)
+                otId = Pk3dsSaveEngine.getPlayerId(bytes, currentSaveGen)
+                otSid = Pk3dsSaveEngine.getPlayerSid(bytes, currentSaveGen)
+                otGender = Pk3dsSaveEngine.getPlayerGender(bytes, currentSaveGen)
+                val saveLang = Pk3dsSaveEngine.getPlayerLanguage(bytes, currentSaveGen)
+                if (saveLang > 0) lang = saveLang
+                originGame = Pk3dsSaveEngine.getPlayerVersion(bytes, currentSaveGen)
+            }
             knownTrainersById.isNotEmpty() -> {
                 val first = knownTrainersById.entries.first()
-                Pair(first.value, first.key)
+                otName = first.value
+                otId = first.key
             }
-            else -> Pair("RED", 12345)
         }
 
-        val sourceGen = when {
-            nationalDex > 721 -> 7
-            nationalDex > 649 -> 6
-            nationalDex > 493 -> 5
-            nationalDex > 386 -> 4
-            targetGen == 7 -> 7
-            targetGen == 6 -> 6
-            targetGen == 5 -> 5
-            targetGen == 4 -> 4
-            nationalDex <= 151 && targetGen == 1 -> 1
-            nationalDex <= 251 && targetGen == 2 -> 2
-            else -> 3
+        val sourceGen = maxOf(debutGen, effectiveTargetGen.coerceIn(1, 7))
+        val targetSaveGenForMeta = if (currentSaveGen != PkSaveEngine.SaveGeneration.UNKNOWN) {
+            currentSaveGen
+        } else when (sourceGen) {
+            1 -> PkSaveEngine.SaveGeneration.GEN1
+            2 -> PkSaveEngine.SaveGeneration.GEN2
+            3 -> PkSaveEngine.SaveGeneration.GEN3
+            4 -> PkSaveEngine.SaveGeneration.GEN4_HGSS
+            5 -> PkSaveEngine.SaveGeneration.GEN5_B2W2
+            6 -> PkSaveEngine.SaveGeneration.GEN6_ORAS
+            else -> PkSaveEngine.SaveGeneration.GEN7_USUM
         }
+        val cal = Calendar.getInstance()
+        val safeGender = PkLegalityAndDataEngine.sanitizeGenderForSpecies(nationalDex, -1)
+        val safeAbility = PkSaveEngine.sanitizeAbilityForGeneration(1, targetSaveGenForMeta)
 
         val created = UniversalMonster(
             vaultBox = currentVaultBoxIndex,
@@ -1667,11 +1816,23 @@ class PkVaultDialog(
             isShiny = false,
             otName = otName,
             otId = otId,
+            otSid = otSid,
+            abilityId = safeAbility,
+            formId = 0,
             sourceGen = sourceGen,
             heldItem = 0,
             pokeBall = 4,
             nature = 0,
-            isEdited = true
+            isEdited = true,
+            metYear = cal.get(Calendar.YEAR),
+            metMonth = cal.get(Calendar.MONTH) + 1,
+            metDay = cal.get(Calendar.DAY_OF_MONTH),
+            gender = safeGender,
+            pokerus = 0,
+            originGame = originGame,
+            language = lang,
+            otGender = otGender,
+            metLocation = 0
         )
 
         if (db.depositMonster(currentVaultBoxIndex, targetSlot, created)) {
@@ -1897,6 +2058,144 @@ class PkVaultDialog(
             .show()
     }
 
+    /**
+     * Applies a surgical single-slot mutation onto an in-memory copy, verifies all save checksums
+     * (including Gen 7 MemeCrypto) and round-trip box decoding BEFORE committing to disk.
+     * If anything fails, the live save file and Vault database remain untouched.
+     */
+    private fun applySlotMutationSafely(slotIndex: Int, newMonster: UniversalMonster?): Boolean {
+        val baseBytes = currentSaveBytes ?: return false
+        val gen = currentSaveGen
+        if (gen == PkSaveEngine.SaveGeneration.UNKNOWN || slotIndex !in 0..29) return false
+
+        val candidate = baseBytes.copyOf()
+        val updatedList = currentGameMonsters.toMutableList()
+        updatedList[slotIndex] = newMonster
+
+        val applied = when (gen) {
+            PkSaveEngine.SaveGeneration.GEN1 -> {
+                PkSaveEngine.writeGen1Box(candidate, currentGameBoxIndex, updatedList)
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN2 -> {
+                PkSaveEngine.writeGen2Box(candidate, currentGameBoxIndex, updatedList)
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN3 -> {
+                PkSaveEngine.writeGen3Slot(candidate, currentGameBoxIndex, slotIndex, newMonster)
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS,
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                PkNdsSaveEngine.writeNdsSlot(candidate, gen, currentGameBoxIndex, slotIndex, newMonster)
+            }
+            PkSaveEngine.SaveGeneration.GEN6_XY,
+            PkSaveEngine.SaveGeneration.GEN6_ORAS,
+            PkSaveEngine.SaveGeneration.GEN7_SM,
+            PkSaveEngine.SaveGeneration.GEN7_USUM -> {
+                Pk3dsSaveEngine.write3dsSlot(candidate, gen, currentGameBoxIndex, slotIndex, newMonster)
+            }
+            PkSaveEngine.SaveGeneration.UNKNOWN -> false
+        }
+
+        val integrityOk = applied && PkSaveEngine.verifySaveIntegrity(candidate, gen)
+        val roundTripOk = if (integrityOk) {
+            val reRead = when (gen) {
+                PkSaveEngine.SaveGeneration.GEN1 -> PkSaveEngine.readGen1Box(candidate, currentGameBoxIndex)
+                PkSaveEngine.SaveGeneration.GEN2 -> PkSaveEngine.readGen2Box(candidate, currentGameBoxIndex)
+                PkSaveEngine.SaveGeneration.GEN3 -> PkSaveEngine.readGen3Box(candidate, currentGameBoxIndex)
+                PkSaveEngine.SaveGeneration.GEN4_DP,
+                PkSaveEngine.SaveGeneration.GEN4_PT,
+                PkSaveEngine.SaveGeneration.GEN4_HGSS,
+                PkSaveEngine.SaveGeneration.GEN5_BW,
+                PkSaveEngine.SaveGeneration.GEN5_B2W2 -> PkNdsSaveEngine.readNdsBox(candidate, gen, currentGameBoxIndex)
+                PkSaveEngine.SaveGeneration.GEN6_XY,
+                PkSaveEngine.SaveGeneration.GEN6_ORAS,
+                PkSaveEngine.SaveGeneration.GEN7_SM,
+                PkSaveEngine.SaveGeneration.GEN7_USUM -> Pk3dsSaveEngine.read3dsBox(candidate, gen, currentGameBoxIndex)
+                PkSaveEngine.SaveGeneration.UNKNOWN -> emptyList()
+            }
+            if (gen == PkSaveEngine.SaveGeneration.GEN1 || gen == PkSaveEngine.SaveGeneration.GEN2) {
+                val expectedCount = updatedList.count { it != null }.coerceAtMost(20)
+                val actualCount = reRead.count { it != null }
+                val dexOk = if (newMonster != null) {
+                    reRead.any { it?.nationalDex == newMonster.nationalDex }
+                } else {
+                    true
+                }
+                actualCount == expectedCount && dexOk
+            } else {
+                val slotMon = reRead.getOrNull(slotIndex)
+                if (newMonster == null) slotMon == null else (slotMon != null && slotMon.nationalDex == newMonster.nationalDex)
+            }
+        } else {
+            false
+        }
+
+        if (!integrityOk || !roundTripOk) {
+            Log.e("PkVault", "Pre-write verification FAILED gen=$gen box=$currentGameBoxIndex slot=$slotIndex applied=$applied integrityOk=$integrityOk roundTripOk=$roundTripOk")
+            val msg = context.getString(R.string.pkv_write_aborted_integrity)
+            txtStatusFeedback.text = msg
+            return false
+        }
+
+        currentSaveBytes = candidate
+        currentGameMonsters[slotIndex] = newMonster
+        return if (persistSaveBytesToDiskOnly()) {
+            isCartridgeDirty = false
+            selectedCartridge?.saveFile?.let { onSaveModified?.invoke(it) }
+            true
+        } else {
+            // Rollback in-memory state if disk write failed
+            currentSaveBytes = baseBytes
+            currentGameMonsters[slotIndex] = if (newMonster == null) updatedList[slotIndex] else null
+            false
+        }
+    }
+
+    private fun updateRestoreBackupVisibility() {
+        if (!::btnRestoreBackup.isInitialized || isVaultOnlyMode) return
+        val file = selectedCartridge?.saveFile
+        val hasBak = file != null && File(file.parentFile, file.name + ".bak").exists()
+        btnRestoreBackup.visibility = if (hasBak) View.VISIBLE else View.GONE
+    }
+
+    private fun confirmAndRestoreBackup() {
+        val cart = selectedCartridge ?: return
+        val bakFile = File(cart.saveFile.parentFile, cart.saveFile.name + ".bak")
+        if (!bakFile.exists() || bakFile.length() == 0L) return
+
+        AlertDialog.Builder(context)
+            .setTitle(context.getString(R.string.pkv_restore_bak_title))
+            .setMessage(context.getString(R.string.pkv_restore_bak_msg, cart.title))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val detected = PkSaveEngine.detectGeneration(bakFile)
+                if (detected == PkSaveEngine.SaveGeneration.UNKNOWN) {
+                    txtStatusFeedback.text = context.getString(R.string.pkv_write_aborted_integrity)
+                    return@setPositiveButton
+                }
+                try {
+                    val tmpFile = File(cart.saveFile.parentFile, cart.saveFile.name + ".pkvtmp")
+                    bakFile.copyTo(tmpFile, overwrite = true)
+                    if (!tmpFile.renameTo(cart.saveFile)) {
+                        bakFile.copyTo(cart.saveFile, overwrite = true)
+                        tmpFile.delete()
+                    }
+                    isCartridgeDirty = false
+                    loadCartridge(cart)
+                    onSaveModified?.invoke(cart.saveFile)
+                    txtStatusFeedback.text = context.getString(R.string.pkv_restore_bak_done, cart.title)
+                } catch (e: Exception) {
+                    txtStatusFeedback.text = "Error restoring backup: ${e.message}"
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     private fun flushGameMonstersToBuffer() {
         val bytes = currentSaveBytes ?: return
         when (currentSaveGen) {
@@ -1932,19 +2231,29 @@ class PkVaultDialog(
         val file = cart.saveFile
 
         return try {
+            val bakFile = File(file.parentFile, file.name + ".bak")
             if (!hasBackupCreatedForCurrentCart && file.exists()) {
-                val bakFile = File(file.parentFile, file.name + ".bak")
                 file.copyTo(bakFile, overwrite = true)
                 hasBackupCreatedForCurrentCart = true
             }
 
-            FileOutputStream(file, false).use { out ->
+            val tmpFile = File(file.parentFile, file.name + ".pkvtmp")
+            FileOutputStream(tmpFile, false).use { out ->
                 out.write(bytes)
                 out.flush()
                 try { out.fd.sync() } catch (_: Exception) {}
             }
+            if (!tmpFile.renameTo(file)) {
+                FileOutputStream(file, false).use { out ->
+                    out.write(bytes)
+                    out.flush()
+                    try { out.fd.sync() } catch (_: Exception) {}
+                }
+                tmpFile.delete()
+            }
 
             CartridgeManager.syncSaveToExternalStorage(context, cart.console, cart.title, file)
+            updateRestoreBackupVisibility()
             true
         } catch (e: Exception) {
             txtStatusFeedback.text = "Error al escribir archivo .sav: ${e.message}"
@@ -2020,13 +2329,28 @@ class PkVaultDialog(
             PkLegalityAndDataEngine.getItemName(mon.heldItem, itemGen)
         }
         val ballName = PkLegalityAndDataEngine.POKEBALL_NAMES[mon.pokeBall] ?: "Poké Ball"
-        txtInspectorMoves.text = "Objeto: $itemName | Captura: $ballName | Origen: Gen ${mon.sourceGen}"
+        val effGender = PkLegalityAndDataEngine.sanitizeGenderForSpecies(mon.nationalDex, mon.gender)
+        val pkrsTag = if (mon.pokerus > 0) " | ${formatPokerusLabel(mon.pokerus)}" else ""
+        val dateTag = if (mon.sourceGen >= 4 && mon.metYear in 2000..2099 && mon.metMonth in 1..12 && mon.metDay in 1..31) {
+            String.format(java.util.Locale.US, " | %04d-%02d-%02d", mon.metYear, mon.metMonth, mon.metDay)
+        } else ""
+        val langTag = if (mon.language > 0) " | ${shortLangCode(mon.language)}" else ""
+        txtInspectorMoves.text = "Objeto: $itemName | $ballName | ${formatGenderLabel(effGender)} | G${mon.sourceGen}$langTag$dateTag$pkrsTag"
+
+        if (::btnEditGender.isInitialized) {
+            btnEditGender.text = formatGenderLabel(effGender)
+            btnEditPokerus.visibility = if (getTargetGenNumber() >= 2) View.VISIBLE else View.GONE
+            btnEditPokerus.text = if (mon.pokerus > 0) formatPokerusLabel(mon.pokerus) else "PKRS: NO"
+            btnEditOriginMeta.visibility = if (getTargetGenNumber() >= 3) View.VISIBLE else View.GONE
+        }
 
         imgShinyVector.setImageResource(if (mon.isShiny) R.drawable.ic_pkvault_star_on else R.drawable.ic_pkvault_star_off)
         txtShinyToggle.text = if (mon.isShiny) "SHINY: SÍ" else "SHINY: NO"
 
-        // Evaluar Legalidad y Legitimidad
-        val report = PkLegalityAndDataEngine.inspectMonsterLegality(mon, currentSaveGen, currentSaveBytes)
+        // Evaluar Legalidad y Legitimidad (en modo Solo Bóveda o sin partida válida usar UNKNOWN para no aplicar reglas de Gen 3)
+        val reportGen = if (!isVaultOnlyMode && currentSaveBytes != null) currentSaveGen else PkSaveEngine.SaveGeneration.UNKNOWN
+        val reportBytes = if (!isVaultOnlyMode) currentSaveBytes else null
+        val report = PkLegalityAndDataEngine.inspectMonsterLegality(mon, reportGen, reportBytes)
 
         when (report.status) {
             PkLegalityAndDataEngine.SemaphoreStatus.LEGITIMATE_ORIGINAL -> {
@@ -2089,6 +2413,183 @@ class PkVaultDialog(
                 }
             }
         }
+    }
+
+    private fun formatGenderLabel(g: Int): String = when (g) {
+        0 -> "♂ M"
+        1 -> "♀ F"
+        2 -> "— N"
+        else -> "AUTO"
+    }
+
+    private fun formatPokerusLabel(pkrs: Int): String = when {
+        pkrs == 0 -> "PKRS: NO"
+        (pkrs and 0x0F) > 0 -> "PKRS: ON"
+        else -> "PKRS: CUR"
+    }
+
+    private fun shortLangCode(langId: Int): String = when (langId) {
+        1 -> "JPN"
+        2 -> "ENG"
+        3 -> "FRA"
+        4 -> "ITA"
+        5 -> "DEU"
+        7 -> "ESP"
+        8 -> "KOR"
+        else -> "L$langId"
+    }
+
+    private fun showOriginMetadataEditorDialog(mon: UniversalMonster) {
+        val effSaveGen = if (selectedIsGame && currentSaveGen != PkSaveEngine.SaveGeneration.UNKNOWN) {
+            currentSaveGen
+        } else when (mon.sourceGen) {
+            1 -> PkSaveEngine.SaveGeneration.GEN1
+            2 -> PkSaveEngine.SaveGeneration.GEN2
+            3 -> PkSaveEngine.SaveGeneration.GEN3
+            4 -> PkSaveEngine.SaveGeneration.GEN4_HGSS
+            5 -> PkSaveEngine.SaveGeneration.GEN5_B2W2
+            6 -> PkSaveEngine.SaveGeneration.GEN6_ORAS
+            else -> PkSaveEngine.SaveGeneration.GEN7_USUM
+        }
+        val scroll = ScrollView(context)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(36, 24, 36, 16)
+            setBackgroundColor(Color.parseColor("#181820"))
+        }
+        scroll.addView(root)
+
+        val cal = Calendar.getInstance()
+        val editYear = EditText(context).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+            setText((if (mon.metYear in 2000..2099) mon.metYear else cal.get(Calendar.YEAR)).toString())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f)
+        }
+        val editMonth = EditText(context).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+            setText((if (mon.metMonth in 1..12) mon.metMonth else cal.get(Calendar.MONTH) + 1).toString())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val editDay = EditText(context).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+            setText((if (mon.metDay in 1..31) mon.metDay else cal.get(Calendar.DAY_OF_MONTH)).toString())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        if (effSaveGen.generationNumber >= 4) {
+            root.addView(TextView(context).apply {
+                text = context.getString(R.string.pkv_meta_date_label)
+                setTextColor(Color.parseColor("#A5D6A7"))
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+            })
+            val dateRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            dateRow.addView(editYear)
+            dateRow.addView(editMonth)
+            dateRow.addView(editDay)
+            val btnToday = Button(context).apply {
+                text = context.getString(R.string.pkv_meta_today)
+                setTextColor(Color.parseColor("#00E5FF"))
+                setBackgroundColor(Color.parseColor("#252538"))
+                textSize = 10f
+                setOnClickListener {
+                    val now = Calendar.getInstance()
+                    editYear.setText(now.get(Calendar.YEAR).toString())
+                    editMonth.setText((now.get(Calendar.MONTH) + 1).toString())
+                    editDay.setText(now.get(Calendar.DAY_OF_MONTH).toString())
+                }
+            }
+            dateRow.addView(btnToday)
+            root.addView(dateRow)
+        }
+
+        val langEntries = PkLegalityAndDataEngine.LANGUAGE_NAMES.entries.toList()
+        val langSpinner = Spinner(context).apply {
+            adapter = ArrayAdapter(
+                context,
+                android.R.layout.simple_spinner_dropdown_item,
+                langEntries.map { it.value }
+            )
+            val curLangIdx = langEntries.indexOfFirst { it.key == mon.language }.takeIf { it >= 0 } ?: 0
+            setSelection(curLangIdx)
+        }
+        if (effSaveGen.generationNumber >= 3) {
+            root.addView(TextView(context).apply {
+                text = context.getString(R.string.pkv_meta_lang_label)
+                setTextColor(Color.parseColor("#90CAF9"))
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+                setPadding(0, 14, 0, 0)
+            })
+            root.addView(langSpinner)
+        }
+
+        val maxAbil = effSaveGen.maxAbilityId.coerceAtLeast(1)
+        val editAbility = EditText(context).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+            setText(PkSaveEngine.sanitizeAbilityForGeneration(mon.abilityId, effSaveGen).toString())
+        }
+        if (effSaveGen.maxAbilityId > 0) {
+            root.addView(TextView(context).apply {
+                text = context.getString(R.string.pkv_meta_ability_label, maxAbil)
+                setTextColor(Color.parseColor("#FFE082"))
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+                setPadding(0, 14, 0, 0)
+            })
+            root.addView(editAbility)
+        }
+
+        val editForm = EditText(context).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+            setText(mon.formId.coerceAtLeast(0).toString())
+        }
+        if (effSaveGen.generationNumber >= 4) {
+            root.addView(TextView(context).apply {
+                text = context.getString(R.string.pkv_meta_form_label)
+                setTextColor(Color.parseColor("#CE93D8"))
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+                setPadding(0, 14, 0, 0)
+            })
+            root.addView(editForm)
+        }
+
+        AlertDialog.Builder(context)
+            .setTitle("${context.getString(R.string.pkv_meta_editor_title)} • ${mon.displayName}")
+            .setView(scroll)
+            .setPositiveButton(context.getString(R.string.pkv_meta_save)) { _, _ ->
+                if (effSaveGen.generationNumber >= 4) {
+                    val y = editYear.text.toString().toIntOrNull()?.coerceIn(2000, 2099) ?: cal.get(Calendar.YEAR)
+                    val m = editMonth.text.toString().toIntOrNull()?.coerceIn(1, 12) ?: (cal.get(Calendar.MONTH) + 1)
+                    val d = editDay.text.toString().toIntOrNull()?.coerceIn(1, 31) ?: cal.get(Calendar.DAY_OF_MONTH)
+                    mon.metYear = y
+                    mon.metMonth = m
+                    mon.metDay = d
+                    val rawForm = editForm.text.toString().toIntOrNull() ?: 0
+                    mon.formId = PkSaveEngine.sanitizeFormForGeneration(mon.nationalDex, rawForm, effSaveGen)
+                }
+                if (effSaveGen.generationNumber >= 3) {
+                    val chosenLang = langEntries.getOrNull(langSpinner.selectedItemPosition)?.key ?: mon.language
+                    mon.language = chosenLang
+                }
+                if (effSaveGen.maxAbilityId > 0) {
+                    val rawAbil = editAbility.text.toString().toIntOrNull() ?: mon.abilityId
+                    mon.abilityId = PkSaveEngine.sanitizeAbilityForGeneration(rawAbil, effSaveGen)
+                }
+                persistCurrentSelectedMonsterModification(mon)
+                txtStatusFeedback.text = "${mon.displayName}: metadatos actualizados (${mon.metYear}-${mon.metMonth}-${mon.metDay})."
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // Adaptador de cuadrícula retro de 30 casillas

@@ -1136,6 +1136,7 @@ static void checkSramModifications() {
 // ---------------------------------------------------------------------------
 
 static std::string s_systemDir = "/data/data/com.superfrank.emu/files";
+static std::string s_pendingNdsSavePath = "";
 
 struct CachedMemoryDescriptor {
     uint64_t flags;
@@ -4095,6 +4096,21 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_initCore(JNIEnv *env, jobject 
 }
 
 JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_setNdsSavePath(JNIEnv *env, jobject thiz, jstring jpath) {
+    (void)thiz;
+    if (jpath) {
+        const char* str = env->GetStringUTFChars(jpath, nullptr);
+        if (str) {
+            s_pendingNdsSavePath = str;
+            env->ReleaseStringUTFChars(jpath, str);
+            LOGI("Pending melonDS save path set to: %s", s_pendingNdsSavePath.c_str());
+        }
+    } else {
+        s_pendingNdsSavePath.clear();
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_setSystemDir(JNIEnv *env, jobject thiz, jstring jdir) {
     if (jdir) {
         const char* str = env->GetStringUTFChars(jdir, nullptr);
@@ -4234,6 +4250,14 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRom(
         if (setId) {
             setId(0);
             LOGI("Explicitly assigned melonDS Instance ID 0 to P1 before load_game");
+        }
+        if (!s_pendingNdsSavePath.empty()) {
+            typedef void (*set_save_fn)(const char*);
+            auto setSave = (set_save_fn)dlsym(s_activeCore.handle, "melonds_set_save_path");
+            if (setSave) {
+                setSave(s_pendingNdsSavePath.c_str());
+                LOGI("Assigned melonDS explicit save path (loadRom): %s", s_pendingNdsSavePath.c_str());
+            }
         }
         typedef void (*set_bridge_fn)(int (*)(int, const uint8_t*, int), int (*)(int, uint8_t*, int), void (*)(),
                               void (*)(int, bool, uint16_t, bool), bool (*)(int, uint16_t), bool (*)(int), bool (*)());
@@ -4552,6 +4576,14 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRomFile(
         if (setId) {
             setId(0);
             LOGI("Explicitly assigned melonDS Instance ID 0 to P1 before loadRomFile");
+        }
+        if (!s_pendingNdsSavePath.empty()) {
+            typedef void (*set_save_fn)(const char*);
+            auto setSave = (set_save_fn)dlsym(s_activeCore.handle, "melonds_set_save_path");
+            if (setSave) {
+                setSave(s_pendingNdsSavePath.c_str());
+                LOGI("Assigned melonDS explicit save path (loadRomFile): %s", s_pendingNdsSavePath.c_str());
+            }
         }
         typedef void (*set_bridge_fn)(int (*)(int, const uint8_t*, int), int (*)(int, uint8_t*, int), void (*)(),
                               void (*)(int, bool, uint16_t, bool), bool (*)(int, uint16_t), bool (*)(int), bool (*)());
@@ -5289,6 +5321,29 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_saveSRAM(JNIEnv *env, jobject 
     std::lock_guard<std::mutex> lock(s_coreMutex);
     if (!s_isRomLoaded) return JNI_FALSE;
 
+    if (s_loadedSystem == "nds") {
+        typedef void (*flush_fn)(void);
+        if (s_activeCore.handle) {
+            auto flushSram = (flush_fn)dlsym(s_activeCore.handle, "melonds_flush_sram");
+            if (flushSram) {
+                flushSram();
+                LOGI("melonDS SRAM flushed immediately to disk");
+            }
+        }
+        const char* path = env->GetStringUTFChars(jpath, nullptr);
+        if (!path) return JNI_FALSE;
+        std::string target(path);
+        env->ReleaseStringUTFChars(jpath, path);
+        FILE* f = fopen(target.c_str(), "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            long sz = ftell(f);
+            fclose(f);
+            if (sz > 0) return JNI_TRUE;
+        }
+        return JNI_FALSE;
+    }
+
     void* sram = nullptr;
     size_t size = 0;
     if (s_loadedSystem == "gba" && s_isLinkActive.load(std::memory_order_relaxed)) {
@@ -5341,6 +5396,21 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadSRAM(JNIEnv *env, jobject 
     const char* path = env->GetStringUTFChars(jpath, nullptr);
     if (!path) return JNI_FALSE;
     s_p1SavePath = path;
+
+    if (s_loadedSystem == "nds") {
+        s_pendingNdsSavePath = path;
+        if (s_activeCore.handle) {
+            typedef void (*discard_sram_fn)(void);
+            auto discardSram = (discard_sram_fn)dlsym(s_activeCore.handle, "melonds_discard_pending_sram");
+            if (discardSram) discardSram();
+            typedef void (*set_save_fn)(const char*);
+            auto setSave = (set_save_fn)dlsym(s_activeCore.handle, "melonds_set_save_path");
+            if (setSave) setSave(path);
+        }
+        LOGI("loadSRAM (nds): bound melonDS save path to %s", path);
+        env->ReleaseStringUTFChars(jpath, path);
+        return JNI_TRUE;
+    }
 
     void* sram = nullptr;
     size_t size = 0;

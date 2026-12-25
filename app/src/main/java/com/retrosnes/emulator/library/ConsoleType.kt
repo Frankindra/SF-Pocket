@@ -171,7 +171,7 @@ enum class ConsoleType(
         cartridgeChromaDrawable = R.drawable.cartridge_psp_chroma,
         cartridgeGoldDefaultDrawable = R.drawable.cartridge_psp_gold_default,
         cartridgeGoldChromaDrawable = R.drawable.cartridge_psp_gold_chroma,
-        chromaCoords = floatArrayOf(0.1918f, 0.2329f, 0.8082f, 0.7671f)
+        chromaCoords = floatArrayOf(0.1641f, 0.2852f, 0.8359f, 0.6582f)
     ),
     N3DS(
         id = "3ds",

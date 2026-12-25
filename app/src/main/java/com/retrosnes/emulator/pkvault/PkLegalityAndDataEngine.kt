@@ -131,6 +131,200 @@ object PkLegalityAndDataEngine {
         else -> 12
     }
 
+    fun maxLegalBallForSaveGen(saveGen: PkSaveEngine.SaveGeneration): Int = when (saveGen) {
+        PkSaveEngine.SaveGeneration.GEN1,
+        PkSaveEngine.SaveGeneration.GEN2 -> 5
+        PkSaveEngine.SaveGeneration.GEN3 -> 12
+        PkSaveEngine.SaveGeneration.GEN4_DP,
+        PkSaveEngine.SaveGeneration.GEN4_PT -> 16
+        PkSaveEngine.SaveGeneration.GEN4_HGSS -> 24
+        PkSaveEngine.SaveGeneration.GEN5_BW,
+        PkSaveEngine.SaveGeneration.GEN5_B2W2,
+        PkSaveEngine.SaveGeneration.GEN6_XY,
+        PkSaveEngine.SaveGeneration.GEN6_ORAS -> 25
+        PkSaveEngine.SaveGeneration.GEN7_SM,
+        PkSaveEngine.SaveGeneration.GEN7_USUM -> 26
+        else -> 26
+    }
+
+    fun minDebutGenForSpecies(nationalDex: Int): Int = when {
+        nationalDex <= 151 -> 1
+        nationalDex <= 251 -> 2
+        nationalDex <= 386 -> 3
+        nationalDex <= 493 -> 4
+        nationalDex <= 649 -> 5
+        nationalDex <= 721 -> 6
+        else -> 7
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // TABLAS DE GÉNERO OFICIAL POR ESPECIE (GEN 1 - GEN 7)
+    // -----------------------------------------------------------------------------------------
+    val GENDERLESS_SPECIES: Set<Int> = setOf(
+        81, 82, 100, 101, 120, 121, 132, 137, 144, 145, 146, 150, 151,
+        201, 233, 243, 244, 245, 249, 250, 251,
+        292, 337, 338, 343, 344, 374, 375, 376, 377, 378, 379, 382, 383, 384, 385, 386,
+        436, 437, 462, 474, 479, 480, 481, 482, 483, 484, 486, 487, 489, 490, 491, 492, 493,
+        494, 599, 600, 601, 615, 622, 623, 638, 639, 640, 643, 644, 646, 647, 648, 649,
+        703, 716, 717, 718, 719, 720, 721,
+        772, 773, 774, 781, 785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 807
+    )
+
+    val FEMALE_ONLY_SPECIES: Set<Int> = setOf(
+        29, 30, 31, 113, 115, 124,
+        238, 241, 242,
+        314, 380,
+        413, 416, 440, 478, 488,
+        548, 549, 629, 630,
+        669, 670, 671,
+        758, 761, 762, 763
+    )
+
+    val MALE_ONLY_SPECIES: Set<Int> = setOf(
+        32, 33, 34, 106, 107, 128,
+        236, 237,
+        313, 381,
+        414, 475,
+        538, 539, 627, 628, 641, 642, 645,
+        766
+    )
+
+    fun getAllowedGendersForSpecies(nationalDex: Int): List<Int> = when (nationalDex) {
+        in GENDERLESS_SPECIES -> listOf(2)
+        in FEMALE_ONLY_SPECIES -> listOf(1)
+        in MALE_ONLY_SPECIES -> listOf(0)
+        else -> listOf(0, 1)
+    }
+
+    fun sanitizeGenderForSpecies(nationalDex: Int, requestedGender: Int): Int {
+        val allowed = getAllowedGendersForSpecies(nationalDex)
+        if (requestedGender in allowed) return requestedGender
+        return allowed.first()
+    }
+
+    fun defaultLanguageForLocale(): Int {
+        val lang = java.util.Locale.getDefault().language.lowercase()
+        return when {
+            lang.startsWith("es") -> 7
+            lang.startsWith("fr") -> 3
+            lang.startsWith("it") -> 4
+            lang.startsWith("de") -> 5
+            lang.startsWith("ja") -> 1
+            lang.startsWith("ko") -> 8
+            else -> 2
+        }
+    }
+
+    val LANGUAGE_NAMES: LinkedHashMap<Int, String> = linkedMapOf(
+        7 to "ESP (Español)",
+        2 to "ENG (English)",
+        1 to "JPN (日本語)",
+        3 to "FRA (Français)",
+        5 to "DEU (Deutsch)",
+        4 to "ITA (Italiano)",
+        8 to "KOR (한국어)"
+    )
+
+    private val GEN2_KEY_ITEMS: Set<Int> = setOf(
+        5, 6, 7, 52, 55, 56, 57, 67, 68, 69, 74, 115,
+        127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137,
+        175, 176, 177, 178, 180, 181, 182, 183, 184
+    )
+
+    /**
+     * Exact sub-version item legality check (blocks Key Items, Mail, Griseous Orb in D/P,
+     * ORAS Mega Stones in X/Y, and USUM Z-Crystals in S/M).
+     */
+    fun isItemLegalForSaveGen(itemId: Int, targetSaveGen: PkSaveEngine.SaveGeneration): Boolean {
+        if (itemId == 0) return true
+        if (itemId < 0) return false
+        return when (targetSaveGen) {
+            PkSaveEngine.SaveGeneration.GEN1 -> false
+            PkSaveEngine.SaveGeneration.GEN2 -> itemId in 1..255 && itemId !in GEN2_KEY_ITEMS
+            PkSaveEngine.SaveGeneration.GEN3 -> {
+                if (itemId !in 1..348) return false
+                if (itemId in 121..132) return false // Mail
+                if (itemId in 259..288) return false // Gen 3 Key Items
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN4_DP -> {
+                if (itemId !in 1..427) return false
+                if (itemId == 112) return false      // Griseous Orb did NOT exist in Diamond/Pearl!
+                if (itemId in 137..148) return false // Mail
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN4_PT -> {
+                if (itemId !in 1..427) return false
+                if (itemId in 137..148) return false
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN4_HGSS -> {
+                if (itemId in 137..148) return false
+                itemId in 1..427 || itemId in 492..499 // includes Apricorn Balls
+            }
+            PkSaveEngine.SaveGeneration.GEN5_BW -> {
+                if (itemId !in 1..626) return false
+                if (itemId in 137..148 || itemId in 428..491 || itemId in 500..536 || itemId in 616..626) return false
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                if (itemId !in 1..638) return false
+                if (itemId in 137..148 || itemId in 428..491 || itemId in 500..536 || itemId in 616..638) return false
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN6_XY -> {
+                if (itemId !in 1..717) return false
+                if (itemId in 137..148 || itemId in 428..491 || itemId in 500..536 || itemId in 616..638 || itemId in 689..717) return false
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN6_ORAS -> {
+                if (itemId !in 1..775) return false
+                if (itemId in 137..148 || itemId in 428..491 || itemId in 500..533 || itemId == 536 || itemId in 616..638 || itemId in 689..751 || itemId in 771..775) return false
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN7_SM -> {
+                if (itemId !in 1..920) return false
+                if (itemId in 137..148 || itemId in 428..491 || itemId in 500..533 || itemId == 536 || itemId in 616..638 || itemId in 689..751 || itemId in 847..903) return false
+                true
+            }
+            PkSaveEngine.SaveGeneration.GEN7_USUM -> {
+                if (itemId !in 1..959) return false
+                if (itemId in 137..148 || itemId in 428..491 || itemId in 500..533 || itemId == 536 || itemId in 616..638 || itemId in 689..751 || itemId in 847..903) return false
+                true
+            }
+            PkSaveEngine.SaveGeneration.UNKNOWN -> true
+        }
+    }
+
+    fun mapOrSanitizeItemForSaveGen(
+        itemId: Int,
+        sourceGen: Int,
+        targetSaveGen: PkSaveEngine.SaveGeneration
+    ): Int {
+        if (itemId <= 0 || targetSaveGen == PkSaveEngine.SaveGeneration.GEN1) return 0
+        val mapped = mapOrSanitizeItemForTargetGen(itemId, sourceGen, targetSaveGen.generationNumber)
+        return if (isItemLegalForSaveGen(mapped, targetSaveGen)) mapped else 0
+    }
+
+    fun getSelectableItemsForSaveGen(saveGen: PkSaveEngine.SaveGeneration): Map<Int, String> {
+        val base = when (saveGen) {
+            PkSaveEngine.SaveGeneration.GEN1 -> mapOf(0 to "Ninguno")
+            PkSaveEngine.SaveGeneration.GEN2 -> HOLD_ITEMS_GEN2
+            PkSaveEngine.SaveGeneration.GEN3 -> HOLD_ITEMS_GEN3
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS,
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> HOLD_ITEMS_GEN4_5
+            PkSaveEngine.SaveGeneration.GEN6_XY,
+            PkSaveEngine.SaveGeneration.GEN6_ORAS -> HOLD_ITEMS_GEN6
+            PkSaveEngine.SaveGeneration.GEN7_SM,
+            PkSaveEngine.SaveGeneration.GEN7_USUM -> HOLD_ITEMS_GEN7
+            PkSaveEngine.SaveGeneration.UNKNOWN -> HOLD_ITEMS_GEN7
+        }
+        return base.filterKeys { isItemLegalForSaveGen(it, saveGen) }
+    }
+
     // Objetos equipables comunes (IDs de Gen 3 y Gen 2)
     val HOLD_ITEMS_GEN3 = linkedMapOf(
         0 to "Ninguno",
@@ -742,6 +936,8 @@ object PkLegalityAndDataEngine {
     ): LegalityReport {
         if (moveInfoMap.isEmpty()) initFallbackTables()
 
+        val debutGen = minDebutGenForSpecies(monster.nationalDex)
+        val isVaultOnlyInspection = (targetSaveGen == PkSaveEngine.SaveGeneration.UNKNOWN)
         val targetGenInt = when (targetSaveGen) {
             PkSaveEngine.SaveGeneration.GEN1 -> 1
             PkSaveEngine.SaveGeneration.GEN2 -> 2
@@ -755,12 +951,40 @@ object PkLegalityAndDataEngine {
             PkSaveEngine.SaveGeneration.GEN6_ORAS -> 6
             PkSaveEngine.SaveGeneration.GEN7_SM,
             PkSaveEngine.SaveGeneration.GEN7_USUM -> 7
-            else -> 3
+            PkSaveEngine.SaveGeneration.UNKNOWN -> maxOf(monster.sourceGen.coerceIn(1, 7), debutGen)
         }
 
         val illegalReasons = mutableListOf<String>()
         val warningReasons = mutableListOf<String>()
         val transferWarnings = mutableListOf<String>()
+
+        // 0. Validar generación de origen vs debut de la especie y entrenador válido
+        if (monster.sourceGen !in 1..7 || monster.sourceGen < debutGen) {
+            illegalReasons.add("${monster.speciesName} debutó en Gen $debutGen (origen registrado: Gen ${monster.sourceGen}).")
+        }
+        if (monster.otId !in 0..65535 || monster.otSid !in 0..65535) {
+            illegalReasons.add("ID de entrenador fuera del rango oficial 0..65535.")
+        }
+        if (monster.otName.isBlank()) {
+            warningReasons.add("El Pokémon no tiene nombre de Entrenador Original (OT).")
+        }
+
+        // 0b. Validar género biológico de la especie y fecha coherente (Gen 4-7)
+        if (monster.gender >= 0) {
+            val allowedGenders = getAllowedGendersForSpecies(monster.nationalDex)
+            if (monster.gender !in allowedGenders) {
+                val gName = when (monster.gender) { 0 -> "Macho"; 1 -> "Hembra"; 2 -> "Sin género"; else -> "?" }
+                illegalReasons.add("Género inválido ($gName) para ${monster.speciesName}.")
+            }
+        }
+        val effectiveCheckGen = if (isVaultOnlyInspection) monster.sourceGen else targetGenInt
+        val hasRawModernBytes = monster.rawNdsBytes != null || monster.raw3dsBytes != null
+        val hasPartialOrBadDate = (monster.metYear != 0 || monster.metMonth != 0 || monster.metDay != 0) &&
+            (monster.metYear !in 2000..2099 || monster.metMonth !in 1..12 || monster.metDay !in 1..31)
+        val hasZeroDateInRealSave = hasRawModernBytes && monster.metYear == 0 && monster.metMonth == 0 && monster.metDay == 0
+        if (effectiveCheckGen >= 4 && (hasPartialOrBadDate || hasZeroDateInRealSave)) {
+            warningReasons.add("Fecha de encuentro incompleta (0-0-2000); usa Auto-Legalizar para fijar fecha válida.")
+        }
 
         // 1. Validar nivel general (1..100) y nivel mínimo de evolución
         if (monster.level !in 1..100) {
@@ -771,23 +995,29 @@ object PkLegalityAndDataEngine {
             illegalReasons.add("${monster.speciesName} evoluciona al Nv. $minEvoLvl (actual: Nv. ${monster.level}).")
         }
 
-        // 2. Validar IVs (0..31) y EVs totales (<= 510)
+        // 2. Validar IVs (0..31) y EVs (0..252 en Gen 6-7, 0..255 en Gen 3-5, suma <= 510)
         val ivs = intArrayOf(monster.ivHp, monster.ivAtk, monster.ivDef, monster.ivSpd, monster.ivSpa, monster.ivSpdDef)
         if (ivs.any { it !in 0..31 }) {
             illegalReasons.add("Estadísticas IV fuera del rango oficial 0..31.")
         }
-        val totalEvs = monster.evHp + monster.evAtk + monster.evDef + monster.evSpd + monster.evSpa + monster.evSpdDef
+        val evs = intArrayOf(monster.evHp, monster.evAtk, monster.evDef, monster.evSpd, monster.evSpa, monster.evSpdDef)
+        val maxEvPerStat = if (targetGenInt >= 6) 252 else 255
+        if (evs.any { it < 0 || it > maxEvPerStat }) {
+            illegalReasons.add("Un EV supera el límite legal de $maxEvPerStat en Gen $targetGenInt.")
+        }
+        val totalEvs = evs.sum()
         if (totalEvs > 510) {
             illegalReasons.add("Suma de EVs ($totalEvs) supera el máximo legal de 510.")
         }
 
-        // 3. Validar Poké Ball según generación de origen
-        val maxOriginBall = maxLegalBallForGen(monster.sourceGen.coerceIn(1, 7))
+        // 3. Validar Poké Ball según generación de origen y destino
+        val effectiveOriginGen = maxOf(monster.sourceGen.coerceIn(1, 7), debutGen)
+        val maxOriginBall = maxLegalBallForGen(effectiveOriginGen)
         if (monster.pokeBall !in 1..maxOriginBall) {
             val ballName = POKEBALL_NAMES[monster.pokeBall] ?: "Ball #${monster.pokeBall}"
-            illegalReasons.add("$ballName no existía en Gen ${monster.sourceGen}.")
+            illegalReasons.add("$ballName no existía en Gen $effectiveOriginGen.")
         }
-        val maxTargetBall = maxLegalBallForGen(targetGenInt)
+        val maxTargetBall = if (isVaultOnlyInspection) maxOriginBall else maxLegalBallForSaveGen(targetSaveGen)
         if (monster.pokeBall > maxTargetBall) {
             val ballName = POKEBALL_NAMES[monster.pokeBall] ?: "Ball #${monster.pokeBall}"
             transferWarnings.add("$ballName no existe en Gen $targetGenInt y se convertirá a Poké Ball estándar.")
@@ -810,34 +1040,38 @@ object PkLegalityAndDataEngine {
             moveStatuses[i] = st.ordinal
             if (mId > 0) {
                 val mName = getMoveInfo(mId).name
-                when (st) {
-                    MoveLegalityStatus.ILLEGAL -> {
-                        illegalReasons.add("Movimiento ilegal: $mName (#$mId) no lo aprende ${monster.speciesName}.")
+                if (!isVaultOnlyInspection && mId > targetSaveGen.maxMoveId) {
+                    moveStatuses[i] = MoveLegalityStatus.WARNING_GEN_LOSS.ordinal
+                    transferWarnings.add("El ataque $mName (#$mId) no existe en ${targetSaveGen.displayName} y se retirará al transferir.")
+                } else {
+                    when (st) {
+                        MoveLegalityStatus.ILLEGAL -> {
+                            illegalReasons.add("Movimiento ilegal: $mName (#$mId) no lo aprende ${monster.speciesName}.")
+                        }
+                        MoveLegalityStatus.WARNING_HIGH_LEVEL -> {
+                            warningReasons.add("$mName (#$mId) se aprende a un nivel superior a Nv. ${monster.level}.")
+                        }
+                        MoveLegalityStatus.WARNING_GEN_LOSS -> {
+                            transferWarnings.add("El ataque $mName (#$mId) no existe en ${targetSaveGen.displayName} y se borrará si lo transfieres.")
+                        }
+                        else -> {}
                     }
-                    MoveLegalityStatus.WARNING_HIGH_LEVEL -> {
-                        warningReasons.add("$mName (#$mId) se aprende a un nivel superior a Nv. ${monster.level}.")
-                    }
-                    MoveLegalityStatus.WARNING_GEN_LOSS -> {
-                        transferWarnings.add("El ataque $mName (#$mId) no existe en Gen $targetGenInt y se borrará si lo transfieres.")
-                    }
-                    else -> {}
                 }
             }
         }
 
-        // 5. Validar compatibilidad con el cartucho seleccionado
-        if (targetGenInt == 1 && monster.nationalDex > 151) {
-            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) no existe en Gen 1 (máx #151).")
-        } else if (targetGenInt == 2 && monster.nationalDex > 251) {
-            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) no existe en Gen 2 (máx #251).")
-        } else if (targetGenInt == 3 && monster.nationalDex > 386) {
-            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) es exclusiva de NDS y no puede volver a Gen 3 (máx #386).")
-        } else if (targetGenInt == 4 && monster.nationalDex > 493) {
-            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) es exclusiva de Teselia (Gen 5) o posterior y no puede volver a Gen 4 (máx #493).")
-        } else if (targetGenInt == 5 && monster.nationalDex > 649) {
-            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) es exclusiva de 3DS (Gen 6–7) y no puede volver a Gen 5 (máx #649).")
-        } else if (targetGenInt == 6 && monster.nationalDex > 721) {
-            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) es exclusiva de Alola (Gen 7) y no puede volver a Gen 6 (máx #721).")
+        // 5. Validar compatibilidad exacta con la edición destino (sub-versión)
+        if (!isVaultOnlyInspection && monster.nationalDex > targetSaveGen.maxNationalDex) {
+            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) no existe en ${targetSaveGen.displayName} (máx #${targetSaveGen.maxNationalDex}).")
+        }
+        if (!isVaultOnlyInspection && monster.abilityId > 0 && targetSaveGen.maxAbilityId > 0 && monster.abilityId > targetSaveGen.maxAbilityId) {
+            transferWarnings.add("La habilidad #${monster.abilityId} no existe en ${targetSaveGen.displayName} y se ajustará automáticamente.")
+        }
+        if (!isVaultOnlyInspection && monster.formId > 0) {
+            val safeForm = PkSaveEngine.sanitizeFormForGeneration(monster.nationalDex, monster.formId, targetSaveGen)
+            if (safeForm != monster.formId) {
+                transferWarnings.add("La forma #${monster.formId} no existe en ${targetSaveGen.displayName} y se normalizará a forma base.")
+            }
         }
 
         if (monster.heldItem > 0) {
@@ -845,9 +1079,19 @@ object PkLegalityAndDataEngine {
             if (targetGenInt == 1) {
                 transferWarnings.add("Al enviar a Gen 1 perderá su objeto equipado ($itemName).")
             } else {
-                val mappedItem = mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, targetGenInt)
+                val effectiveSaveGenForItem = if (!isVaultOnlyInspection) targetSaveGen else when (monster.sourceGen) {
+                    2 -> PkSaveEngine.SaveGeneration.GEN2
+                    3 -> PkSaveEngine.SaveGeneration.GEN3
+                    4 -> PkSaveEngine.SaveGeneration.GEN4_HGSS
+                    5 -> PkSaveEngine.SaveGeneration.GEN5_B2W2
+                    6 -> PkSaveEngine.SaveGeneration.GEN6_ORAS
+                    7 -> PkSaveEngine.SaveGeneration.GEN7_USUM
+                    else -> PkSaveEngine.SaveGeneration.GEN7_USUM
+                }
+                val mappedItem = mapOrSanitizeItemForSaveGen(monster.heldItem, monster.sourceGen, effectiveSaveGenForItem)
                 if (mappedItem == 0) {
-                    transferWarnings.add("El objeto $itemName no existe o es incompatible en Gen $targetGenInt y se retirará al transferir.")
+                    val label = if (!isVaultOnlyInspection) targetSaveGen.displayName else "Gen $targetGenInt"
+                    transferWarnings.add("El objeto $itemName no existe o es incompatible en $label y se retirará al transferir.")
                 } else if (mappedItem != monster.heldItem) {
                     transferWarnings.add("El objeto $itemName se adaptará al ID equivalente de Gen $targetGenInt.")
                 }
@@ -895,8 +1139,49 @@ object PkLegalityAndDataEngine {
      * Auto-ajusta cualquier anomalía ilegal en un Pokémon (nivel mínimo de evolución, EVs, Poké Ball
      * y reemplaza ataques ilegales por ataques legales aprendibles por esa especie a su nivel).
      */
-    fun autoFixMonsterToLegal(monster: UniversalMonster, targetGen: Int = 3) {
+    /**
+     * Auto-ajusta cualquier anomalía ilegal en un Pokémon usando los límites exactos de la edición (sub-versión).
+     */
+    fun autoFixMonsterToLegal(monster: UniversalMonster, targetSaveGen: PkSaveEngine.SaveGeneration) {
+        val genNum = if (targetSaveGen == PkSaveEngine.SaveGeneration.UNKNOWN) 0 else targetSaveGen.generationNumber
+        autoFixMonsterToLegal(monster, genNum)
+        val effSaveGen = if (targetSaveGen != PkSaveEngine.SaveGeneration.UNKNOWN) targetSaveGen else when (monster.sourceGen) {
+            1 -> PkSaveEngine.SaveGeneration.GEN1
+            2 -> PkSaveEngine.SaveGeneration.GEN2
+            3 -> PkSaveEngine.SaveGeneration.GEN3
+            4 -> PkSaveEngine.SaveGeneration.GEN4_HGSS
+            5 -> PkSaveEngine.SaveGeneration.GEN5_B2W2
+            6 -> PkSaveEngine.SaveGeneration.GEN6_ORAS
+            else -> PkSaveEngine.SaveGeneration.GEN7_USUM
+        }
+        monster.heldItem = mapOrSanitizeItemForSaveGen(monster.heldItem, monster.sourceGen, effSaveGen)
+        monster.abilityId = PkSaveEngine.sanitizeAbilityForGeneration(monster.abilityId, effSaveGen)
+        monster.formId = PkSaveEngine.sanitizeFormForGeneration(monster.nationalDex, monster.formId, effSaveGen)
+        monster.gender = sanitizeGenderForSpecies(monster.nationalDex, monster.gender)
+        if (effSaveGen.generationNumber >= 4 &&
+            (monster.metYear !in 2000..2099 || monster.metMonth !in 1..12 || monster.metDay !in 1..31)
+        ) {
+            val cal = java.util.Calendar.getInstance()
+            monster.metYear = cal.get(java.util.Calendar.YEAR)
+            monster.metMonth = cal.get(java.util.Calendar.MONTH) + 1
+            monster.metDay = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        }
+        if (monster.language <= 0) {
+            monster.language = defaultLanguageForLocale()
+        }
+    }
+
+    fun autoFixMonsterToLegal(monster: UniversalMonster, targetGen: Int = 0) {
         if (moveInfoMap.isEmpty()) initFallbackTables()
+
+        val debutGen = minDebutGenForSpecies(monster.nationalDex)
+        monster.sourceGen = monster.sourceGen.coerceIn(debutGen, 7)
+
+        val clampedTargetGen = if (targetGen in 1..7) {
+            targetGen
+        } else {
+            monster.sourceGen
+        }
 
         val minLvl = getMinLegalLevelForSpecies(monster.nationalDex)
         if (monster.level < minLvl) {
@@ -905,6 +1190,21 @@ object PkLegalityAndDataEngine {
         monster.level = monster.level.coerceIn(1, 100)
         monster.exp = PkSaveEngine.getExpForLevel(monster.nationalDex, monster.level)
 
+        monster.otId = monster.otId.coerceIn(0, 65535)
+        monster.otSid = monster.otSid.coerceIn(0, 65535)
+        val maxNickLen = if (clampedTargetGen >= 6) 12 else 10
+        val maxOtLen = if (clampedTargetGen >= 6) 12 else 7
+        if (monster.nickname.isBlank()) {
+            monster.nickname = PkSaveEngine.getSpeciesName(monster.nationalDex).uppercase().take(maxNickLen)
+        } else {
+            monster.nickname = monster.nickname.trim().take(maxNickLen)
+        }
+        if (monster.otName.isBlank()) {
+            monster.otName = "SF-EMU"
+        } else {
+            monster.otName = monster.otName.trim().take(maxOtLen)
+        }
+
         monster.ivHp = monster.ivHp.coerceIn(0, 31)
         monster.ivAtk = monster.ivAtk.coerceIn(0, 31)
         monster.ivDef = monster.ivDef.coerceIn(0, 31)
@@ -912,20 +1212,21 @@ object PkLegalityAndDataEngine {
         monster.ivSpa = monster.ivSpa.coerceIn(0, 31)
         monster.ivSpdDef = monster.ivSpdDef.coerceIn(0, 31)
 
-        // Ajustar EVs al rango legal (0..255 cada uno, suma <= 510)
+        // Ajustar EVs al rango legal (0..252 en Gen 6-7, 0..255 en Gen 3-5, suma <= 510)
+        val maxEvPerStat = if (clampedTargetGen >= 6) 252 else 255
         val evArr = intArrayOf(
-            monster.evHp.coerceIn(0, 255),
-            monster.evAtk.coerceIn(0, 255),
-            monster.evDef.coerceIn(0, 255),
-            monster.evSpd.coerceIn(0, 255),
-            monster.evSpa.coerceIn(0, 255),
-            monster.evSpdDef.coerceIn(0, 255)
+            monster.evHp.coerceIn(0, maxEvPerStat),
+            monster.evAtk.coerceIn(0, maxEvPerStat),
+            monster.evDef.coerceIn(0, maxEvPerStat),
+            monster.evSpd.coerceIn(0, maxEvPerStat),
+            monster.evSpa.coerceIn(0, maxEvPerStat),
+            monster.evSpdDef.coerceIn(0, maxEvPerStat)
         )
         var evTotal = evArr.sum()
         if (evTotal > 510) {
             val scale = 510.0 / evTotal.toDouble()
             for (i in evArr.indices) {
-                evArr[i] = (evArr[i] * scale).toInt().coerceIn(0, 255)
+                evArr[i] = (evArr[i] * scale).toInt().coerceIn(0, maxEvPerStat)
             }
             evTotal = evArr.sum()
             var idx = 0
@@ -944,9 +1245,8 @@ object PkLegalityAndDataEngine {
         monster.evSpa = evArr[4]
         monster.evSpdDef = evArr[5]
 
-        val clampedTargetGen = targetGen.coerceIn(1, 7)
         val maxBall = minOf(
-            maxLegalBallForGen(monster.sourceGen.coerceIn(1, 7)),
+            maxLegalBallForGen(monster.sourceGen),
             maxLegalBallForGen(clampedTargetGen)
         )
         if (monster.pokeBall !in 1..maxBall) {
@@ -955,6 +1255,18 @@ object PkLegalityAndDataEngine {
 
         // Contextualizar objeto equipado para la generación destino
         monster.heldItem = mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, clampedTargetGen)
+        monster.gender = sanitizeGenderForSpecies(monster.nationalDex, monster.gender)
+        if (clampedTargetGen >= 4 &&
+            (monster.metYear !in 2000..2099 || monster.metMonth !in 1..12 || monster.metDay !in 1..31)
+        ) {
+            val cal = java.util.Calendar.getInstance()
+            monster.metYear = cal.get(java.util.Calendar.YEAR)
+            monster.metMonth = cal.get(java.util.Calendar.MONTH) + 1
+            monster.metDay = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        }
+        if (monster.language <= 0) {
+            monster.language = defaultLanguageForLocale()
+        }
 
         val legalMoves = getRecommendedLegalMovesForSpecies(monster.nationalDex, monster.level, clampedTargetGen)
         val curMoves = intArrayOf(monster.move1, monster.move2, monster.move3, monster.move4)
@@ -963,7 +1275,12 @@ object PkLegalityAndDataEngine {
         for (i in 0..3) {
             val m = curMoves[i]
             val st = evaluateMoveForMonster(monster, m, clampedTargetGen)
-            if (m <= 0 || st == MoveLegalityStatus.ILLEGAL || st == MoveLegalityStatus.WARNING_GEN_LOSS || used.contains(m)) {
+            if (m <= 0 ||
+                st == MoveLegalityStatus.ILLEGAL ||
+                st == MoveLegalityStatus.WARNING_GEN_LOSS ||
+                st == MoveLegalityStatus.WARNING_HIGH_LEVEL ||
+                used.contains(m)
+            ) {
                 curMoves[i] = 0
             } else {
                 used.add(m)
@@ -1013,27 +1330,34 @@ object PkLegalityAndDataEngine {
             7 -> 728
             else -> 354
         }
+        val probeMon = UniversalMonster(
+            nationalDex = nationalDex,
+            level = level.coerceIn(1, 100),
+            sourceGen = maxOf(targetGen.coerceIn(1, 7), minDebutGenForSpecies(nationalDex))
+        )
+        fun isStrictlyLegal(mId: Int): Boolean {
+            if (mId !in 1..maxMove) return false
+            val st = evaluateMoveForMonster(probeMon, mId, targetGen)
+            return st == MoveLegalityStatus.LEGAL_NATURAL || st == MoveLegalityStatus.LEGAL_TM_HM
+        }
+
         val sd = speciesDataMap[nationalDex]
         val out = mutableListOf<Int>()
         if (sd != null) {
             for ((lvl, mId) in sd.levelUpMoves.sortedByDescending { it.first }) {
-                if (lvl <= level && mId in 1..maxMove && !out.contains(mId)) {
-                    out.add(mId)
-                }
-            }
-            for ((_, mId) in sd.levelUpMoves) {
-                if (mId in 1..maxMove && !out.contains(mId)) {
+                if (lvl <= level && isStrictlyLegal(mId) && !out.contains(mId)) {
                     out.add(mId)
                 }
             }
             for (mId in sd.tmHmMoves) {
-                if (mId in 1..maxMove && !out.contains(mId)) {
+                if (isStrictlyLegal(mId) && !out.contains(mId)) {
                     out.add(mId)
                 }
             }
         }
-        if (out.isEmpty()) {
-            val (t1, t2) = estimateFallbackSpeciesTypes(nationalDex)
+        if (out.size < 4) {
+            val (t1, t2) = speciesDataMap[nationalDex]?.let { Pair(it.type1, it.type2) }
+                ?: estimateFallbackSpeciesTypes(nationalDex)
             val typedCandidates = mutableListOf<Int>()
             fun addTypeMoves(t: Int) {
                 when (t) {
@@ -1058,9 +1382,9 @@ object PkLegalityAndDataEngine {
             }
             addTypeMoves(t1)
             if (t2 != t1) addTypeMoves(t2)
-            typedCandidates.addAll(listOf(33, 98, 182, 29))
+            typedCandidates.addAll(listOf(33, 98, 182, 164, 29))
             for (m in typedCandidates) {
-                if (m in 1..maxMove && !out.contains(m)) {
+                if (isStrictlyLegal(m) && !out.contains(m)) {
                     out.add(m)
                     if (out.size >= 4) break
                 }
@@ -1483,7 +1807,17 @@ object PkLegalityAndDataEngine {
         578 to 32, 579 to 41, 581 to 35, 583 to 35, 584 to 47, 586 to 34, 591 to 39, 593 to 40,
         596 to 36, 598 to 40, 600 to 38, 601 to 49, 603 to 39, 608 to 41, 611 to 38, 612 to 48,
         614 to 37, 620 to 50, 623 to 43, 625 to 52, 628 to 54, 630 to 54, 634 to 50, 635 to 64,
-        637 to 59
+        637 to 59,
+        // Gen 6 (Kalos)
+        651 to 16, 652 to 36, 654 to 16, 655 to 36, 657 to 16, 658 to 36, 660 to 20,
+        662 to 17, 663 to 35, 665 to 9, 666 to 12, 668 to 35, 670 to 19, 673 to 32,
+        675 to 32, 678 to 25, 680 to 35, 687 to 30, 689 to 39, 691 to 48, 693 to 37,
+        697 to 39, 699 to 39, 705 to 40, 706 to 50, 713 to 37, 715 to 48,
+        // Gen 7 (Alola)
+        723 to 17, 724 to 34, 726 to 17, 727 to 34, 729 to 17, 730 to 34, 732 to 14,
+        733 to 28, 735 to 20, 737 to 20, 745 to 25, 748 to 38, 750 to 30, 752 to 22,
+        754 to 34, 756 to 24, 758 to 33, 760 to 27, 762 to 18, 768 to 30, 770 to 42,
+        783 to 35, 784 to 45
     )
 
     private val GEN4_5_MOVE_NAMES = mapOf(
