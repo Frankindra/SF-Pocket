@@ -106,6 +106,20 @@ fun ConsoleType.brandStyle(): ConsoleBrandStyle = when (this) {
         container = Color(0xFF123430),
         onContainer = Color(0xFFCCFBF1)
     )
+    ConsoleType.PSP -> ConsoleBrandStyle(
+        shortLabel = "PSP",
+        accent = Color(0xFF38BDF8),
+        onAccent = Color(0xFF061826),
+        container = Color(0xFF123047),
+        onContainer = Color(0xFFE0F2FE)
+    )
+    ConsoleType.N3DS -> ConsoleBrandStyle(
+        shortLabel = "3DS",
+        accent = Color(0xFFEF4444),
+        onAccent = Color(0xFFFFFFFF),
+        container = Color(0xFF3F161A),
+        onContainer = Color(0xFFFEE2E2)
+    )
 }
 
 private val SFPocketColorScheme = darkColorScheme(

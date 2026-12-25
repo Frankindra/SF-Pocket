@@ -282,6 +282,8 @@ object RetroAchievementsManager {
             ConsoleType.PSX -> 12
             ConsoleType.N64 -> 2
             ConsoleType.NDS -> 18
+            ConsoleType.PSP -> 41
+            ConsoleType.N3DS -> 62
         }
     }
 

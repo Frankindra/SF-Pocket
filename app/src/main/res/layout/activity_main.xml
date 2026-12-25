@@ -26,6 +26,13 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- Dedicated SurfaceView for Nintendo 3DS (Azahar RF Vulkan/Turnip) -->
+    <SurfaceView
+        android:id="@+id/azaharSurface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <!-- Virtual Touch Overlay -->
     <com.retrosnes.emulator.input.TouchOverlayView
         android:id="@+id/touchOverlay"

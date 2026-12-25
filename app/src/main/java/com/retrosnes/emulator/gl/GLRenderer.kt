@@ -25,7 +25,7 @@ enum class AspectRatio(val displayName: String) {
 class GLRenderer : GLSurfaceView.Renderer {
 
     companion object {
-        const val MAX_WIDTH = 1024
+        const val MAX_WIDTH = 1536
         const val MAX_HEIGHT = 1024
     }
 
@@ -547,9 +547,9 @@ class GLRenderer : GLSurfaceView.Renderer {
                     }
                 } else {
                     var steps = 0
-                    // En NDS 3D pesado (ej. Solatorobo), nunca ejecutar 2 frames seguidos en un mismo VSync
+                    // En NDS/PSP 3D pesado, nunca ejecutar 2 frames seguidos en un mismo VSync
                     // para evitar espirales de muerte de frametime (frame-pacing estable).
-                    val maxSteps = if (currentConsole == ConsoleType.NDS) 1 else 2
+                    val maxSteps = if (currentConsole == ConsoleType.NDS || currentConsole == ConsoleType.PSP) 1 else 2
                     while (timeAccumulatorNs >= frameDurationNs && steps < maxSteps) {
                         shouldStepCore = true
                         timeAccumulatorNs -= frameDurationNs

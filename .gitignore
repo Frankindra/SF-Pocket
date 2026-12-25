@@ -33,6 +33,7 @@ Thumbs.db
 captures/
 *.hprof
 *.zip
+!app/src/main/assets/ppsspp_system.zip
 *.jks
 *.keystore
 PLAN_*.md

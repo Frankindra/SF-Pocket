@@ -5,6 +5,10 @@
 -keep class com.retrosnes.emulator.core.NativeCoreBridge { *; }
 -keep class com.retrosnes.emulator.core.** { *; }
 
+# Keep headless Azahar RF JNI bridge classes, fields, enums, and static callbacks
+-keep class org.citra.citra_emu.** { *; }
+-keepclassmembers class org.citra.citra_emu.** { *; }
+
 # Keep custom Views instantiated from XML layouts (GLSurf, TouchOverlayView, RetroCanvasView, etc.)
 -keep public class * extends android.view.View {
     public <init>(android.content.Context);

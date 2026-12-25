@@ -13,8 +13,8 @@ android {
         applicationId = "com.superfrank.pocket"
         minSdk = 24
         targetSdk = 30
-        versionCode = 3
-        versionName = "0.0.3"
+        versionCode = 4
+        versionName = "0.0.4"
         resourceConfigurations += listOf("en", "es")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -49,6 +49,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += "**/libvulkan*.so"
+            keepDebugSymbols += "**/libnce_runner.so"
         }
     }
 

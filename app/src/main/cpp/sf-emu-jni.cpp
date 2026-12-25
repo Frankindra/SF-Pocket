@@ -148,7 +148,7 @@ static void installCrashShield() {
         } \
     } while (0)
 
-static constexpr int MAX_CORE_WIDTH = 1024;
+static constexpr int MAX_CORE_WIDTH = 1536;
 static constexpr int MAX_CORE_HEIGHT = 1024;
 
 // Dynamic video dimensions & buffer
@@ -164,6 +164,9 @@ static std::vector<uint8_t> s_romData;
 static std::string s_loadedFilename;
 static std::string s_loadedSystem;
 static std::string s_ndsLanguage = "Spanish";
+static std::atomic<int> s_pspResolutionFactor{1};
+static std::string s_pspLanguage = "automatic";
+static std::atomic<unsigned> s_retroLanguageId{3};
 
 // State management (in-memory slots)
 static std::vector<uint8_t> s_saveStateSlots[10];
@@ -1843,9 +1846,8 @@ static bool cb_environment(unsigned cmd, void *data) {
     switch (cmd) {
         case 39: /* RETRO_ENVIRONMENT_GET_LANGUAGE */ {
             if (data) {
-                // 3 = RETRO_LANGUAGE_SPANISH, 0 = ENGLISH, 2 = FRENCH, 4 = GERMAN, 5 = ITALIAN, 1 = JAPANESE
-                unsigned lang = 3;
-                                *(unsigned*)data = lang;
+                // 3 = RETRO_LANGUAGE_SPANISH, 0 = ENGLISH, 1 = JAPANESE, 2 = FRENCH, 4 = GERMAN, 5 = ITALIAN, 7 = PORTUGUESE
+                *(unsigned*)data = s_retroLanguageId.load(std::memory_order_relaxed);
                 return true;
             }
             return false;
@@ -2204,6 +2206,54 @@ static bool cb_environment(unsigned cmd, void *data) {
                     return true;
                 }
             }
+            if (strncmp(var->key, "ppsspp_", 7) == 0) {
+                if (strcmp(var->key, "ppsspp_internal_resolution") == 0) {
+                    int f = s_pspResolutionFactor.load(std::memory_order_relaxed);
+                    var->value = (f >= 3) ? "1440x816" : (f == 2) ? "960x544" : "480x272";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_language") == 0) {
+                    var->value = s_pspLanguage.c_str();
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_cpu_core") == 0) {
+                    var->value = "jit";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_backend") == 0) {
+                    var->value = "opengl";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_gpu_hardware_transform") == 0 ||
+                    strcmp(var->key, "ppsspp_vertex_cache") == 0 ||
+                    strcmp(var->key, "ppsspp_fast_memory") == 0 ||
+                    strcmp(var->key, "ppsspp_block_transfer_gpu") == 0 ||
+                    strcmp(var->key, "ppsspp_threading_io") == 0 ||
+                    strcmp(var->key, "ppsspp_ignore_bad_memory_access") == 0) {
+                    var->value = "enabled";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_rendering_mode") == 0) {
+                    var->value = "buffered";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_auto_frameskip") == 0) {
+                    var->value = "disabled";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_frameskip") == 0) {
+                    var->value = "0";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_texture_scaling_level") == 0) {
+                    var->value = "1";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_anisotropic_filtering") == 0) {
+                    var->value = "off";
+                    return true;
+                }
+            }
             if (strncmp(var->key, "melonds_", 8) == 0) {
                 if (strcmp(var->key, "melonds_boot_directly") == 0) {
                     var->value = "enabled";
@@ -2534,10 +2584,14 @@ static inline void convert_rgb565_to_rgba_fast(const uint8_t* src, size_t pitch,
 
 static void cb_video_refresh(const void *data, unsigned width, unsigned height, size_t pitch) {
     if (data == RETRO_HW_FRAME_BUFFER_VALID) {
-        // El core ya dibujó en nuestro FBO; solo registramos la región válida
+        // El core ya dibujó en nuestro FBO; registramos la región válida y crecemos el FBO si subió la resolución (ej. PSP 1x->3x)
         if (width > 0 && height > 0) {
-            s_videoWidth = std::min<unsigned>(width, s_hwFboW ? s_hwFboW : MAX_CORE_WIDTH);
-            s_videoHeight = std::min<unsigned>(height, s_hwFboH ? s_hwFboH : MAX_CORE_HEIGHT);
+            unsigned clampedW = std::min<unsigned>(width, MAX_CORE_WIDTH);
+            unsigned clampedH = std::min<unsigned>(height, MAX_CORE_HEIGHT);
+            if (clampedW > s_hwMaxW) s_hwMaxW = clampedW;
+            if (clampedH > s_hwMaxH) s_hwMaxH = clampedH;
+            s_videoWidth = std::min<unsigned>(clampedW, s_hwFboW ? s_hwFboW : clampedW);
+            s_videoHeight = std::min<unsigned>(clampedH, s_hwFboH ? s_hwFboH : clampedH);
         }
         return;
     }
@@ -3129,6 +3183,54 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                 }
                 if (strcmp(var->key, "mupen64plus-EnableFBEmulation") == 0) {
                     var->value = "True";
+                    return true;
+                }
+            }
+            if (strncmp(var->key, "ppsspp_", 7) == 0) {
+                if (strcmp(var->key, "ppsspp_internal_resolution") == 0) {
+                    int f = s_pspResolutionFactor.load(std::memory_order_relaxed);
+                    var->value = (f >= 3) ? "1440x816" : (f == 2) ? "960x544" : "480x272";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_language") == 0) {
+                    var->value = s_pspLanguage.c_str();
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_cpu_core") == 0) {
+                    var->value = "jit";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_backend") == 0) {
+                    var->value = "opengl";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_gpu_hardware_transform") == 0 ||
+                    strcmp(var->key, "ppsspp_vertex_cache") == 0 ||
+                    strcmp(var->key, "ppsspp_fast_memory") == 0 ||
+                    strcmp(var->key, "ppsspp_block_transfer_gpu") == 0 ||
+                    strcmp(var->key, "ppsspp_threading_io") == 0 ||
+                    strcmp(var->key, "ppsspp_ignore_bad_memory_access") == 0) {
+                    var->value = "enabled";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_rendering_mode") == 0) {
+                    var->value = "buffered";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_auto_frameskip") == 0) {
+                    var->value = "disabled";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_frameskip") == 0) {
+                    var->value = "0";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_texture_scaling_level") == 0) {
+                    var->value = "1";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_anisotropic_filtering") == 0) {
+                    var->value = "off";
                     return true;
                 }
             }
@@ -4081,7 +4183,7 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRom(
         s_isRomLoaded = false;
     }
 
-    if (systemName == "n64" || s_loadedSystem == "n64" || systemName == "psx" || s_loadedSystem == "psx" || systemName == "nds" || s_loadedSystem == "nds" ) {
+    if (systemName == "n64" || s_loadedSystem == "n64" || systemName == "psx" || s_loadedSystem == "psx" || systemName == "nds" || s_loadedSystem == "nds" || systemName == "psp" || s_loadedSystem == "psp") {
         std::string currentCore = s_activeCore.loadedPath;
         unloadActiveCoreInternal();
         if (!currentCore.empty()) {
@@ -4203,6 +4305,13 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRom(
     if (s_hwRenderEnabled.load()) {
         unsigned mw = std::max(avInfo.geometry.max_width, avInfo.geometry.base_width);
         unsigned mh = std::max(avInfo.geometry.max_height, avInfo.geometry.base_height);
+        if (systemName == "psp") {
+            int rf = s_pspResolutionFactor.load(std::memory_order_relaxed);
+            if (rf < 1) rf = 1;
+            if (rf > 3) rf = 3;
+            mw = std::max(mw, 480u * static_cast<unsigned>(rf));
+            mh = std::max(mh, 272u * static_cast<unsigned>(rf));
+        }
         s_hwMaxW = std::min<unsigned>(mw ? mw : 640, MAX_CORE_WIDTH);
         s_hwMaxH = std::min<unsigned>(mh ? mh : 480, MAX_CORE_HEIGHT);
         LOGI("HW render: geometria max %ux%u", s_hwMaxW, s_hwMaxH);
@@ -4420,7 +4529,7 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRomFile(
         s_isRomLoaded = false;
     }
 
-    if (systemName == "n64" || s_loadedSystem == "n64" || systemName == "psx" || s_loadedSystem == "psx" || systemName == "nds" || s_loadedSystem == "nds" ) {
+    if (systemName == "n64" || s_loadedSystem == "n64" || systemName == "psx" || s_loadedSystem == "psx" || systemName == "nds" || s_loadedSystem == "nds" || systemName == "psp" || s_loadedSystem == "psp") {
         std::string currentCore = s_activeCore.loadedPath;
         unloadActiveCoreInternal();
         if (!currentCore.empty()) {
@@ -4459,8 +4568,8 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRomFile(
     game.size = fileSize;
     game.meta = nullptr;
 
-    // Memory-map the file so cores that expect in-memory data (like N64) receive a valid ROM pointer
-    if (fileSize > 0) {
+    // Memory-map the file for ROM-based cores (N64, etc.), NOT huge disc images (PSP/PSX)
+    if (fileSize > 0 && systemName != "psp" && systemName != "psx") {
         int fd = open(filePath.c_str(), O_RDONLY);
         if (fd >= 0) {
             void* m = mmap(nullptr, fileSize, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
@@ -4532,6 +4641,13 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRomFile(
     if (s_hwRenderEnabled.load()) {
         unsigned mw = std::max(avInfo.geometry.max_width, avInfo.geometry.base_width);
         unsigned mh = std::max(avInfo.geometry.max_height, avInfo.geometry.base_height);
+        if (systemName == "psp") {
+            int rf = s_pspResolutionFactor.load(std::memory_order_relaxed);
+            if (rf < 1) rf = 1;
+            if (rf > 3) rf = 3;
+            mw = std::max(mw, 480u * static_cast<unsigned>(rf));
+            mh = std::max(mh, 272u * static_cast<unsigned>(rf));
+        }
         s_hwMaxW = std::min<unsigned>(mw ? mw : 640, MAX_CORE_WIDTH);
         s_hwMaxH = std::min<unsigned>(mh ? mh : 480, MAX_CORE_HEIGHT);
         LOGI("HW render: geometria max %ux%u", s_hwMaxW, s_hwMaxH);
@@ -6209,6 +6325,37 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_setNdsLanguage(JNIEnv *env, jo
 }
 
 JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_setPspResolution(JNIEnv *env, jobject thiz, jint factor) {
+    int f = (factor >= 3) ? 3 : (factor == 2) ? 2 : 1;
+    s_pspResolutionFactor.store(f, std::memory_order_relaxed);
+    if (s_loadedSystem == "psp" && s_hwRenderEnabled.load(std::memory_order_relaxed)) {
+        unsigned tw = std::min<unsigned>(480u * static_cast<unsigned>(f), MAX_CORE_WIDTH);
+        unsigned th = std::min<unsigned>(272u * static_cast<unsigned>(f), MAX_CORE_HEIGHT);
+        s_hwMaxW = tw;
+        s_hwMaxH = th;
+    }
+    s_variableUpdated.store(true, std::memory_order_release);
+}
+
+JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_setPspLanguage(JNIEnv *env, jobject thiz, jstring jlang) {
+    if (!jlang) return;
+    const char* l = env->GetStringUTFChars(jlang, nullptr);
+    if (l) {
+        s_pspLanguage = l;
+        if (s_pspLanguage == "en_US") s_retroLanguageId.store(0, std::memory_order_relaxed);
+        else if (s_pspLanguage == "ja_JP") s_retroLanguageId.store(1, std::memory_order_relaxed);
+        else if (s_pspLanguage == "fr_FR") s_retroLanguageId.store(2, std::memory_order_relaxed);
+        else if (s_pspLanguage == "es_ES") s_retroLanguageId.store(3, std::memory_order_relaxed);
+        else if (s_pspLanguage == "de_DE") s_retroLanguageId.store(4, std::memory_order_relaxed);
+        else if (s_pspLanguage == "it_IT") s_retroLanguageId.store(5, std::memory_order_relaxed);
+        else if (s_pspLanguage == "pt_PT") s_retroLanguageId.store(7, std::memory_order_relaxed);
+        s_variableUpdated.store(true, std::memory_order_release);
+        env->ReleaseStringUTFChars(jlang, l);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_setMouseState(JNIEnv *env, jobject thiz, jint dx, jint dy, jboolean left, jboolean right) {
     s_mouseDeltaX.fetch_add(static_cast<int16_t>(dx), std::memory_order_relaxed);
     s_mouseDeltaY.fetch_add(static_cast<int16_t>(dy), std::memory_order_relaxed);
@@ -7445,6 +7592,71 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_applyRemoteGbaSioPacket(
             }
         }
     }
+}
+
+typedef size_t (*zstd_decompress_fn)(void* dst, size_t dstCapacity, const void* src, size_t compressedSize);
+typedef unsigned (*zstd_is_error_fn)(size_t code);
+
+static zstd_decompress_fn g_zstdDecompress = nullptr;
+static zstd_is_error_fn g_zstdIsError = nullptr;
+static std::mutex g_zstdMutex;
+
+static bool ensureZstdSymbolsLoaded() {
+    if (g_zstdDecompress && g_zstdIsError) return true;
+    std::lock_guard<std::mutex> lock(g_zstdMutex);
+    if (g_zstdDecompress && g_zstdIsError) return true;
+    void* handle = dlopen("libcitra-android.so", RTLD_LAZY | RTLD_NOLOAD);
+    if (!handle) {
+        handle = dlopen("libcitra-android.so", RTLD_LAZY);
+    }
+    if (!handle) {
+        LOGW("zstdDecompress: failed to dlopen libcitra-android.so: %s", dlerror());
+        return false;
+    }
+    g_zstdDecompress = reinterpret_cast<zstd_decompress_fn>(dlsym(handle, "ZSTD_decompress"));
+    g_zstdIsError = reinterpret_cast<zstd_is_error_fn>(dlsym(handle, "ZSTD_isError"));
+    if (!g_zstdDecompress || !g_zstdIsError) {
+        LOGW("zstdDecompress: missing ZSTD symbols in libcitra-android.so");
+        g_zstdDecompress = nullptr;
+        g_zstdIsError = nullptr;
+        return false;
+    }
+    return true;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_zstdDecompress(
+        JNIEnv* env, jobject /*thiz*/, jbyteArray srcArr, jbyteArray dstArr) {
+    if (!srcArr || !dstArr) return -1;
+    if (!ensureZstdSymbolsLoaded()) return -1;
+
+    const jsize srcLen = env->GetArrayLength(srcArr);
+    const jsize dstLen = env->GetArrayLength(dstArr);
+    if (srcLen <= 0 || dstLen <= 0) return -1;
+
+    jbyte* src = env->GetByteArrayElements(srcArr, nullptr);
+    if (!src) return -1;
+    jbyte* dst = env->GetByteArrayElements(dstArr, nullptr);
+    if (!dst) {
+        env->ReleaseByteArrayElements(srcArr, src, JNI_ABORT);
+        return -1;
+    }
+
+    size_t res = 0;
+    bool faulted = false;
+    SAFE_NATIVE_EXEC({
+        res = g_zstdDecompress(dst, static_cast<size_t>(dstLen), src, static_cast<size_t>(srcLen));
+    }, {
+        faulted = true;
+    });
+
+    env->ReleaseByteArrayElements(srcArr, src, JNI_ABORT);
+    env->ReleaseByteArrayElements(dstArr, dst, faulted ? JNI_ABORT : 0);
+
+    if (faulted || g_zstdIsError(res)) {
+        return -1;
+    }
+    return static_cast<jint>(res);
 }
 
 } // extern "C"

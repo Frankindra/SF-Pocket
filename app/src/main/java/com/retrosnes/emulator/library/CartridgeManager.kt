@@ -795,9 +795,9 @@ object CartridgeManager {
     }
 
     private fun writeOptimizedCover(bmp: Bitmap, file: File) {
-        val scaled = scaleDownCover(bmp, 128)
+        val scaled = scaleDownCover(bmp, 192)
         FileOutputStream(file).use { fos ->
-            scaled.compress(Bitmap.CompressFormat.JPEG, 80, fos)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos)
             fos.flush()
         }
         if (scaled != bmp) {
@@ -994,6 +994,424 @@ object CartridgeManager {
         return result
     }
 
+    // -------------------------------------------------------------------------
+    // Embedded Icon Extractors: Nintendo 3DS (SMDH / GameInfo) & PSP (ICON0.PNG)
+    // -------------------------------------------------------------------------
+
+    private fun readLe32(b: ByteArray, off: Int): Int {
+        if (off < 0 || off + 4 > b.size) return 0
+        return (b[off].toInt() and 0xFF) or
+            ((b[off + 1].toInt() and 0xFF) shl 8) or
+            ((b[off + 2].toInt() and 0xFF) shl 16) or
+            ((b[off + 3].toInt() and 0xFF) shl 24)
+    }
+
+    private fun readLe64(b: ByteArray, off: Int): Long {
+        if (off < 0 || off + 8 > b.size) return 0L
+        val lo = readLe32(b, off).toLong() and 0xFFFFFFFFL
+        val hi = readLe32(b, off + 4).toLong() and 0xFFFFFFFFL
+        return lo or (hi shl 32)
+    }
+
+    internal fun rgb565ToArgb(rgb565: Int): Int {
+        val r = ((rgb565 ushr 11) and 0x1F) * 255 / 31
+        val g = ((rgb565 ushr 5) and 0x3F) * 255 / 63
+        val b = (rgb565 and 0x1F) * 255 / 31
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    /**
+     * Converts Azahar RF GameInfo.getIcon() packed RGB565 IntArray (1152 ints = 48x48 pixels) to ARGB.
+     */
+    internal fun decodeCitraIconIntArrayToArgb(iconInts: IntArray): IntArray? {
+        if (iconInts.size < (48 * 48) / 2) return null
+        val out = IntArray(48 * 48)
+        for (i in 0 until (48 * 48) / 2) {
+            val packed = iconInts[i]
+            out[i * 2] = rgb565ToArgb(packed and 0xFFFF)
+            out[i * 2 + 1] = rgb565ToArgb((packed ushr 16) and 0xFFFF)
+        }
+        return out
+    }
+
+    /**
+     * Decodes a 48x48 tiled RGB565 SMDH large icon (Morton Z-order 6x6 grid of 8x8 tiles).
+     */
+    internal fun decodeSmdhLargeIconToArgb(smdhBytes: ByteArray, smdhStart: Int): IntArray? {
+        val iconOffset = smdhStart + 0x24C0
+        if (iconOffset < 0 || iconOffset + 4608 > smdhBytes.size) return null
+        val pixels = IntArray(48 * 48)
+        var nonBlack = 0
+        for (ty in 0 until 6) {
+            for (tx in 0 until 6) {
+                val tileBase = iconOffset + ((ty * 6 + tx) * 128)
+                for (t in 0 until 64) {
+                    val px = tx * 8 + ((t and 1) or ((t and 4) shr 1) or ((t and 16) shr 2))
+                    val py = ty * 8 + (((t and 2) shr 1) or ((t and 8) shr 2) or ((t and 32) shr 3))
+                    val off = tileBase + t * 2
+                    val raw = (smdhBytes[off].toInt() and 0xFF) or ((smdhBytes[off + 1].toInt() and 0xFF) shl 8)
+                    val argb = rgb565ToArgb(raw)
+                    if ((argb and 0x00FFFFFF) != 0) nonBlack++
+                    pixels[py * 48 + px] = argb
+                }
+            }
+        }
+        return if (nonBlack > 8) pixels else null
+    }
+
+    /**
+     * Scans a byte chunk (e.g., tail of a .cia file) for an embedded SMDH block and decodes its 48x48 icon.
+     */
+    internal fun findAndDecodeSmdhIconFromBytes(bytes: ByteArray): IntArray? {
+        if (bytes.size < 0x36C0) return null
+        val limit = bytes.size - 0x36C0
+        var i = 0
+        while (i <= limit) {
+            if (bytes[i] == 0x53.toByte() && // 'S'
+                bytes[i + 1] == 0x4D.toByte() && // 'M'
+                bytes[i + 2] == 0x44.toByte() && // 'D'
+                bytes[i + 3] == 0x48.toByte() && // 'H'
+                bytes[i + 4] == 0x00.toByte() &&
+                bytes[i + 5] == 0x00.toByte()
+            ) {
+                decodeSmdhLargeIconToArgb(bytes, i)?.let { return it }
+            }
+            i++
+        }
+        return null
+    }
+
+    /**
+     * Extracts ICON0.PNG (or fallback PIC1.PNG) bytes from a PSP .pbp container.
+     */
+    internal fun extractPbpIconBytes(readAt: (offset: Long, len: Int) -> ByteArray?): ByteArray? {
+        val header = readAt(0L, 40) ?: return null
+        if (header.size < 40) return null
+        if (header[0] != 0x00.toByte() || header[1] != 0x50.toByte() ||
+            header[2] != 0x42.toByte() || header[3] != 0x50.toByte()
+        ) return null
+        // Prefer ICON0.PNG (0x0C..0x10), fallback PIC1.PNG (0x18..0x1C)
+        for ((startIdx, endIdx) in arrayOf(0x0C to 0x10, 0x18 to 0x1C)) {
+            val startOff = readLe32(header, startIdx).toLong() and 0xFFFFFFFFL
+            val endOff = readLe32(header, endIdx).toLong() and 0xFFFFFFFFL
+            val len = endOff - startOff
+            if (startOff >= 40L && len in 64L..(2L * 1024L * 1024L)) {
+                val data = readAt(startOff, len.toInt())
+                if (data != null && data.size >= 8 &&
+                    data[0] == 0x89.toByte() && data[1] == 0x50.toByte() &&
+                    data[2] == 0x4E.toByte() && data[3] == 0x47.toByte()
+                ) {
+                    return data
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Extracts PSP_GAME/ICON0.PNG (or fallback PIC1.PNG) from any ISO-9660 sector reader.
+     */
+    internal fun extractIso9660PspIconBytes(readSector: (lba: Long) -> ByteArray?): ByteArray? {
+        val pvd = readSector(16L) ?: return null
+        if (pvd.size < 200 || pvd[0].toInt() != 1 ||
+            pvd[1] != 'C'.code.toByte() || pvd[2] != 'D'.code.toByte() ||
+            pvd[3] != '0'.code.toByte() || pvd[4] != '0'.code.toByte() ||
+            pvd[5] != '1'.code.toByte()
+        ) return null
+
+        val rootLba = readLe32(pvd, 156 + 2).toLong() and 0xFFFFFFFFL
+        val rootSize = readLe32(pvd, 156 + 10)
+        if (rootLba <= 0L || rootSize <= 0 || rootSize > 4 * 1024 * 1024) return null
+
+        data class DirEntry(val lba: Long, val size: Int, val isDir: Boolean, val name: String)
+
+        fun readDirEntries(dirLba: Long, dirSize: Int): List<DirEntry> {
+            val out = mutableListOf<DirEntry>()
+            val numSectors = ((dirSize + 2047) / 2048).coerceIn(1, 64)
+            var bytesConsumed = 0
+            for (s in 0 until numSectors) {
+                val sec = readSector(dirLba + s) ?: break
+                var pos = 0
+                while (pos < sec.size && bytesConsumed + pos < dirSize) {
+                    val recLen = sec[pos].toInt() and 0xFF
+                    if (recLen == 0) break
+                    if (pos + 33 > sec.size || pos + recLen > sec.size) break
+                    val eLba = readLe32(sec, pos + 2).toLong() and 0xFFFFFFFFL
+                    val eSize = readLe32(sec, pos + 10)
+                    val flags = sec[pos + 25].toInt() and 0xFF
+                    val nameLen = sec[pos + 32].toInt() and 0xFF
+                    if (nameLen > 0 && pos + 33 + nameLen <= sec.size) {
+                        val rawName = String(sec, pos + 33, nameLen, Charsets.US_ASCII)
+                        val cleanName = rawName.substringBefore(';').uppercase()
+                        out.add(DirEntry(eLba, eSize, (flags and 0x02) != 0, cleanName))
+                    }
+                    pos += recLen
+                }
+                bytesConsumed += 2048
+            }
+            return out
+        }
+
+        val pspGameDir = readDirEntries(rootLba, rootSize).firstOrNull { it.isDir && it.name == "PSP_GAME" }
+            ?: return null
+        val gameEntries = readDirEntries(pspGameDir.lba, pspGameDir.size)
+        val target = gameEntries.firstOrNull { !it.isDir && it.name == "ICON0.PNG" }
+            ?: gameEntries.firstOrNull { !it.isDir && it.name == "PIC1.PNG" }
+            ?: return null
+        if (target.size !in 64..(2 * 1024 * 1024)) return null
+
+        val result = ByteArray(target.size)
+        var written = 0
+        var secIdx = 0L
+        while (written < target.size) {
+            val sec = readSector(target.lba + secIdx) ?: return null
+            val toCopy = minOf(2048, sec.size, target.size - written)
+            System.arraycopy(sec, 0, result, written, toCopy)
+            written += toCopy
+            secIdx++
+        }
+        return result
+    }
+
+    /**
+     * Extracts PSP_GAME/ICON0.PNG (or PIC1.PNG) from a compressed CISO (.cso) container.
+     */
+    internal fun extractCsoPspIconBytes(readAt: (offset: Long, len: Int) -> ByteArray?): ByteArray? {
+        val header = readAt(0L, 24) ?: return null
+        if (header.size < 24 ||
+            header[0] != 'C'.code.toByte() || header[1] != 'I'.code.toByte() ||
+            header[2] != 'S'.code.toByte() || header[3] != 'O'.code.toByte()
+        ) return null
+
+        val headerSize = readLe32(header, 4).let { if (it >= 24) it else 24 }
+        val totalBytes = readLe64(header, 8)
+        val blockSize = readLe32(header, 16)
+        val align = (header[21].toInt() and 0xFF).coerceIn(0, 8)
+        if (blockSize < 2048 || blockSize % 2048 != 0 || blockSize > 65536 || totalBytes <= 0L) return null
+        val numBlocks = (totalBytes / blockSize).toInt()
+        if (numBlocks <= 0 || numBlocks > 4_000_000) return null
+        val sectorsPerBlock = blockSize / 2048
+
+        val blockCache = object : LinkedHashMap<Int, ByteArray>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, ByteArray>?): Boolean = size > 12
+        }
+
+        fun readBlock(blockIdx: Int): ByteArray? {
+            if (blockIdx < 0 || blockIdx >= numBlocks) return null
+            blockCache[blockIdx]?.let { return it }
+            val pair = readAt(headerSize.toLong() + blockIdx.toLong() * 4L, 8) ?: return null
+            if (pair.size < 8) return null
+            val raw0 = readLe32(pair, 0)
+            val raw1 = readLe32(pair, 4)
+            val isPlain = (raw0 and -0x80000000) != 0
+            val off0 = (raw0.toLong() and 0x7FFFFFFFL) shl align
+            val off1 = (raw1.toLong() and 0x7FFFFFFFL) shl align
+            val data = if (isPlain) {
+                readAt(off0, blockSize) ?: return null
+            } else {
+                val compLen = (off1 - off0).toInt()
+                if (compLen !in 1..(blockSize * 2)) return null
+                val comp = readAt(off0, compLen) ?: return null
+                val out = ByteArray(blockSize)
+                val inflater = java.util.zip.Inflater(true)
+                try {
+                    inflater.setInput(comp)
+                    var got = 0
+                    while (got < blockSize && !inflater.finished()) {
+                        val n = inflater.inflate(out, got, blockSize - got)
+                        if (n <= 0) break
+                        got += n
+                    }
+                    if (got < 1) return null
+                } finally {
+                    inflater.end()
+                }
+                out
+            }
+            blockCache[blockIdx] = data
+            return data
+        }
+
+        return extractIso9660PspIconBytes { lba ->
+            val blockIdx = (lba / sectorsPerBlock).toInt()
+            val blk = readBlock(blockIdx) ?: return@extractIso9660PspIconBytes null
+            if (sectorsPerBlock == 1) {
+                blk
+            } else {
+                val subOff = ((lba % sectorsPerBlock).toInt()) * 2048
+                if (subOff + 2048 > blk.size) null else blk.copyOfRange(subOff, subOff + 2048)
+            }
+        }
+    }
+
+    fun extractPspIcon(context: Context, uri: Uri, filename: String = ""): Bitmap? {
+        return try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    val fileLen = runCatching { ch.size() }.getOrDefault(0L)
+                    val readAt: (Long, Int) -> ByteArray? = { offset, len ->
+                        if (offset < 0L || len <= 0 || (fileLen > 0L && offset >= fileLen)) {
+                            null
+                        } else {
+                            val actual = if (fileLen > 0L) minOf(len.toLong(), fileLen - offset).toInt() else len
+                            val buf = java.nio.ByteBuffer.allocate(actual)
+                            var total = 0
+                            while (total < actual) {
+                                val r = ch.read(buf, offset + total)
+                                if (r <= 0) break
+                                total += r
+                            }
+                            if (total > 0) {
+                                if (total == actual) buf.array() else buf.array().copyOf(total)
+                            } else null
+                        }
+                    }
+
+                    val lower = filename.lowercase()
+                    val bytes = when {
+                        lower.endsWith(".pbp") -> extractPbpIconBytes(readAt)
+                        lower.endsWith(".cso") -> extractCsoPspIconBytes(readAt)
+                        lower.endsWith(".iso") -> extractIso9660PspIconBytes { lba -> readAt(lba * 2048L, 2048) }
+                        else -> extractPbpIconBytes(readAt)
+                            ?: extractCsoPspIconBytes(readAt)
+                            ?: extractIso9660PspIconBytes { lba -> readAt(lba * 2048L, 2048) }
+                    } ?: return null
+
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+            }
+        } catch (e: Throwable) {
+            Log.w("CartridgeManager", "extractPspIcon failed ($filename): ${e.message}")
+            null
+        }
+    }
+
+    fun extract3dsIcon(context: Context, uri: Uri, filename: String = ""): Bitmap? {
+        return try {
+            val isCia = com.retrosnes.emulator.core.AzaharRfEngine.isCiaFilename(filename)
+            if (!isCia && com.retrosnes.emulator.core.AzaharRfEngine.initialize(context)) {
+                val resolved = com.retrosnes.emulator.core.AzaharRfEngine.resolveNativeRomPath(context, uri)
+                if (resolved != null) {
+                    val (nativePath, pfd) = resolved
+                    try {
+                        org.citra.citra_emu.model.GameInfo(nativePath).use { gi ->
+                            if (gi.pointer != 0L && gi.isValid()) {
+                                val iconInts = gi.getIcon()
+                                if (iconInts != null) {
+                                    decodeCitraIconIntArrayToArgb(iconInts)?.let { argb ->
+                                        return Bitmap.createBitmap(argb, 48, 48, Bitmap.Config.ARGB_8888)
+                                    }
+                                }
+                            }
+                        }
+                    } catch (t: Throwable) {
+                        Log.w("CartridgeManager", "GameInfo icon failed ($filename): ${t.message}")
+                    } finally {
+                        runCatching { pfd?.close() }
+                    }
+                }
+            }
+
+            // Pure-Kotlin SMDH fallback (works for .cia and any container storing an uncompressed SMDH block in tail)
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    val sz = ch.size()
+                    if (sz < 0x36C0L) return null
+                    val scanLen = minOf(sz, 0x20000L).toInt()
+                    val buf = java.nio.ByteBuffer.allocate(scanLen)
+                    ch.read(buf, sz - scanLen)
+                    val argb = findAndDecodeSmdhIconFromBytes(buf.array()) ?: return null
+                    Bitmap.createBitmap(argb, 48, 48, Bitmap.Config.ARGB_8888)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w("CartridgeManager", "extract3dsIcon failed ($filename): ${t.message}")
+            null
+        }
+    }
+
+    fun create3dsCartridgeCover(icon: Bitmap, title: String): Bitmap {
+        val width = 256
+        val height = 256
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, height.toFloat(),
+                Color.parseColor("#252730"), Color.parseColor("#121318"),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+        val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(icon, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), iconPaint)
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = Color.parseColor("#3B3E4D")
+        }
+        canvas.drawRect(1.5f, 1.5f, width - 1.5f, height - 1.5f, borderPaint)
+        return result
+    }
+
+    fun createPspCartridgeCover(icon: Bitmap): Bitmap {
+        val width = 192
+        val height = 192
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        canvas.drawColor(Color.parseColor("#10141C"))
+        val srcAspect = icon.width.toFloat() / icon.height.coerceAtLeast(1)
+        val dstRect = if (srcAspect >= 1f) {
+            val h = (width / srcAspect).coerceAtLeast(1f)
+            val top = (height - h) * 0.5f
+            RectF(0f, top, width.toFloat(), top + h)
+        } else {
+            val w = (height * srcAspect).coerceAtLeast(1f)
+            val left = (width - w) * 0.5f
+            RectF(left, 0f, left + w, height.toFloat())
+        }
+        canvas.drawBitmap(icon, null, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return result
+    }
+
+    fun tryAutoExtractEmbeddedCover(
+        context: Context,
+        console: ConsoleType,
+        uri: Uri,
+        filename: String,
+        crc: Long,
+        cleanTitle: String
+    ): Boolean {
+        val prefs = getPrefs(context)
+        val verKey = "${console.id}_cover_version_$crc"
+        if (hasCover(context, crc, cleanTitle) && prefs.getInt(verKey, 0) >= 1) return true
+        if (prefs.getBoolean("${console.id}_icon_missing_$crc", false)) return false
+
+        val icon = when (console) {
+            ConsoleType.NDS -> extractNdsIcon(context, uri)
+            ConsoleType.PSP -> extractPspIcon(context, uri, filename)
+            ConsoleType.N3DS -> extract3dsIcon(context, uri, filename)
+            else -> null
+        } ?: run {
+            prefs.edit().putBoolean("${console.id}_icon_missing_$crc", true).apply()
+            return false
+        }
+
+        val cover = when (console) {
+            ConsoleType.NDS -> createNdsCartridgeCover(icon, cleanTitle)
+            ConsoleType.PSP -> createPspCartridgeCover(icon)
+            ConsoleType.N3DS -> create3dsCartridgeCover(icon, cleanTitle)
+            else -> icon
+        }
+        val ok = saveCoverBitmap(context, crc, cleanTitle, cover)
+        if (ok) {
+            prefs.edit().putInt(verKey, 1).apply()
+        }
+        if (cover !== icon) cover.recycle()
+        icon.recycle()
+        return ok
+    }
+
     fun downloadN64Cover(title: String): Bitmap? = downloadConsoleCover(ConsoleType.N64, title)
 
     /**
@@ -1010,10 +1428,12 @@ object CartridgeManager {
             ConsoleType.PSX -> listOf("Sony_-_PlayStation")
             ConsoleType.N64 -> listOf("Nintendo_-_Nintendo_64")
             ConsoleType.NDS -> listOf("Nintendo_-_Nintendo_DS")
+            ConsoleType.PSP -> listOf("Sony_-_PlayStation_Portable")
+            ConsoleType.N3DS -> listOf("Nintendo_-_Nintendo_3DS")
         }
 
         val clean = title
-            .replace(Regex("\\.(sfc|smc|fig|swc|nes|fds|gb|gbc|gba|md|gen|smd|bin|cue|chd|pbp|iso|z64|n64|v64|nds|zip|7z)$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\.(sfc|smc|fig|swc|nes|fds|gb|gbc|gba|md|gen|smd|bin|cue|chd|pbp|iso|cso|z64|n64|v64|nds|3ds|3dsx|cci|cxi|app|zcci|zcxi|z3dsx|bcci|bcxi|cia|zcia|bcia|elf|axf|zip|7z)$", RegexOption.IGNORE_CASE), "")
             .trim()
         val withoutTags = clean
             .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), "")
@@ -1127,6 +1547,8 @@ object CartridgeManager {
                 }
             }
             ConsoleType.NDS -> floatArrayOf(0.14f, 0.03f, 0.03f, 0.03f)
+            ConsoleType.PSP -> floatArrayOf(0.05f, 0.14f, 0.05f, 0.04f)
+            ConsoleType.N3DS -> floatArrayOf(0.13f, 0.03f, 0.03f, 0.03f)
         }
 
         val cx = (w * lPct).toInt().coerceIn(0, w - 32)
@@ -1606,6 +2028,8 @@ object CartridgeManager {
                         val lower = name.lowercase().trim()
                         val matchedConsole = if (lower.endsWith(".zip") || lower.endsWith(".7z")) {
                             detectZipConsole(context, f.uri) ?: continue
+                        } else if (lower.endsWith(".chd") && (dir.name?.lowercase()?.contains("psp") == true)) {
+                            ConsoleType.PSP
                         } else {
                             extMap.entries.firstOrNull { lower.endsWith(it.key) }?.value ?: continue
                         }
@@ -1613,6 +2037,10 @@ object CartridgeManager {
                         // Filtro inteligente para excluir BIOS, firmwares, audio tracks y archivos que no son PSX
                         if (matchedConsole == ConsoleType.PSX && !isValidPsxRomFile(f, name, lower)) {
                             continue
+                        }
+                        if (matchedConsole == ConsoleType.PSP && lower.endsWith(".pbp")) {
+                            val sz = try { f.length() } catch (_: Exception) { -1L }
+                            if (lower.contains("update") || (sz in 1 until (2 * 1024 * 1024L))) continue
                         }
 
                         val cleanTitle = name.substringBeforeLast(".")
@@ -1625,7 +2053,7 @@ object CartridgeManager {
 
                         val known = savedByUri[uriStr] ?: savedByClean["${matchedConsole.id}_$sanitized"]
                         val titleCrc = (cleanTitle.hashCode().toLong() and 0xFFFFFFFFL)
-                        val crc = if (matchedConsole == ConsoleType.PSX) titleCrc else (known?.crc32 ?: titleCrc)
+                        val crc = if (matchedConsole == ConsoleType.PSX || matchedConsole == ConsoleType.PSP || matchedConsole == ConsoleType.N3DS) titleCrc else (known?.crc32 ?: titleCrc)
 
                         if (matchedConsole == ConsoleType.NDS) {
                             val prefs = getPrefs(context)
@@ -1641,6 +2069,8 @@ object CartridgeManager {
                                     icon.recycle()
                                 }
                             }
+                        } else if (matchedConsole == ConsoleType.PSP || matchedConsole == ConsoleType.N3DS) {
+                            tryAutoExtractEmbeddedCover(context, matchedConsole, f.uri, name, crc, cleanTitle)
                         }
 
                         list.add(GameCartridge(uriStr, cleanTitle, crc, matchedConsole))
@@ -1677,9 +2107,13 @@ object CartridgeManager {
                     } else {
                         val name = f.name ?: continue
                         val lower = name.lowercase().trim()
-                        if (allowedExts.any { lower.endsWith(it) }) {
+                        if (allowedExts.any { lower.endsWith(it) } || (console == ConsoleType.PSP && lower.endsWith(".chd"))) {
                             if (console == ConsoleType.PSX && !isValidPsxRomFile(f, name, lower)) {
                                 continue
+                            }
+                            if (console == ConsoleType.PSP && lower.endsWith(".pbp")) {
+                                val sz = try { f.length() } catch (_: Exception) { -1L }
+                                if (lower.contains("update") || (sz in 1 until (2 * 1024 * 1024L))) continue
                             }
                             val cleanTitle = name.substringBeforeLast(".")
                                 .replace("_", " ")
@@ -1691,8 +2125,8 @@ object CartridgeManager {
 
                             val known = savedByUri[uriStr] ?: savedByClean[sanitized]
                             val titleCrc = (cleanTitle.hashCode().toLong() and 0xFFFFFFFFL)
-                            // En PSX forzar CRC derivado del título para prevenir colisiones históricas del archivo .cue temporal
-                            val crc = if (console == ConsoleType.PSX) titleCrc else (known?.crc32 ?: titleCrc)
+                            // En PSX/PSP forzar CRC derivado del título para prevenir colisiones del archivo temporal
+                            val crc = if (console == ConsoleType.PSX || console == ConsoleType.PSP || console == ConsoleType.N3DS) titleCrc else (known?.crc32 ?: titleCrc)
 
                             if (console == ConsoleType.NDS) {
                                 val prefs = getPrefs(context)
@@ -1708,6 +2142,8 @@ object CartridgeManager {
                                         icon.recycle()
                                     }
                                 }
+                            } else if (console == ConsoleType.PSP || console == ConsoleType.N3DS) {
+                                tryAutoExtractEmbeddedCover(context, console, f.uri, name, crc, cleanTitle)
                             }
 
                             list.add(GameCartridge(uriStr, cleanTitle, crc, console))
@@ -1799,15 +2235,23 @@ object CartridgeManager {
     }
 
     fun addGameToLibrary(context: Context, game: GameCartridge) {
-        if (game.console == ConsoleType.NDS && !hasCover(context, game.crc32, game.title)) {
+        if (!hasCover(context, game.crc32, game.title)) {
             try {
                 val uri = Uri.parse(game.uriString)
-                val icon = extractNdsIcon(context, uri)
-                if (icon != null) {
-                    val cover = createNdsCartridgeCover(icon, game.title)
-                    saveCoverBitmap(context, game.crc32, game.title, cover)
-                    cover.recycle()
-                    icon.recycle()
+                when (game.console) {
+                    ConsoleType.NDS -> {
+                        val icon = extractNdsIcon(context, uri)
+                        if (icon != null) {
+                            val cover = createNdsCartridgeCover(icon, game.title)
+                            saveCoverBitmap(context, game.crc32, game.title, cover)
+                            cover.recycle()
+                            icon.recycle()
+                        }
+                    }
+                    ConsoleType.PSP, ConsoleType.N3DS -> {
+                        tryAutoExtractEmbeddedCover(context, game.console, uri, game.title, game.crc32, game.title)
+                    }
+                    else -> {}
                 }
             } catch (_: Exception) {}
         }

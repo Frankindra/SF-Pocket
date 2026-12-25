@@ -139,6 +139,33 @@ object ControlLayoutEngine {
                 c["abxy"] = ControlBounds("abxy", 0.61f, 0.760f, dw, dh, 1.0f)
                 c["btn_hide_controls"] = ControlBounds("btn_hide_controls", 0.04f, 0.915f, hideW, hideH, 0.95f)
             }
+            ConsoleType.PSP -> {
+                val (dw, dh) = sq(w * 0.33f)
+                val (sw, sh) = sq(w * 0.24f)
+                c["btn_l"] = ControlBounds("btn_l", 0.04f, 0.435f, 0.24f, 0.052f, 1.0f)
+                c["btn_r"] = ControlBounds("btn_r", 0.72f, 0.435f, 0.24f, 0.052f, 1.0f)
+                c["dpad"] = ControlBounds("dpad", 0.05f, 0.525f, dw, dh, 1.0f)
+                c["stick"] = ControlBounds("stick", 0.09f, 0.725f, sw, sh, 1.0f)
+                c["abxy"] = ControlBounds("abxy", 0.59f, 0.565f, dw * 1.08f, dh * 1.08f, 1.0f)
+                c["select"] = ControlBounds("select", 0.26f, 0.895f, 0.21f, 0.046f, 1.0f)
+                c["start"] = ControlBounds("start", 0.53f, 0.895f, 0.21f, 0.046f, 1.0f)
+            }
+            ConsoleType.N3DS -> {
+                val (sw, sh) = sq(w * 0.27f)
+                val (dw, dh) = sq(w * 0.25f)
+                val (aw, ah) = sq(w * 0.33f)
+                val (cw, ch) = sq(w * 0.145f)
+                c["btn_l"] = ControlBounds("btn_l", 0.03f, 0.552f, 0.19f, 0.046f, 0.96f)
+                c["btn_l2"] = ControlBounds("btn_l2", 0.24f, 0.552f, 0.16f, 0.046f, 0.96f)
+                c["btn_r2"] = ControlBounds("btn_r2", 0.60f, 0.552f, 0.16f, 0.046f, 0.96f)
+                c["btn_r"] = ControlBounds("btn_r", 0.78f, 0.552f, 0.19f, 0.046f, 0.96f)
+                c["stick"] = ControlBounds("stick", 0.06f, 0.620f, sw, sh, 0.98f)
+                c["dpad"] = ControlBounds("dpad", 0.07f, 0.775f, dw, dh, 0.98f)
+                c["stick_r"] = ControlBounds("stick_r", 0.475f, 0.612f, cw, ch, 0.98f)
+                c["abxy"] = ControlBounds("abxy", 0.615f, 0.665f, aw, ah, 0.98f)
+                c["select"] = ControlBounds("select", 0.34f, 0.910f, 0.145f, 0.044f, 0.95f)
+                c["start"] = ControlBounds("start", 0.515f, 0.910f, 0.145f, 0.044f, 0.95f)
+            }
         }
     }
 
@@ -225,6 +252,33 @@ object ControlLayoutEngine {
                 c["abxy"] = ControlBounds("abxy", 0.97f - dw, 0.64f, dw, dh, 0.90f)
                 c["select"] = ControlBounds("select", 0.34f, startY, 0.14f, 0.062f, 0.88f)
                 c["start"] = ControlBounds("start", 0.52f, startY, 0.14f, 0.062f, 0.88f)
+            }
+            ConsoleType.PSP -> {
+                val (dw, dh) = sq(base * 0.24f)
+                val (sw, sh) = sq(base * 0.19f)
+                c["btn_l"] = ControlBounds("btn_l", 0.03f, shoulderY, 0.17f, 0.056f, 0.88f)
+                c["btn_r"] = ControlBounds("btn_r", 0.80f, shoulderY, 0.17f, 0.056f, 0.88f)
+                c["dpad"] = ControlBounds("dpad", 0.03f, 0.625f, dw, dh, 0.90f)
+                c["stick"] = ControlBounds("stick", 0.24f, 0.725f, sw, sh, 0.88f)
+                c["abxy"] = ControlBounds("abxy", 0.97f - dw * 1.08f, 0.64f, dw * 1.08f, dh * 1.08f, 0.90f)
+                c["select"] = ControlBounds("select", 0.34f, startY, 0.14f, 0.062f, 0.88f)
+                c["start"] = ControlBounds("start", 0.52f, startY, 0.14f, 0.062f, 0.88f)
+            }
+            ConsoleType.N3DS -> {
+                val (sw, sh) = sq(base * 0.21f)
+                val (dw, dh) = sq(base * 0.20f)
+                val (aw, ah) = sq(base * 0.26f)
+                val (cw, ch) = sq(base * 0.13f)
+                c["btn_l"] = ControlBounds("btn_l", 0.03f, shoulderY, 0.14f, 0.054f, 0.88f)
+                c["btn_l2"] = ControlBounds("btn_l2", 0.19f, shoulderY, 0.13f, 0.054f, 0.88f)
+                c["btn_r2"] = ControlBounds("btn_r2", 0.68f, shoulderY, 0.13f, 0.054f, 0.88f)
+                c["btn_r"] = ControlBounds("btn_r", 0.83f, shoulderY, 0.14f, 0.054f, 0.88f)
+                c["stick"] = ControlBounds("stick", 0.04f, 0.635f, sw, sh, 0.90f)
+                c["dpad"] = ControlBounds("dpad", 0.25f, 0.735f, dw, dh, 0.88f)
+                c["stick_r"] = ControlBounds("stick_r", 0.54f, 0.635f, cw, ch, 0.90f)
+                c["abxy"] = ControlBounds("abxy", 0.96f - aw, 0.635f, aw, ah, 0.90f)
+                c["select"] = ControlBounds("select", 0.34f, startY, 0.14f, 0.058f, 0.88f)
+                c["start"] = ControlBounds("start", 0.52f, startY, 0.14f, 0.058f, 0.88f)
             }
         }
     }
@@ -321,6 +375,34 @@ object ControlLayoutEngine {
                 c["abxy"] = ControlBounds("abxy", 1f - marginX - dw, 0.48f, dw, dh, defaultAlpha)
                 c["select"] = ControlBounds("select", 0.32f, 0.88f, 0.10f, 0.075f, defaultAlpha)
                 c["start"] = ControlBounds("start", 0.58f, 0.88f, 0.10f, 0.075f, defaultAlpha)
+            }
+            ConsoleType.PSP -> {
+                val (dw, dh) = sq(h * (if (isWide) 0.32f else 0.28f))
+                val (sw, sh) = sq(h * (if (isWide) 0.26f else 0.22f))
+                c["btn_l"] = ControlBounds("btn_l", marginX, 0.08f, shoulderW, 0.10f, defaultAlpha)
+                c["btn_r"] = ControlBounds("btn_r", 1f - marginX - shoulderW, 0.08f, shoulderW, 0.10f, defaultAlpha)
+                c["dpad"] = ControlBounds("dpad", marginX, 0.25f, dw, dh, defaultAlpha)
+                c["stick"] = ControlBounds("stick", marginX + 0.015f, 0.61f, sw, sh, defaultAlpha)
+                c["abxy"] = ControlBounds("abxy", 1f - marginX - dw * 1.05f, 0.44f, dw * 1.05f, dh * 1.05f, defaultAlpha)
+                c["select"] = ControlBounds("select", 0.33f, 0.88f, 0.10f, 0.075f, defaultAlpha)
+                c["start"] = ControlBounds("start", 0.57f, 0.88f, 0.10f, 0.075f, defaultAlpha)
+            }
+            ConsoleType.N3DS -> {
+                val (sw, sh) = sq(h * (if (isWide) 0.29f else 0.25f))
+                val (dw, dh) = sq(h * (if (isWide) 0.28f else 0.24f))
+                val (aw, ah) = sq(h * (if (isWide) 0.35f else 0.30f))
+                val (cw, ch) = sq(h * (if (isWide) 0.155f else 0.14f))
+                val shW = if (isWide) 0.082f else 0.090f
+                c["btn_l"] = ControlBounds("btn_l", 0.018f, 0.08f, shW, 0.092f, defaultAlpha)
+                c["btn_l2"] = ControlBounds("btn_l2", 0.018f + shW + 0.010f, 0.08f, shW * 0.88f, 0.092f, defaultAlpha)
+                c["btn_r2"] = ControlBounds("btn_r2", 0.982f - shW - 0.010f - shW * 0.88f, 0.08f, shW * 0.88f, 0.092f, defaultAlpha)
+                c["btn_r"] = ControlBounds("btn_r", 0.982f - shW, 0.08f, shW, 0.092f, defaultAlpha)
+                c["stick"] = ControlBounds("stick", 0.022f, 0.24f, sw, sh, defaultAlpha)
+                c["dpad"] = ControlBounds("dpad", 0.022f, 0.58f, dw, dh, defaultAlpha)
+                c["stick_r"] = ControlBounds("stick_r", (0.978f - aw - cw * 0.25f).coerceAtLeast(0.68f), 0.21f, cw, ch, defaultAlpha)
+                c["abxy"] = ControlBounds("abxy", 0.978f - aw, 0.40f, aw, ah, defaultAlpha)
+                c["select"] = ControlBounds("select", 0.34f, 0.91f, 0.10f, 0.072f, defaultAlpha)
+                c["start"] = ControlBounds("start", 0.56f, 0.91f, 0.10f, 0.072f, defaultAlpha)
             }
         }
     }

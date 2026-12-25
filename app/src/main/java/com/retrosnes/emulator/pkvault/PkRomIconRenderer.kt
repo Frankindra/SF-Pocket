@@ -26,7 +26,7 @@ import java.util.zip.ZipInputStream
 object PkRomIconRenderer {
 
     private const val TAG = "PkRomIconRenderer"
-    private const val CLEAN_CACHE_FLAG = "pkvault_clean_v7.flag"
+    private const val CLEAN_CACHE_FLAG = "pkvault_clean_v8.flag"
     private const val POKE_ICON_BASE_PAL_TAG = 0xDAC0
 
     private val memoryCache = object : LruCache<String, Bitmap>(250) {
@@ -251,8 +251,9 @@ object PkRomIconRenderer {
             File(spritesDir, "mon_386.png").exists()
         val hasGen4Sprites = File(spritesDir, "mon_387.png").exists() && File(spritesDir, "mon_493.png").exists()
         val hasGen5Sprites = File(spritesDir, "mon_494.png").exists() && File(spritesDir, "mon_649.png").exists()
+        val hasGen7Sprites = File(spritesDir, "mon_807.png").exists()
 
-        if (hasGbaSprites && hasGen4Sprites && hasGen5Sprites) {
+        if (hasGbaSprites && hasGen4Sprites && hasGen5Sprites && hasGen7Sprites) {
             return
         }
 
@@ -263,6 +264,37 @@ object PkRomIconRenderer {
             try {
                 var extractedAny = false
                 val games = CartridgeManager.getSavedGames(appContext)
+
+                // 0. Extract 3DS icons on-the-fly via random-access FileChannel (USUM #1..807 -> SM #1..802 -> ORAS/XY #1..721)
+                if (!hasGen7Sprites) {
+                    val n3dsGames = games.filter { it.console == ConsoleType.N3DS }
+                        .sortedByDescending { g ->
+                            val t = g.title.lowercase()
+                            when {
+                                t.contains("ultra") -> 4
+                                t.contains("sun") || t.contains("moon") || t.contains("sol") || t.contains("luna") -> 3
+                                t.contains("omega") || t.contains("alpha") || t.contains("rub") || t.contains("zaf") || t.contains("sapph") -> 2
+                                t.contains("pokemon x") || t.contains("pokemon y") || t.contains("pokémon x") || t.contains("pokémon y") -> 1
+                                else -> 0
+                            }
+                        }
+                    Log.i(TAG, "Scanning ${n3dsGames.size} N3DS games for Gen 6-7 Pokémon icons")
+                    for (g in n3dsGames) {
+                        if (File(spritesDir, "mon_807.png").exists()) break
+                        val uri = try { Uri.parse(g.uriString) } catch (_: Exception) { continue }
+                        val cachedCia = com.retrosnes.emulator.core.AzaharRfEngine.getCachedCiaAppPath(appContext, uri)
+                        val res = try {
+                            Pk3dsIconExtractor.extractFromUriOrFile(appContext, uri, cachedCia, spritesDir)
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "3DS icon extraction failed for ${g.title}: ${t.message}", t)
+                            null
+                        } ?: continue
+                        if (res.savedCount > 0) {
+                            extractedAny = true
+                            Log.i(TAG, "Extracted ${res.savedCount} 3DS icons (${res.totalPresent}/${res.maxDex}) from ${g.title} (${res.matchedPath})")
+                        }
+                    }
+                }
 
                 // 1. Extract NDS icons on-the-fly via random-access FileChannel (Gen 5 #1..649 first, then Gen 4 #1..493)
                 if (!hasGen5Sprites || !hasGen4Sprites) {
@@ -1193,22 +1225,22 @@ object PkRomIconRenderer {
 
     private fun estimateType(nationalDex: Int): String {
         return when (nationalDex) {
-            in 1..3, in 152..154, in 252..254, 43, 44, 45, 69, 70, 71, 102, 103, 114, 387, 388, 389, 406, 407, 420, 421, 455, 470, 492, in 495..497, 511, 512, 546, 547, 548, 549, 556, 590, 591, 597, 598, 640 -> "GRASS"
-            in 4..6, in 155..157, in 255..257, 37, 38, 58, 59, 77, 78, 126, 136, 146, 390, 391, 392, 467, 498, 499, 500, 513, 514, 554, 555, 631 -> "FIRE"
-            in 7..9, in 158..160, in 258..260, 54, 55, 60, 61, 62, 72, 73, 79, 80, 86, 87, 90, 91, in 98..99, in 116..121, in 129..131, 134, in 138..141, 393, 394, 418, 419, 422, 456, 457, 489, 490, in 501..503, 515, 516, 535, 550, 594, 647 -> "WATER"
-            25, 26, 81, 82, 100, 101, 125, 135, 145, 172, in 179..181, in 309..312, 403, 404, 405, 417, 466, 479, 522, 523, 587, 602, 603, 604 -> "ELECTRIC"
-            in 10..15, in 46..49, 123, 127, in 165..168, 204, 205, 212, 213, 214, in 265..269, 401, 402, 412, 413, 415, 416, 469, 540, 541, 542, 543, 544, 545, 588, 589, 616, 617, 636, 637 -> "BUG"
-            in 16..18, 21, 22, 83, 84, 85, 142, 144, 149, 163, 164, 198, 225, 227, in 276..279, in 396..398, 441, in 519..521, 627, 628, 641, 642 -> "FLYING"
-            23, 24, in 29..34, 41, 42, 88, 89, 109, 110, 169, 316, 317, 451, 452, 453, 454, 568, 569 -> "POISON"
-            27, 28, 50, 51, 104, 105, 111, 112, 231, 232, in 328..330, 449, 450, 529, 530, 551, 552, 553, 618, 622, 623, 645 -> "GROUND"
-            in 74..76, 95, 185, in 246..248, 299, in 304..306, in 345..348, 377, 408, 409, 410, 411, 464, 476, 524, 525, 526, 564, 565, 566, 567, 639 -> "ROCK"
-            in 63..65, 96, 97, 122, 124, 150, 151, 196, in 201..203, in 280..282, 325, 326, 358, 386, 433, 439, 475, in 480..482, 488, 494, 517, 518, 527, 528, 561, in 574..579, 605, 606, 648 -> "PSYCHIC"
-            in 92..94, 200, in 353..356, 425, 426, 429, 442, 477, 487, 562, 563, 592, 593, 607, 608, 609 -> "GHOST"
-            56, 57, in 66..68, 106, 107, 236, 237, 296, 297, 447, 448, in 532..534, 538, 539, 619, 620 -> "FIGHTING"
-            147, 148, 230, 334, in 371..373, 380, 381, 384, 443, 444, 445, 483, 484, 610, 611, 612, 621, 633, 634, 635, 643, 644, 646 -> "DRAGON"
-            197, 215, 228, 229, 261, 262, 302, 318, 319, 359, 430, 461, 491, 509, 510, 559, 560, 570, 571, 624, 625, 629, 630 -> "DARK"
-            208, 227, 303, in 374..376, 379, 395, 436, 437, 462, 485, 599, 600, 601, 632, 638, 649 -> "STEEL"
-            124, 131, 144, 220, 221, 225, 238, in 361..365, 378, 459, 460, 471, 473, 478, 582, 583, 584, 613, 614, 615 -> "ICE"
+            in 1..3, in 152..154, in 252..254, 43, 44, 45, 69, 70, 71, 102, 103, 114, 387, 388, 389, 406, 407, 420, 421, 455, 470, 492, in 495..497, 511, 512, 546, 547, 548, 549, 556, 590, 591, 597, 598, 640, in 650..652, 672, 673, 708, 709, 710, 711, in 722..724, 753, 754, 755, 756, 761, 762, 763, 781, 787, 798 -> "GRASS"
+            in 4..6, in 155..157, in 255..257, 37, 38, 58, 59, 77, 78, 126, 136, 146, 390, 391, 392, 467, 498, 499, 500, 513, 514, 554, 555, 631, in 653..655, 662, 663, 667, 668, 721, in 725..727, 757, 758, 776, 806 -> "FIRE"
+            in 7..9, in 158..160, in 258..260, 54, 55, 60, 61, 62, 72, 73, 79, 80, 86, 87, 90, 91, in 98..99, in 116..121, in 129..131, 134, in 138..141, 393, 394, 418, 419, 422, 456, 457, 489, 490, in 501..503, 515, 516, 535, 550, 594, 647, in 656..658, 690, 691, 692, 693, in 728..730, 746, 747, 748, 751, 752, 771, 779, 788 -> "WATER"
+            25, 26, 81, 82, 100, 101, 125, 135, 145, 172, in 179..181, in 309..312, 403, 404, 405, 417, 466, 479, 522, 523, 587, 602, 603, 604, 694, 695, 702, 737, 738, 777, 785, 796, 807 -> "ELECTRIC"
+            in 10..15, in 46..49, 123, 127, in 165..168, 204, 205, 212, 213, 214, in 265..269, 401, 402, 412, 413, 415, 416, 469, 540, 541, 542, 543, 544, 545, 588, 589, 616, 617, 636, 637, 664, 665, 666, 736, 742, 743, 767, 768, 794, 795 -> "BUG"
+            in 16..18, 21, 22, 83, 84, 85, 142, 144, 149, 163, 164, 198, 225, 227, in 276..279, in 396..398, 441, in 519..521, 627, 628, 641, 642, 661, 701, 714, 715, 731, 732, 733, 741 -> "FLYING"
+            23, 24, in 29..34, 41, 42, 88, 89, 109, 110, 169, 316, 317, 451, 452, 453, 454, 568, 569, 803, 804 -> "POISON"
+            27, 28, 50, 51, 104, 105, 111, 112, 231, 232, in 328..330, 449, 450, 529, 530, 551, 552, 553, 618, 622, 623, 645, 749, 750 -> "GROUND"
+            in 74..76, 95, 185, in 246..248, 299, in 304..306, in 345..348, 377, 408, 409, 410, 411, 464, 476, 524, 525, 526, 564, 565, 566, 567, 639, 688, 689, 696, 697, 698, 699, 703, 719, 744, 745, 774, 793, 805 -> "ROCK"
+            in 63..65, 96, 97, 122, 124, 150, 151, 196, in 201..203, in 280..282, 325, 326, 358, 386, 433, 439, 475, in 480..482, 488, 494, 517, 518, 527, 528, 561, in 574..579, 605, 606, 648, 677, 678, 686, 687, 700, 720, 786, in 789..792, 800, 801 -> "PSYCHIC"
+            in 92..94, 200, in 353..356, 425, 426, 429, 442, 477, 487, 562, 563, 592, 593, 607, 608, 609, 769, 770, 778, 802 -> "GHOST"
+            56, 57, in 66..68, 106, 107, 236, 237, 296, 297, 447, 448, in 532..534, 538, 539, 619, 620, 674, 675, 739, 740, 759, 760, 766 -> "FIGHTING"
+            147, 148, 230, 334, in 371..373, 380, 381, 384, 443, 444, 445, 483, 484, 610, 611, 612, 621, 633, 634, 635, 643, 644, 646, in 704..706, 718, 780, in 782..784 -> "DRAGON"
+            197, 215, 228, 229, 261, 262, 302, 318, 319, 359, 430, 461, 491, 509, 510, 559, 560, 570, 571, 624, 625, 629, 630, 717, 799 -> "DARK"
+            208, 227, 303, in 374..376, 379, 395, 436, 437, 462, 485, 599, 600, 601, 632, 638, 649, in 679..681, 707, 797 -> "STEEL"
+            124, 131, 144, 220, 221, 225, 238, in 361..365, 378, 459, 460, 471, 473, 478, 582, 583, 584, 613, 614, 615, 712, 713 -> "ICE"
             else -> "NORMAL"
         }
     }

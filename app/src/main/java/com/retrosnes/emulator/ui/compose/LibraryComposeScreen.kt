@@ -3,6 +3,10 @@ package com.retrosnes.emulator.ui.compose
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -226,27 +230,27 @@ fun LibraryComposeScreen(
                         onClick = onOpenAbout
                     )
                 }
-                if (isRomLoaded || p2SelectionMode) {
+                if (p2SelectionMode) {
                     Spacer(Modifier.width(4.dp))
                     Button(
                         onClick = onBackToGame,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (p2SelectionMode) SFPocketColors.SurfaceElevated else SFPocketColors.AccentCyan,
-                            contentColor = if (p2SelectionMode) SFPocketColors.TextPrimary else SFPocketColors.OnAccentCyan
+                            containerColor = SFPocketColors.SurfaceElevated,
+                            contentColor = SFPocketColors.TextPrimary
                         ),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.heightIn(min = 36.dp)
                     ) {
                         Icon(
-                            imageVector = if (p2SelectionMode) Icons.Rounded.Close else Icons.Rounded.PlayArrow,
-                            contentDescription = if (p2SelectionMode) stringResource(R.string.common_cancel) else stringResource(R.string.common_play),
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.common_cancel),
                             modifier = Modifier.size(18.dp)
                         )
                         if (screenMaxWidth > 420.dp) {
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = if (p2SelectionMode) stringResource(R.string.common_cancel) else stringResource(R.string.common_play),
+                                text = stringResource(R.string.common_cancel),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 maxLines = 1
@@ -465,7 +469,12 @@ fun LibraryComposeScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(12.dp),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        top = 12.dp,
+                        end = 12.dp,
+                        bottom = if (isRomLoaded && !p2SelectionMode) 88.dp else 12.dp
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -483,6 +492,39 @@ fun LibraryComposeScreen(
                     }
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = isRomLoaded && !p2SelectionMode,
+            enter = fadeIn() + scaleIn(initialScale = 0.85f),
+            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 18.dp)
+        ) {
+            ExtendedFloatingActionButton(
+                onClick = onBackToGame,
+                containerColor = SFPocketColors.AccentCyan,
+                contentColor = SFPocketColors.OnAccentCyan,
+                shape = RoundedCornerShape(16.dp),
+                elevation = FloatingActionButtonDefaults.elevation(
+                    defaultElevation = 8.dp,
+                    pressedElevation = 12.dp
+                ),
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.lib_resume_game)
+                    )
+                },
+                text = {
+                    Text(
+                        text = stringResource(R.string.lib_resume_game),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            )
         }
     }
 }

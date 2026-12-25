@@ -18,12 +18,14 @@ class PkNdsSaveEngineTest {
 
     @Test
     fun nationalDexNames_coversAll649Species() {
-        assertEquals(650, PkSaveEngine.NATIONAL_DEX_NAMES.size)
+        assertEquals(808, PkSaveEngine.NATIONAL_DEX_NAMES.size)
         assertEquals("Deoxys", PkSaveEngine.getSpeciesName(386))
         assertEquals("Turtwig", PkSaveEngine.getSpeciesName(387))
         assertEquals("Arceus", PkSaveEngine.getSpeciesName(493))
         assertEquals("Victini", PkSaveEngine.getSpeciesName(494))
         assertEquals("Genesect", PkSaveEngine.getSpeciesName(649))
+        assertEquals("Greninja", PkSaveEngine.getSpeciesName(658))
+        assertEquals("Zeraora", PkSaveEngine.getSpeciesName(807))
     }
 
     @Test

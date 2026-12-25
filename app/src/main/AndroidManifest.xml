@@ -106,6 +106,9 @@
                 <data android:pathPattern=".*\\.bin" />
                 <data android:pathPattern=".*\\.cue" />
                 <data android:pathPattern=".*\\.chd" />
+                <data android:pathPattern=".*\\.iso" />
+                <data android:pathPattern=".*\\.cso" />
+                <data android:pathPattern=".*\\.pbp" />
                 <data android:pathPattern=".*\\.zip" />
             </intent-filter>
         </activity>

@@ -106,6 +106,9 @@ object NativeCoreBridge {
     external fun setPointerState(x: Int, y: Int, pressed: Boolean)
     external fun setPointerStateForPlayer(player: Int, x: Int, y: Int, pressed: Boolean)
     external fun setNdsLanguage(language: String)
+    external fun setPspResolution(factor: Int)
+    external fun setPspLanguage(language: String)
+    external fun zstdDecompress(src: ByteArray, dst: ByteArray): Int
     external fun setMouseState(dx: Int, dy: Int, left: Boolean, right: Boolean)
     external fun setMousePositionDelta(dx: Int, dy: Int)
     external fun setMouseButtonState(button: Int, isDown: Boolean)

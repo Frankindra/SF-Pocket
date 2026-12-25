@@ -52,6 +52,8 @@ object CheatsManager {
             ConsoleType.PSX -> "Formatos soportados para PSX:\n• GameShark / Action Replay:\n  80XXXXXX YYYY (16-bit) o 30XXXXXX 00YY (8-bit)\n  (ej: 800755A0 0003)"
             ConsoleType.N64 -> "Formatos soportados para N64:\n• GameShark N64:\n  80XXXXXX YYYY o 81XXXXXX YYYY\n  (ej: 800889A0 0004)"
             ConsoleType.NDS -> "Formatos soportados para NDS:\n• Action Replay DS:\n  XXXXXXXX YYYYYYYY (ej: 020B4450 00000063)"
+            ConsoleType.PSP -> "Formatos soportados para PSP:\n• CWCheat:\n  _L 0xXXXXXXXX 0xYYYYYYYY"
+            ConsoleType.N3DS -> "Formatos soportados para 3DS (Azahar RF):\n• Gateway / Action Replay 3DS:\n  XXXXXXXX YYYYYYYY"
         }
     }
 

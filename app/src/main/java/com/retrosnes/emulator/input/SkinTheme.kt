@@ -96,6 +96,14 @@ data class SkinTheme(
         val N64_CLASSIC = SkinTheme("n64_classic", ConsoleType.N64, "N64 Gris Clásico", "#A9ADB5", "#72767F", "#1D4ED8", "#15803D", "#EAB308", "#EAB308")
         val NDS_CLASSIC = SkinTheme("nds_classic", ConsoleType.NDS, "NDS Lite Blanco", "#E2E5EA", "#B8BDC7", "#EAECEF", "#EAECEF", "#EAECEF", "#EAECEF")
         val NDS_BLACK = SkinTheme("nds_black", ConsoleType.NDS, "NDS Lite Negro", "#282B33", "#15171C", "#2C303A", "#2C303A", "#2C303A", "#2C303A")
+        val PSP_PIANO_BLACK = SkinTheme("psp_piano_black", ConsoleType.PSP, "PSP Piano Black", "#1C1F26", "#0D0F14", "#38BDF8", "#F43F5E", "#A78BFA", "#F472B6")
+        val PSP_CERAMIC_WHITE = SkinTheme("psp_ceramic_white", ConsoleType.PSP, "PSP Ceramic White", "#E6E9EF", "#B9C0CC", "#38BDF8", "#F43F5E", "#A78BFA", "#F472B6")
+        val PSP_RADIANT_RED = SkinTheme("psp_radiant_red", ConsoleType.PSP, "PSP Radiant Red", "#B91C1C", "#5C0B0B", "#FCA5A5", "#FCA5A5", "#E5E7EB", "#E5E7EB")
+        val PSP_VIBRANT_BLUE = SkinTheme("psp_vibrant_blue", ConsoleType.PSP, "PSP Vibrant Blue", "#1D4ED8", "#0E2363", "#93C5FD", "#93C5FD", "#E5E7EB", "#E5E7EB")
+        val N3DS_COSMO_BLACK = SkinTheme("3ds_cosmo_black", ConsoleType.N3DS, "3DS Cosmo Black", "#1E222B", "#0D1015", "#EF4444", "#FACC15", "#22C55E", "#3B82F6")
+        val N3DS_AQUA_BLUE = SkinTheme("3ds_aqua_blue", ConsoleType.N3DS, "3DS Aqua Blue", "#0E9AA7", "#065C66", "#E2E8F0", "#E2E8F0", "#CBD5E1", "#CBD5E1")
+        val N3DS_PEARL_WHITE = SkinTheme("3ds_pearl_white", ConsoleType.N3DS, "3DS Pearl White", "#E5E8EE", "#B8C0CE", "#374151", "#374151", "#374151", "#374151")
+        val N3DS_SUPER_RETRO = SkinTheme("3ds_super_retro", ConsoleType.N3DS, "New 3DS Retro", "#2B2E38", "#171920", "#D32F2F", "#F5B800", "#1976D2", "#2E8B57")
 
         val entries: List<SkinTheme> by lazy {
             buildList {
@@ -137,6 +145,20 @@ data class SkinTheme(
                 add(NDS_CLASSIC)
                 add(NDS_BLACK)
                 addAll(crystalSkinsFor(ConsoleType.NDS, "nds", "#3B3E47", "#3B3E47", "#3B3E47", "#3B3E47"))
+
+                // 9. PSP (4 clásicos + 9 cristales)
+                add(PSP_PIANO_BLACK)
+                add(PSP_CERAMIC_WHITE)
+                add(PSP_RADIANT_RED)
+                add(PSP_VIBRANT_BLUE)
+                addAll(crystalSkinsFor(ConsoleType.PSP, "psp", "#38BDF8", "#F43F5E", "#A78BFA", "#F472B6"))
+
+                // 10. 3DS (4 clásicos + 9 cristales)
+                add(N3DS_COSMO_BLACK)
+                add(N3DS_AQUA_BLUE)
+                add(N3DS_PEARL_WHITE)
+                add(N3DS_SUPER_RETRO)
+                addAll(crystalSkinsFor(ConsoleType.N3DS, "3ds", "#EF4444", "#FACC15", "#22C55E", "#3B82F6"))
             }
         }
 
@@ -164,6 +186,8 @@ data class SkinTheme(
                 "psx_classic" -> PSX_CLASSIC
                 "n64_classic" -> N64_CLASSIC
                 "nds_classic" -> NDS_CLASSIC
+                "psp_piano_black" -> PSP_PIANO_BLACK
+                "3ds_cosmo_black" -> N3DS_COSMO_BLACK
                 else -> null
             } ?: getDefaultTheme(console)
         }

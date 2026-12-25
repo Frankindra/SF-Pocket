@@ -33,9 +33,10 @@ data class UniversalMonster(
     var sourceGen: Int = 1,         // 1, 2, 3, 4 o 5
     var rawGen3Bytes: ByteArray? = null, // 80 bytes originales para fidelidad total en Gen 3
     var rawNdsBytes: ByteArray? = null,  // 136 bytes PK4/PK5 descifrados para fidelidad total en NDS
-    var otSid: Int = 0,             // Secret ID (Gen 3/4/5)
-    var abilityId: Int = 0,         // ID de habilidad (Gen 3/4/5)
-    var formId: Int = 0,            // Forma alternativa (Gen 4/5)
+    var raw3dsBytes: ByteArray? = null,  // 232 bytes PK6/PK7 descifrados para fidelidad total en 3DS
+    var otSid: Int = 0,             // Secret ID (Gen 3/4/5/6/7)
+    var abilityId: Int = 0,         // ID de habilidad (Gen 3..7)
+    var formId: Int = 0,            // Forma alternativa (Gen 4..7)
     var heldItem: Int = 0,          // ID del objeto equipado (Gen 2..5)
     var pokeBall: Int = 4,          // 1=Master, 2=Ultra, 3=Great, 4=Poke, etc.
     var nature: Int = -1,           // 0..24 (-1 = derivada automáticamente de PID/EXP)
@@ -76,7 +77,7 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
 
     companion object {
         const val DATABASE_NAME = "sfemu_pkvault.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 4
 
         const val TABLE_VAULT = "vault_monsters"
         const val COL_ID = "id"
@@ -102,6 +103,7 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
         const val COL_SOURCE_GEN = "source_gen"
         const val COL_RAW_GEN3_BYTES = "raw_gen3_bytes"
         const val COL_RAW_NDS_BYTES = "raw_nds_bytes"
+        const val COL_RAW_3DS_BYTES = "raw_3ds_bytes"
         const val COL_OT_SID = "ot_sid"
         const val COL_ABILITY_ID = "ability_id"
         const val COL_FORM_ID = "form_id"
@@ -155,6 +157,7 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
                 $COL_SOURCE_GEN INTEGER NOT NULL,
                 $COL_RAW_GEN3_BYTES BLOB,
                 $COL_RAW_NDS_BYTES BLOB,
+                $COL_RAW_3DS_BYTES BLOB,
                 $COL_OT_SID INTEGER DEFAULT 0,
                 $COL_ABILITY_ID INTEGER DEFAULT 0,
                 $COL_FORM_ID INTEGER DEFAULT 0,
@@ -203,6 +206,9 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
             for (stmt in alterV3) {
                 runCatching { db.execSQL(stmt) }
             }
+        }
+        if (oldVersion < 4) {
+            runCatching { db.execSQL("ALTER TABLE $TABLE_VAULT ADD COLUMN $COL_RAW_3DS_BYTES BLOB") }
         }
     }
 
@@ -287,6 +293,7 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
             put(COL_SOURCE_GEN, monster.sourceGen)
             put(COL_RAW_GEN3_BYTES, monster.rawGen3Bytes)
             put(COL_RAW_NDS_BYTES, monster.rawNdsBytes)
+            put(COL_RAW_3DS_BYTES, monster.raw3dsBytes)
             put(COL_OT_SID, monster.otSid)
             put(COL_ABILITY_ID, monster.abilityId)
             put(COL_FORM_ID, monster.formId)
@@ -386,11 +393,14 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
             rawNdsBytes = c.getColumnIndex(COL_RAW_NDS_BYTES).let { idx ->
                 if (idx >= 0 && !c.isNull(idx)) c.getBlob(idx) else null
             },
+            raw3dsBytes = c.getColumnIndex(COL_RAW_3DS_BYTES).let { idx ->
+                if (idx >= 0 && !c.isNull(idx)) c.getBlob(idx) else null
+            },
             otSid = getIntSafe(COL_OT_SID, 0),
             abilityId = getIntSafe(COL_ABILITY_ID, 0),
             formId = getIntSafe(COL_FORM_ID, 0),
             heldItem = getIntSafe(COL_HELD_ITEM, 0),
-            pokeBall = getIntSafe(COL_POKE_BALL, 4).coerceIn(1, 12),
+            pokeBall = getIntSafe(COL_POKE_BALL, 4).coerceIn(1, 26),
             nature = getIntSafe(COL_NATURE, -1),
             isEdited = getIntSafe(COL_IS_EDITED, 0) == 1,
             evHp = getIntSafe(COL_EV_HP, 0),

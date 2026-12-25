@@ -155,6 +155,44 @@ enum class ConsoleType(
         cartridgeGoldDefaultDrawable = R.drawable.cartridge_nds_gold_default,
         cartridgeGoldChromaDrawable = R.drawable.cartridge_nds_gold_chroma,
         chromaCoords = floatArrayOf(0.0911f, 0.2127f, 0.9089f, 0.8355f)
+    ),
+    PSP(
+        id = "psp",
+        displayName = "PSP",
+        subtitle = "Portátil 16:9 3D (PPSSPP)",
+        coreLibName = "ppsspp_libretro_android.so",
+        extensions = listOf(".iso", ".cso", ".pbp"),
+        defaultAspect = 480f / 272f,
+        defaultWidth = 480,
+        defaultHeight = 272,
+        defaultSampleRate = 44100,
+        consoleDrawable = R.drawable.console_psp,
+        cartridgeDefaultDrawable = R.drawable.cartridge_psp_default,
+        cartridgeChromaDrawable = R.drawable.cartridge_psp_chroma,
+        cartridgeGoldDefaultDrawable = R.drawable.cartridge_psp_gold_default,
+        cartridgeGoldChromaDrawable = R.drawable.cartridge_psp_gold_chroma,
+        chromaCoords = floatArrayOf(0.1918f, 0.2329f, 0.8082f, 0.7671f)
+    ),
+    N3DS(
+        id = "3ds",
+        displayName = "3DS",
+        subtitle = "Doble Pantalla 3D (Azahar RF)",
+        coreLibName = "citra-android",
+        extensions = listOf(
+            ".3ds", ".cci", ".cxi", ".app", ".3dsx",
+            ".zcci", ".zcxi", ".z3dsx", ".bcci", ".bcxi",
+            ".cia", ".zcia", ".bcia", ".elf", ".axf"
+        ),
+        defaultAspect = 400f / 480f,
+        defaultWidth = 400,
+        defaultHeight = 480,
+        defaultSampleRate = 32728,
+        consoleDrawable = R.drawable.console_3ds,
+        cartridgeDefaultDrawable = R.drawable.cartridge_3ds_default,
+        cartridgeChromaDrawable = R.drawable.cartridge_3ds_chroma,
+        cartridgeGoldDefaultDrawable = R.drawable.cartridge_3ds_gold_default,
+        cartridgeGoldChromaDrawable = R.drawable.cartridge_3ds_gold_chroma,
+        chromaCoords = floatArrayOf(0.2031f, 0.1992f, 0.7676f, 0.7910f)
     );
 
     val defaultShader: ShaderType

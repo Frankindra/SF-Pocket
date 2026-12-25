@@ -26,9 +26,50 @@ object CoreManager {
         return getProcessSupportedAbis().firstOrNull() ?: if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
     }
 
+    fun ensurePpssppAssets(context: Context) {
+        val targetDir = File(context.filesDir, "PPSSPP")
+        val flag = File(targetDir, ".ppsspp_assets_v1.flag")
+        if (flag.exists() && File(targetDir, "ppge_atlas.zim").exists()) return
+        try {
+            if (!targetDir.exists()) targetDir.mkdirs()
+            context.assets.open("ppsspp_system.zip").use { rawIn ->
+                java.util.zip.ZipInputStream(rawIn.buffered()).use { zis ->
+                    val buf = ByteArray(65536)
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val safeName = entry.name.replace('\\', '/')
+                        if (!safeName.contains("..") && !safeName.startsWith("/")) {
+                            val outFile = File(targetDir, safeName)
+                            if (entry.isDirectory) {
+                                outFile.mkdirs()
+                            } else {
+                                outFile.parentFile?.mkdirs()
+                                FileOutputStream(outFile).use { fos ->
+                                    var n: Int
+                                    while (zis.read(buf).also { n = it } != -1) {
+                                        fos.write(buf, 0, n)
+                                    }
+                                }
+                            }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            }
+            flag.writeText("ok")
+            Log.i(TAG, "Extracted PPSSPP system assets to ${targetDir.absolutePath}")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error extracting PPSSPP system assets: ${e.message}", e)
+        }
+    }
+
     fun prepareCore(context: Context, console: ConsoleType): Boolean {
         if (console == ConsoleType.SNES) {
             return NativeCoreBridge.setCore("builtin")
+        }
+        if (console == ConsoleType.PSP) {
+            ensurePpssppAssets(context)
         }
 
         val corePath = getOrExtractCorePath(context, console.coreLibName)

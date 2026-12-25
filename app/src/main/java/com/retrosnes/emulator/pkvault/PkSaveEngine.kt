@@ -1,6 +1,7 @@
 package com.retrosnes.emulator.pkvault
 
 import android.util.Log
+import com.retrosnes.emulator.library.ConsoleType
 import java.io.File
 import kotlin.random.Random
 
@@ -132,7 +133,36 @@ object PkSaveEngine {
         "Bouffalant", "Rufflet", "Braviary", "Vullaby", "Mandibuzz", "Heatmor",
         "Durant", "Deino", "Zweilous", "Hydreigon", "Larvesta", "Volcarona",
         "Cobalion", "Terrakion", "Virizion", "Tornadus", "Thundurus", "Reshiram",
-        "Zekrom", "Landorus", "Kyurem", "Keldeo", "Meloetta", "Genesect"
+        "Zekrom", "Landorus", "Kyurem", "Keldeo", "Meloetta", "Genesect",
+        // Gen 6 (650 - 721)
+        "Chespin", "Quilladin", "Chesnaught", "Fennekin", "Braixen", "Delphox",
+        "Froakie", "Frogadier", "Greninja", "Bunnelby", "Diggersby", "Fletchling",
+        "Fletchinder", "Talonflame", "Scatterbug", "Spewpa", "Vivillon", "Litleo",
+        "Pyroar", "Flabébé", "Floette", "Florges", "Skiddo", "Gogoat",
+        "Pancham", "Pangoro", "Furfrou", "Espurr", "Meowstic", "Honedge",
+        "Doublade", "Aegislash", "Spritzee", "Aromatisse", "Swirlix", "Slurpuff",
+        "Inkay", "Malamar", "Binacle", "Barbaracle", "Skrelp", "Dragalge",
+        "Clauncher", "Clawitzer", "Helioptile", "Heliolisk", "Tyrunt", "Tyrantrum",
+        "Amaura", "Aurorus", "Sylveon", "Hawlucha", "Dedenne", "Carbink",
+        "Goomy", "Sliggoo", "Goodra", "Klefki", "Phantump", "Trevenant",
+        "Pumpkaboo", "Gourgeist", "Bergmite", "Avalugg", "Noibat", "Noivern",
+        "Xerneas", "Yveltal", "Zygarde", "Diancie", "Hoopa", "Volcanion",
+        // Gen 7 (722 - 807)
+        "Rowlet", "Dartrix", "Decidueye", "Litten", "Torracat", "Incineroar",
+        "Popplio", "Brionne", "Primarina", "Pikipek", "Trumbeak", "Toucannon",
+        "Yungoos", "Gumshoos", "Grubbin", "Charjabug", "Vikavolt", "Crabrawler",
+        "Crabominable", "Oricorio", "Cutiefly", "Ribombee", "Rockruff", "Lycanroc",
+        "Wishiwashi", "Mareanie", "Toxapex", "Mudbray", "Mudsdale", "Dewpider",
+        "Araquanid", "Fomantis", "Lurantis", "Morelull", "Shiinotic", "Salandit",
+        "Salazzle", "Stufful", "Bewear", "Bounsweet", "Steenee", "Tsareena",
+        "Comfey", "Oranguru", "Passimian", "Wimpod", "Golisopod", "Sandygast",
+        "Palossand", "Pyukumuku", "Type: Null", "Silvally", "Minior", "Komala",
+        "Turtonator", "Togedemaru", "Mimikyu", "Bruxish", "Drampa", "Dhelmise",
+        "Jangmo-o", "Hakamo-o", "Kommo-o", "Tapu Koko", "Tapu Lele", "Tapu Bulu",
+        "Tapu Fini", "Cosmog", "Cosmoem", "Solgaleo", "Lunala", "Nihilego",
+        "Buzzwole", "Pheromosa", "Xurkitree", "Celesteela", "Kartana", "Guzzlord",
+        "Necrozma", "Magearna", "Marshadow", "Poipole", "Naganadel", "Stakataka",
+        "Blacephalon", "Zeraora"
     )
 
     fun getSpeciesName(nationalDex: Int): String {
@@ -523,35 +553,152 @@ object PkSaveEngine {
         GEN4_HGSS(4, 18, 30, 493, true, "Gen 4 (HG/SS)"),
         GEN5_BW(5, 24, 30, 649, true, "Gen 5 (B/N)"),
         GEN5_B2W2(5, 24, 30, 649, true, "Gen 5 (B2/N2)"),
+        GEN6_XY(6, 31, 30, 721, true, "Gen 6 (X/Y)"),
+        GEN6_ORAS(6, 31, 30, 721, true, "Gen 6 (OR/AS)"),
+        GEN7_SM(7, 32, 30, 807, true, "Gen 7 (S/M)"),
+        GEN7_USUM(7, 32, 30, 807, true, "Gen 7 (US/UM)"),
         UNKNOWN(0, 14, 30, 0, false, "Desconocida")
+    }
+
+    private val MAINLINE_GB_EXACT_TITLES = setOf(
+        "POKEMON RED",
+        "POKEMON BLUE",
+        "POKEMON GREEN",
+        "POKEMON YELLOW",
+        "POKEMON_GLD",
+        "POKEMON_SLV",
+        "PM_CRYSTAL",
+        "POKEMON GOLD",
+        "POKEMON SILV",
+        "POKEMON CRYS"
+    )
+    private val MAINLINE_GBA_CODE_PREFIXES = setOf("AXV", "AXP", "BPE", "BPR", "BPG")
+    private val MAINLINE_NDS_CODE_PREFIXES = setOf("ADA", "APA", "CPU", "IPK", "IPG", "IRB", "IRA", "IRE", "IRD")
+
+    /**
+     * Authoritative ROM-header detection for mainline PK-Vault compatible games.
+     * Completely immune to renamed files, region tags, or spin-offs (Pinball, TCG, Mystery Dungeon, Ranger).
+     * For 3DS, use Pk3dsIconExtractor.readProgramIdFromUriOrFile + Pk3dsSaveEngine.POKEMON_TITLE_IDS.
+     */
+    fun isMainlinePokemonRomHeader(console: ConsoleType, headerBytes: ByteArray): Boolean {
+        return when (console) {
+            ConsoleType.GB -> {
+                if (headerBytes.size < 0x144) return false
+                val sb = StringBuilder(15)
+                for (i in 0x134..0x142) {
+                    val b = headerBytes[i].toInt() and 0xFF
+                    if (b == 0 || b < 0x20) break
+                    if (b in 0x20..0x7E) sb.append(b.toChar())
+                }
+                val title = sb.toString().trim().uppercase()
+                if (title.isEmpty()) return false
+                if (title.contains("PINBALL") || title.contains("CARD") || title.contains("TCG") || title.contains("PUZZLE")) {
+                    return false
+                }
+                title in MAINLINE_GB_EXACT_TITLES ||
+                    title.startsWith("POKEMON_GLD") ||
+                    title.startsWith("POKEMON_SLV") ||
+                    title.startsWith("PM_CRYSTAL") ||
+                    title.startsWith("POKEMON RED") ||
+                    title.startsWith("POKEMON BLUE") ||
+                    title.startsWith("POKEMON GREEN") ||
+                    title.startsWith("POKEMON YELLOW")
+            }
+            ConsoleType.GBA -> {
+                if (headerBytes.size < 0xB3) return false
+                if ((headerBytes[0xB2].toInt() and 0xFF) != 0x96) return false
+                val codePrefix = String(headerBytes, 0xAC, 3, Charsets.US_ASCII).uppercase()
+                codePrefix in MAINLINE_GBA_CODE_PREFIXES
+            }
+            ConsoleType.NDS -> {
+                if (headerBytes.size < 0x10) return false
+                val codePrefix = String(headerBytes, 0x0C, 3, Charsets.US_ASCII).uppercase()
+                codePrefix in MAINLINE_NDS_CODE_PREFIXES
+            }
+            ConsoleType.N3DS -> false
+            else -> false
+        }
+    }
+
+    internal fun detectGenerationFromBytes(bytes: ByteArray): SaveGeneration {
+        return when (bytes.size) {
+            32768, 32768 + 44, 32768 + 48, 65536 -> {
+                when {
+                    isGen2Save(bytes) -> SaveGeneration.GEN2
+                    isGen1Save(bytes) -> SaveGeneration.GEN1
+                    else -> SaveGeneration.UNKNOWN
+                }
+            }
+            in 131072..(131072 + 64) -> {
+                if (isGen3Save(bytes)) SaveGeneration.GEN3 else SaveGeneration.UNKNOWN
+            }
+            Pk3dsSaveEngine.SIZE_XY,
+            Pk3dsSaveEngine.SIZE_ORAS,
+            Pk3dsSaveEngine.SIZE_SM,
+            Pk3dsSaveEngine.SIZE_USUM -> Pk3dsSaveEngine.detect3dsGeneration(bytes)
+            else -> {
+                if (bytes.size >= 524288) {
+                    PkNdsSaveEngine.detectNdsGeneration(bytes)
+                } else {
+                    SaveGeneration.UNKNOWN
+                }
+            }
+        }
     }
 
     fun detectGeneration(saveFile: File): SaveGeneration {
         if (!saveFile.exists()) return SaveGeneration.UNKNOWN
         val len = saveFile.length()
         return when (len) {
-            32768L -> {
-                val bytes = ByteArray(len.toInt())
-                saveFile.inputStream().use { it.read(bytes) }
-                if (isGen2Save(bytes)) SaveGeneration.GEN2 else SaveGeneration.GEN1
-            }
-            65536L -> SaveGeneration.GEN2
-            131072L -> SaveGeneration.GEN3
+            32768L, 32768L + 44L, 32768L + 48L, 65536L,
+            in 131072L..(131072L + 64L),
+            Pk3dsSaveEngine.SIZE_XY.toLong(),
+            Pk3dsSaveEngine.SIZE_ORAS.toLong(),
+            Pk3dsSaveEngine.SIZE_SM.toLong(),
+            Pk3dsSaveEngine.SIZE_USUM.toLong(),
             524288L -> {
                 val bytes = ByteArray(len.toInt())
                 saveFile.inputStream().use { it.read(bytes) }
-                PkNdsSaveEngine.detectNdsGeneration(bytes)
+                detectGenerationFromBytes(bytes)
             }
             else -> {
-                if (len >= 524288L) {
+                if (len > 524288L) {
                     val bytes = ByteArray(524288)
                     saveFile.inputStream().use { it.read(bytes) }
                     PkNdsSaveEngine.detectNdsGeneration(bytes)
-                } else if (len >= 131072L) SaveGeneration.GEN3
-                else if (len >= 32768L) SaveGeneration.GEN1
-                else SaveGeneration.UNKNOWN
+                } else {
+                    SaveGeneration.UNKNOWN
+                }
             }
         }
+    }
+
+    private fun isGen1Save(bytes: ByteArray): Boolean {
+        if (bytes.size < 0x3595) return false
+        val nameFirst = bytes[0x2598].toInt() and 0xFF
+        if (nameFirst == 0x00 || nameFirst == 0xFF) return false
+
+        // International Gen 1 (EN/ES/FR/DE/IT)
+        var sum = 0
+        for (i in 0x2598..0x3522) {
+            sum = (sum + (bytes[i].toInt() and 0xFF)) and 0xFF
+        }
+        val expected = sum.inv() and 0xFF
+        if (expected == (bytes[0x3523].toInt() and 0xFF) &&
+            (bytes[0x2F2C].toInt() and 0xFF) in 0..6 &&
+            (bytes[0x30C0].toInt() and 0xFF) in 0..20
+        ) {
+            return true
+        }
+
+        // Japanese Gen 1
+        var sumJp = 0
+        for (i in 0x2598..0x3593) {
+            sumJp = (sumJp + (bytes[i].toInt() and 0xFF)) and 0xFF
+        }
+        val expectedJp = sumJp.inv() and 0xFF
+        return expectedJp == (bytes[0x3594].toInt() and 0xFF) &&
+            (bytes[0x2ED5].toInt() and 0xFF) in 0..6
     }
 
     private fun isGen2Save(bytes: ByteArray): Boolean {
@@ -570,7 +717,18 @@ object PkSaveEngine {
         val storedCrystalChk = (bytes[0x2D0D].toInt() and 0xFF) or ((bytes[0x2D0E].toInt() and 0xFF) shl 8)
         if (sumCrystal == storedCrystalChk && sumCrystal != 0) return true
 
+        // Japanese G/S checksum (0x2009..0x2C8B -> 0x2D0D)
+        var sumJpGs = 0
+        for (i in 0x2009..0x2C8B) {
+            sumJpGs = (sumJpGs + (bytes[i].toInt() and 0xFF)) and 0xFFFF
+        }
+        if (sumJpGs == storedCrystalChk && sumJpGs != 0) return true
+
         return false
+    }
+
+    private fun isGen3Save(bytes: ByteArray): Boolean {
+        return getBlockSaveIndex(bytes, 0) >= 0L || getBlockSaveIndex(bytes, 14 * 4096) >= 0L
     }
 
     /**
@@ -597,6 +755,10 @@ object PkSaveEngine {
             SaveGeneration.GEN4_HGSS,
             SaveGeneration.GEN5_BW,
             SaveGeneration.GEN5_B2W2 -> PkNdsSaveEngine.getActiveBoxIndex(saveBytes, gen)
+            SaveGeneration.GEN6_XY,
+            SaveGeneration.GEN6_ORAS,
+            SaveGeneration.GEN7_SM,
+            SaveGeneration.GEN7_USUM -> Pk3dsSaveEngine.getActiveBoxIndex(saveBytes, gen)
             else -> 0
         }
     }
@@ -618,6 +780,10 @@ object PkSaveEngine {
             SaveGeneration.GEN4_HGSS,
             SaveGeneration.GEN5_BW,
             SaveGeneration.GEN5_B2W2 -> PkNdsSaveEngine.getBoxName(saveBytes, gen, boxIndex)
+            SaveGeneration.GEN6_XY,
+            SaveGeneration.GEN6_ORAS,
+            SaveGeneration.GEN7_SM,
+            SaveGeneration.GEN7_USUM -> Pk3dsSaveEngine.getBoxName(saveBytes, gen, boxIndex)
             else -> ""
         }
     }
@@ -1879,29 +2045,55 @@ object PkSaveEngine {
     // 7. CURVAS DE EXPERIENCIA EXACTAS (GEN 1 - GEN 3)
     // -----------------------------------------------------------------------------------------
 
+    // Exact official EXP growth rate group for National Dex 1..807
+    // (0=MediumFast, 1=Erratic, 2=Fluctuating, 3=MediumSlow, 4=Fast, 5=Slow)
+    // Verified directly against Pokémon Ultra Moon personal table (a/0/1/7 @ +0x15).
+    private const val GROWTH_RATES_1_807 =
+        "33333333300000033300000000003333334400440033300000000000055333333333333553330000" +
+        "00000000055333000000055000000055400000055000005555500000000005555555553333333333" +
+        "00004444055044440033334403333433000003040000003044003530000554004555500005400000" +
+        "54555555553333333333000000000333333330055500225551113332240443455500550012322552" +
+        "20004443333311124400220011111103444454300033311154555555555555555533333333333300" +
+        "33333331111000330000000422004344400000043055553355550051155530050004000350504005" +
+        "55555555555355333333333003330000000044333003330000433333300333333000003333300000" +
+        "00000000334433333300555000000000400003335550033355500000033000000555500555555555" +
+        "55555555533333333300333000330000000000000000000000055000000000555540000000055555" +
+        "53333333330000000000000004000000000000003334550000455350000055555555555555555555" +
+        "5555555"
+
     private fun getGrowthRateGroup(natDex: Int): Int {
-        return when (natDex) {
-            in 1..9, in 16..18, in 29..34, in 43..45, in 60..71, in 74..76, in 92..94,
-            104, 105, 114, 122, 151, in 152..160, in 179..182, in 187..192, in 252..260 -> 3
-            35, 36, 39, 40, 113, 173, 174, 175, 176, 183, 184, 242 -> 4
-            58, 59, 72, 73, 90, 91, 102, 103, 111, 112, 120, 121, 123, 127, 128, 129, 130, 131,
-            in 142..150, in 243..250, in 371..386 -> 5
-            else -> 0
+        return if (natDex in 1..GROWTH_RATES_1_807.length) {
+            GROWTH_RATES_1_807[natDex - 1] - '0'
+        } else {
+            0
         }
     }
 
     fun getExpForLevel(natDex: Int, level: Int): Int {
         val n = level.coerceIn(1, 100)
         if (n == 1) return 0
+        val nl = n.toLong()
+        val n3 = nl * nl * nl
         return when (getGrowthRateGroup(natDex)) {
-            3 -> ((6 * n * n * n) / 5 - (15 * n * n) + (100 * n) - 140).coerceAtLeast(1)
-            4 -> (4 * n * n * n) / 5
-            5 -> (5 * n * n * n) / 4
-            else -> n * n * n
+            1 -> when { // Erratic
+                n < 50 -> (n3 * (100L - nl)) / 50L
+                n < 68 -> (n3 * (150L - nl)) / 100L
+                n < 98 -> (n3 * ((1911L - 10L * nl) / 3L)) / 500L
+                else -> (n3 * (160L - nl)) / 100L
+            }.toInt()
+            2 -> when { // Fluctuating
+                n < 15 -> (n3 * (((nl + 1L) / 3L) + 24L)) / 50L
+                n < 36 -> (n3 * (nl + 14L)) / 50L
+                else -> (n3 * ((nl / 2L) + 32L)) / 50L
+            }.toInt()
+            3 -> ((6L * n3) / 5L - (15L * nl * nl) + (100L * nl) - 140L).coerceAtLeast(1L).toInt() // Medium Slow
+            4 -> ((4L * n3) / 5L).toInt() // Fast
+            5 -> ((5L * n3) / 4L).toInt() // Slow
+            else -> n3.toInt()            // Medium Fast
         }
     }
 
-    private fun estimateLevelFromExp(natDex: Int, exp: Int): Int {
+    internal fun estimateLevelFromExp(natDex: Int, exp: Int): Int {
         if (exp <= 0) return 1
         var bestLvl = 1
         for (lvl in 1..100) {
@@ -1961,7 +2153,8 @@ object PkSaveEngine {
                     heldItem = 0,
                     pokeBall = 4,
                     rawGen3Bytes = null,
-                    rawNdsBytes = null
+                    rawNdsBytes = null,
+                    raw3dsBytes = null
                 )
                 return TransferResult(true, converted)
             }
@@ -1980,7 +2173,8 @@ object PkSaveEngine {
                     heldItem = mappedItem,
                     pokeBall = safeBall,
                     rawGen3Bytes = null,
-                    rawNdsBytes = null
+                    rawNdsBytes = null,
+                    raw3dsBytes = null
                 )
                 return TransferResult(true, converted)
             }
@@ -2003,7 +2197,8 @@ object PkSaveEngine {
                     heldItem = mappedItem,
                     pokeBall = safeBall,
                     rawGen3Bytes = if (keepRaw) monster.rawGen3Bytes else null,
-                    rawNdsBytes = null
+                    rawNdsBytes = null,
+                    raw3dsBytes = null
                 )
                 return TransferResult(true, converted)
             }
@@ -2026,7 +2221,8 @@ object PkSaveEngine {
                     heldItem = mappedItem,
                     pokeBall = safeBall,
                     rawGen3Bytes = null,
-                    rawNdsBytes = if (keepRaw) monster.rawNdsBytes else null
+                    rawNdsBytes = if (keepRaw) monster.rawNdsBytes else null,
+                    raw3dsBytes = null
                 )
                 return TransferResult(true, converted)
             }
@@ -2049,7 +2245,56 @@ object PkSaveEngine {
                     heldItem = mappedItem,
                     pokeBall = safeBall,
                     rawGen3Bytes = null,
-                    rawNdsBytes = if (keepRaw) monster.rawNdsBytes else null
+                    rawNdsBytes = if (keepRaw) monster.rawNdsBytes else null,
+                    raw3dsBytes = null
+                )
+                return TransferResult(true, converted)
+            }
+            6 -> {
+                if (monster.nationalDex !in 1..721) {
+                    return TransferResult(false, null, "No se puede transferir a Gen 6: Especie #${monster.nationalDex} (${monster.displayName}) excede los 721 de Kalos.")
+                }
+                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 621, 6)
+                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 6)
+                val safeBall = if (monster.pokeBall in 1..25) monster.pokeBall else 4
+                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
+                    moves[2] == monster.move3 && moves[3] == monster.move4
+                val keepRaw3ds = monster.sourceGen == 6 && movesUnchanged &&
+                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
+                val converted = monster.copy(
+                    move1 = moves[0],
+                    move2 = moves[1],
+                    move3 = moves[2],
+                    move4 = moves[3],
+                    heldItem = mappedItem,
+                    pokeBall = safeBall,
+                    rawGen3Bytes = null,
+                    rawNdsBytes = null,
+                    raw3dsBytes = if (keepRaw3ds) monster.raw3dsBytes else null
+                )
+                return TransferResult(true, converted)
+            }
+            7 -> {
+                if (monster.nationalDex !in 1..807) {
+                    return TransferResult(false, null, "No se puede transferir a Gen 7: Especie #${monster.nationalDex} (${monster.displayName}) excede los 807 de Alola.")
+                }
+                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 728, 7)
+                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 7)
+                val safeBall = if (monster.pokeBall in 1..26) monster.pokeBall else 4
+                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
+                    moves[2] == monster.move3 && moves[3] == monster.move4
+                val keepRaw3ds = monster.sourceGen == 7 && movesUnchanged &&
+                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
+                val converted = monster.copy(
+                    move1 = moves[0],
+                    move2 = moves[1],
+                    move3 = moves[2],
+                    move4 = moves[3],
+                    heldItem = mappedItem,
+                    pokeBall = safeBall,
+                    rawGen3Bytes = null,
+                    rawNdsBytes = null,
+                    raw3dsBytes = if (keepRaw3ds) monster.raw3dsBytes else null
                 )
                 return TransferResult(true, converted)
             }

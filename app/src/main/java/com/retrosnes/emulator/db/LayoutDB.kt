@@ -45,6 +45,8 @@ class LayoutDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null
                 ConsoleType.PSX -> if (isAnalog) -601L else -600L
                 ConsoleType.N64 -> -700L
                 ConsoleType.NDS -> -800L
+                ConsoleType.PSP -> -900L
+                ConsoleType.N3DS -> -1000L
             }
         }
 

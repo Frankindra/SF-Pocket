@@ -385,6 +385,8 @@ class TouchOverlayView @JvmOverloads constructor(
             else !saved.containsKey("stick") && !saved.containsKey("stick_r")
         } else if (currentConsole == ConsoleType.N64) {
             saved.containsKey("stick") && saved.containsKey("btn_toggle") && !saved.containsKey("dpad")
+        } else if (currentConsole == ConsoleType.N3DS) {
+            saved.containsKey("stick") && saved.containsKey("stick_r") && saved.containsKey("dpad")
         } else true
 
         if (saved.isNotEmpty() && isValidSaved) {
@@ -539,15 +541,16 @@ class TouchOverlayView @JvmOverloads constructor(
                 "abxy" -> when (currentConsole) {
                     ConsoleType.GENESIS -> "Botones Genesis (A, B, C)"
                     ConsoleType.PSX -> "Botones PlayStation (✕, ○, △, □)"
+                    ConsoleType.PSP -> "Botones PSP (✕, ○, △, □)"
                     ConsoleType.N64 -> "Botones N64 (A, B, C-Pad)"
                     else -> "Botones (A, B, X, Y)"
                 }
                 "ab" -> "Botones (B, A)"
                 "btn_l" -> if (currentConsole == ConsoleType.PSX) "Gatillo L1" else "Gatillo L"
                 "btn_r" -> if (currentConsole == ConsoleType.PSX) "Gatillo R1" else "Gatillo R"
-                "btn_l2" -> "Gatillo L2"
+                "btn_l2" -> if (currentConsole == ConsoleType.N3DS) "Gatillo ZL" else "Gatillo L2"
                 "btn_z" -> "Gatillo Z (N64)"
-                "btn_r2" -> "Gatillo R2"
+                "btn_r2" -> if (currentConsole == ConsoleType.N3DS) "Gatillo ZR" else "Gatillo R2"
                 "select" -> "Botón Select"
                 "start" -> "Botón Start"
                 "btn_mic" -> "Micrófono NDS (Soplar)"
@@ -619,6 +622,16 @@ class TouchOverlayView @JvmOverloads constructor(
                     xPct = 0.410f // En la base inferior central despejada
                     yPct = 0.895f
                 }
+                ConsoleType.PSP -> {
+                    wPct = 0.21f
+                    xPct = 0.395f // En el centro entre L y R
+                    yPct = 0.445f
+                }
+                ConsoleType.N3DS -> {
+                    wPct = 0.16f
+                    xPct = 0.420f // En el centro despejado sobre ZL/ZR
+                    yPct = 0.555f
+                }
             }
         }
             else -> {
@@ -639,6 +652,16 @@ class TouchOverlayView @JvmOverloads constructor(
                     wPct = 0.13f
                     xPct = 0.840f
                     yPct = 0.260f
+                }
+                ConsoleType.PSP -> {
+                    wPct = 0.13f
+                    xPct = 0.840f
+                    yPct = 0.260f
+                }
+                ConsoleType.N3DS -> {
+                    wPct = 0.12f
+                    xPct = 0.855f
+                    yPct = 0.220f
                 }
                 else -> {
                     wPct = 0.14f
@@ -765,14 +788,20 @@ class TouchOverlayView @JvmOverloads constructor(
                                 drawRealisticStick(canvas, drawCtrlRect, isPortrait, stickNormalizedX, stickNormalizedY)
                             }
                         }
-                        "stick_r" -> drawRealisticStick(canvas, drawCtrlRect, isPortrait, rightStickNormalizedX, rightStickNormalizedY)
+                        "stick_r" -> {
+                            if (currentConsole == ConsoleType.N3DS) {
+                                drawN3dsCStick(canvas, drawCtrlRect, rightStickNormalizedX, rightStickNormalizedY)
+                            } else {
+                                drawRealisticStick(canvas, drawCtrlRect, isPortrait, rightStickNormalizedX, rightStickNormalizedY)
+                            }
+                        }
                         "btn_analog" -> drawPsxAnalogButton(canvas, drawCtrlRect, false)
                         "btn_toggle" -> drawN64ToggleButton(canvas, drawCtrlRect, false)
                         "dpad" -> drawRealisticDpad(canvas, drawCtrlRect, isPortrait)
                         "abxy" -> {
                             when (currentConsole) {
                                 ConsoleType.GENESIS -> drawRealisticGenesisABC(canvas, drawCtrlRect, isPortrait)
-                                ConsoleType.PSX -> drawRealisticPSX(canvas, drawCtrlRect, isPortrait)
+                                ConsoleType.PSX, ConsoleType.PSP -> drawRealisticPSX(canvas, drawCtrlRect, isPortrait)
                                 ConsoleType.N64 -> drawRealisticN64(canvas, drawCtrlRect, isPortrait)
                                 else -> drawRealisticABXY(canvas, drawCtrlRect, isPortrait)
                             }
@@ -780,9 +809,9 @@ class TouchOverlayView @JvmOverloads constructor(
                         "ab" -> drawRealisticAB(canvas, drawCtrlRect, isPortrait)
                         "btn_l" -> drawRealisticShoulder(canvas, drawCtrlRect, if (currentConsole == ConsoleType.PSX) "L1" else "L", (currentPadMask and SNESButton.L) != 0)
                         "btn_r" -> drawRealisticShoulder(canvas, drawCtrlRect, if (currentConsole == ConsoleType.PSX) "R1" else "R", (currentPadMask and SNESButton.R) != 0)
-                        "btn_l2" -> drawRealisticShoulder(canvas, drawCtrlRect, "L2", (currentPadMask and SNESButton.L2) != 0)
+                        "btn_l2" -> drawRealisticShoulder(canvas, drawCtrlRect, if (currentConsole == ConsoleType.N3DS) "ZL" else "L2", (currentPadMask and SNESButton.L2) != 0)
                         "btn_z" -> drawRealisticShoulder(canvas, drawCtrlRect, "Z", (currentPadMask and SNESButton.L2) != 0)
-                        "btn_r2" -> drawRealisticShoulder(canvas, drawCtrlRect, "R2", (currentPadMask and SNESButton.R2) != 0)
+                        "btn_r2" -> drawRealisticShoulder(canvas, drawCtrlRect, if (currentConsole == ConsoleType.N3DS) "ZR" else "R2", (currentPadMask and SNESButton.R2) != 0)
                         "select" -> drawRubberPill(canvas, drawCtrlRect, "SELECT", (currentPadMask and SNESButton.SELECT) != 0)
                         "start" -> drawRubberPill(canvas, drawCtrlRect, "START", (currentPadMask and SNESButton.START) != 0)
                         "btn_mic" -> drawMicButton(canvas, drawCtrlRect, (currentPadMask and SNESButton.L2) != 0)
@@ -1157,9 +1186,12 @@ class TouchOverlayView @JvmOverloads constructor(
     var onLightgunShot: ((x: Int, y: Int) -> Unit)? = null
     var onDsTouch: ((x: Int, y: Int, pressed: Boolean) -> Unit)? = null
     var onDsTouchPlayer: ((player: Int, x: Int, y: Int, pressed: Boolean) -> Unit)? = null
+    var on3dsTouchListener: ((x: Float, y: Float, action: Int) -> Unit)? = null
+    var n3dsSwapScreens: Boolean = false
     var onPlayerBadgeClicked: ((player: Int) -> Unit)? = null
     private var dsP1TouchPointerId: Int = -1
     private var dsP2TouchPointerId: Int = -1
+    private var n3dsTouchPointerId: Int = -1
     private val p1BadgeRect = RectF()
     private val p2BadgeRect = RectF()
 
@@ -1278,6 +1310,8 @@ class TouchOverlayView @JvmOverloads constructor(
             ConsoleType.PSX -> "32-BIT PSX"
             ConsoleType.N64 -> "64-BIT ULTRA"
             ConsoleType.NDS -> "DUAL SCREEN"
+            ConsoleType.PSP -> "PORTABLE 16:9"
+            ConsoleType.N3DS -> "DUAL 3D SYSTEM"
         }
 
         val wS = textPaint.measureText(strS)
@@ -1320,6 +1354,8 @@ class TouchOverlayView @JvmOverloads constructor(
             ConsoleType.PSX -> Color.parseColor("#D0D4DC")
             ConsoleType.N64 -> Color.parseColor("#FFCC00")
             ConsoleType.NDS -> Color.parseColor("#00D2FF")
+            ConsoleType.PSP -> Color.parseColor("#38BDF8")
+            ConsoleType.N3DS -> Color.parseColor("#EF4444")
         }
         textPaint.color = brandColor
         canvas.drawText(brandName, curX, textY, textPaint)
@@ -1636,6 +1672,8 @@ class TouchOverlayView @JvmOverloads constructor(
             ConsoleType.PSX -> arrayOf("SF-R3000A", "SF-GPU-32", "SF-SPU", "SF-EDO-RAM")
             ConsoleType.N64 -> arrayOf("SF-VR4300", "SF-RCP-64", "SF-RDRAM", "SF-PIF")
             ConsoleType.NDS -> arrayOf("SF-ARM946E", "SF-ARM7", "SF-WIFI", "SF-FLASH")
+            ConsoleType.PSP -> arrayOf("SF-ALLEGREX", "SF-ME-CPU", "SF-GE-3D", "SF-EDRAM")
+            ConsoleType.N3DS -> arrayOf("SF-ARM11", "SF-PICA200", "SF-DSP", "SF-FCRAM")
         }
 
         if (isPortrait) {
@@ -2468,6 +2506,38 @@ class TouchOverlayView @JvmOverloads constructor(
                     canvas.drawCircle(rx, dotY, 1.5f * density, paint)
                 }
             }
+            ConsoleType.PSP -> {
+                // Filete cromado PSP y micro-perforaciones estéreo
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.6f * density
+                paint.color = Color.argb(115, 190, 210, 230)
+                canvas.drawLine(w * 0.08f, reliefY + 4f * density, w * 0.92f, reliefY + 4f * density, paint)
+                paint.style = Paint.Style.FILL
+                val dotY = reliefY + 12f * density
+                for (i in 0..3) {
+                    val lx = w * 0.14f + i * 5.2f * density
+                    val rx = w * 0.86f - i * 5.2f * density
+                    paint.color = Color.argb(130, 56, 189, 248)
+                    canvas.drawCircle(lx, dotY, 1.4f * density, paint)
+                    canvas.drawCircle(rx, dotY, 1.4f * density, paint)
+                }
+            }
+            ConsoleType.N3DS -> {
+                // Filete crimson 3DS y perforaciones de altavoces estéreo
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.5f * density
+                paint.color = Color.argb(130, 239, 68, 68)
+                canvas.drawLine(w * 0.06f, reliefY + 3f * density, w * 0.94f, reliefY + 3f * density, paint)
+                paint.style = Paint.Style.FILL
+                val dotY = reliefY + 10f * density
+                for (i in 0..4) {
+                    val lx = w * 0.11f + i * 5.5f * density
+                    val rx = w * 0.89f - i * 5.5f * density
+                    paint.color = Color.argb(120, 200, 208, 220)
+                    canvas.drawCircle(lx, dotY, 1.4f * density, paint)
+                    canvas.drawCircle(rx, dotY, 1.4f * density, paint)
+                }
+            }
         }
     }
 
@@ -2484,6 +2554,50 @@ class TouchOverlayView @JvmOverloads constructor(
         val accentColor = currentTheme.buttonAColorInt
         val density = resources.displayMetrics.density
         val isCrystal = currentTheme.isCrystalSkin
+
+        if (currentConsole == ConsoleType.N3DS) {
+            val rects = com.retrosnes.emulator.core.AzaharRfEngine.computeScreenRects(
+                w.toInt(), h.toInt(), currentFormFactor, n3dsSwapScreens, density
+            )
+            val rTop = RectF(rects.top)
+            val rBot = RectF(rects.bottom)
+            if (isCrystal) {
+                drawCrystalPcbRegion(canvas, RectF(0f, 0f, w, h), w, h, isPortrait)
+            } else {
+                drawClassicChassisRegion(canvas, RectF(0f, 0f, w, h), w, h, isPortrait)
+            }
+            val bm = if (currentFormFactor.isSquare) 3.0f * density else 3.5f * density
+            val rimCol = if (isCrystal) Color.parseColor(currentTheme.crystalPalette!!.rimGlowHex) else accentColor
+            // Pass 1: draw both dark bezels + glowing rims
+            for (sr in arrayOf(rTop, rBot)) {
+                val bz = RectF(
+                    (sr.left - bm).coerceAtLeast(0f),
+                    (sr.top - bm).coerceAtLeast(0f),
+                    (sr.right + bm).coerceAtMost(w),
+                    (sr.bottom + bm).coerceAtMost(h)
+                )
+                paint.style = Paint.Style.FILL
+                paint.color = 0xFF141419.toInt()
+                canvas.drawRoundRect(bz, 6f * density, 6f * density, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.5f * density
+                paint.color = rimCol
+                canvas.drawRoundRect(bz, 6f * density, 6f * density, paint)
+            }
+            // Pass 2: clear both screen apertures so bezels can never cover either screen
+            paint.style = Paint.Style.FILL
+            paint.xfermode = clearXfermode
+            for (sr in arrayOf(rTop, rBot)) {
+                canvas.drawRoundRect(sr, 2.5f * density, 2.5f * density, paint)
+            }
+            paint.xfermode = null
+            if (isPortrait) {
+                val bottomLimit = max(rTop.bottom, rBot.bottom)
+                val bzUnion = RectF(0f, 0f, w, bottomLimit)
+                drawConsoleBrandBadge(canvas, bzUnion, density)
+            }
+            return
+        }
 
         if (isPortrait) {
             // 1. Carcasa de la consola (Cristal Translúcido con PCB o Hardware Clásico con Profundidad 3D)
@@ -3199,7 +3313,7 @@ class TouchOverlayView @JvmOverloads constructor(
             val cy = h / 2f
             val r = size * 0.48f
 
-            val isPsx = (currentConsole == ConsoleType.PSX)
+            val isPsx = (currentConsole == ConsoleType.PSX || currentConsole == ConsoleType.PSP)
             val isN64 = (currentConsole == ConsoleType.N64)
             val isCrystal = currentTheme.isCrystalSkin
 
@@ -3281,11 +3395,12 @@ class TouchOverlayView @JvmOverloads constructor(
             canvas.drawBitmap(bmp, rect.left, rect.top, null)
         }
 
-        val isPsx = (currentConsole == ConsoleType.PSX)
+        val isPsx = (currentConsole == ConsoleType.PSX || currentConsole == ConsoleType.PSP || currentConsole == ConsoleType.N3DS)
+        val isCirclePad = (currentConsole == ConsoleType.N3DS)
         val maxTravel = if (isN64) size * 0.22f else if (isPsx) size * 0.15f else r * 0.40f
         val nubX = cx + stickX * maxTravel
         val nubY = cy + stickY * maxTravel
-        val nubRadius = if (isN64) size * 0.19f else if (isPsx) size * 0.28f else size * 0.35f
+        val nubRadius = if (isN64) size * 0.19f else if (isCirclePad) size * 0.34f else if (isPsx) size * 0.28f else size * 0.35f
 
         val shadowDist = 3.5f * density
         paint.style = Paint.Style.FILL
@@ -3349,6 +3464,60 @@ class TouchOverlayView @JvmOverloads constructor(
             paint.color = Color.argb(65, 0, 0, 0)
             canvas.drawCircle(nubX, nubY, nubRadius * 0.45f, paint)
         }
+    }
+
+    /**
+     * Compact New 3DS C-Stick nub (rubberized matte gray recessed dome, does not touch cachedStickBaseBitmap).
+     */
+    private fun drawN3dsCStick(
+        canvas: Canvas,
+        rect: RectF,
+        stickX: Float,
+        stickY: Float
+    ) {
+        val density = resources.displayMetrics.density
+        val size = min(rect.width(), rect.height())
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val wellR = size * 0.46f
+        val nubR = size * 0.30f
+        val maxTravel = size * 0.14f
+        val nubX = cx + stickX * maxTravel
+        val nubY = cy + stickY * maxTravel
+
+        drawControlDish(canvas, cx, cy, wellR, false, density)
+
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(130, 0, 0, 0)
+        canvas.drawCircle(nubX, nubY + 2.2f * density, nubR * 0.98f, paint)
+
+        paint.shader = LinearGradient(
+            nubX, nubY - nubR,
+            nubX, nubY + nubR,
+            intArrayOf(0xFF9EA4B0.toInt(), 0xFF6B717D.toInt(), 0xFF3E424A.toInt()),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(nubX, nubY, nubR, paint)
+        paint.shader = null
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.2f * density
+        paint.color = if (currentTheme.isCrystalSkin) {
+            val rg = Color.parseColor(currentTheme.crystalPalette!!.rimGlowHex)
+            Color.argb(145, Color.red(rg), Color.green(rg), Color.blue(rg))
+        } else {
+            Color.argb(120, 225, 232, 245)
+        }
+        canvas.drawCircle(nubX, nubY, nubR * 0.86f, paint)
+
+        paint.style = Paint.Style.FILL
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        textPaint.textSize = nubR * 0.92f
+        textPaint.color = Color.argb(220, 20, 22, 28)
+        val yOff = (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText("C", nubX, nubY - yOff, textPaint)
     }
 
     // Botón direccional en cuña auténtico de PlayStation (PSX) armonizado con los botones de acción
@@ -4914,6 +5083,43 @@ class TouchOverlayView @JvmOverloads constructor(
             }
         }
 
+        // Modo Nintendo 3DS Touchscreen / Stylus Pass-through
+        if (currentConsole == ConsoleType.N3DS) {
+            when (action) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (!isTouchOnAnyButton(tx, ty)) {
+                        val rects = com.retrosnes.emulator.core.AzaharRfEngine.computeScreenRects(
+                            width, height, currentFormFactor, n3dsSwapScreens, resources.displayMetrics.density
+                        )
+                        val touchRect = rects.bottom
+                        if (touchRect.contains(tx.toInt(), ty.toInt())) {
+                            n3dsTouchPointerId = pointerId
+                            on3dsTouchListener?.invoke(tx, ty, MotionEvent.ACTION_DOWN)
+                            return true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (n3dsTouchPointerId != -1) {
+                        val pIdx = event.findPointerIndex(n3dsTouchPointerId)
+                        if (pIdx != -1) {
+                            on3dsTouchListener?.invoke(event.getX(pIdx), event.getY(pIdx), MotionEvent.ACTION_MOVE)
+                            if (event.pointerCount <= 1) return true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (pointerId == n3dsTouchPointerId || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        if (n3dsTouchPointerId != -1) {
+                            n3dsTouchPointerId = -1
+                            on3dsTouchListener?.invoke(tx, ty, MotionEvent.ACTION_UP)
+                            if (!isTouchOnAnyButton(tx, ty)) return true
+                        }
+                    }
+                }
+            }
+        }
+
         // Modo Nintendo DS Touchscreen / Stylus Pass-through (incluso con controles ocultos)
         if (currentConsole == ConsoleType.NDS) {
             val pid = pointerId
@@ -5629,7 +5835,11 @@ class TouchOverlayView @JvmOverloads constructor(
                             targetStickX = nx
                             targetStickY = ny
 
-                            if (currentConsole != ConsoleType.N64 && mag > 0.35f) {
+                            val hasDedicatedAnalog = currentConsole == ConsoleType.N64 ||
+                                currentConsole == ConsoleType.PSP ||
+                                currentConsole == ConsoleType.N3DS ||
+                                (currentConsole == ConsoleType.PSX && isPsxDualAnalogActive)
+                            if (!hasDedicatedAnalog && mag > 0.35f) {
                                 val angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                                 when {
                                     angle in -30.0f..30.0f -> newMask = newMask or SNESButton.RIGHT

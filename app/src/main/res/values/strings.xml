@@ -56,6 +56,7 @@
     <string name="lib_empty_desc">Select your ROMs folder and SF-Pocket will automatically sort SNES, NES, GB/GBC, GBA, Genesis, PSX, N64, and NDS.</string>
     <string name="lib_choose_folder_btn">Choose games folder</string>
     <string name="lib_favorite">Favorite</string>
+    <string name="lib_resume_game">Resume</string>
 
     <!-- Game Long-Press Modal -->
     <string name="game_action_fav_add">Mark as Favorite (Gold Cartridge)</string>
@@ -151,6 +152,14 @@
     <string name="qm_nds_mp_std">Standard</string>
     <string name="qm_nds_mp_fast">Fast</string>
     <string name="qm_nds_mp_acc">Accurate</string>
+    <string name="qm_psp_specific">PSP Settings</string>
+    <string name="qm_psp_res">Internal resolution</string>
+    <string name="qm_psp_res_1x">1x</string>
+    <string name="qm_psp_res_2x">2x</string>
+    <string name="qm_psp_res_3x">3x</string>
+    <string name="qm_psp_lang">System language</string>
+    <string name="notice_psp_res_applied">PSP resolution set to %1$dx</string>
+    <string name="notice_psp_lang_applied">PSP language set to %1$s (reload game to apply)</string>
 
     <!-- Video & Multiplayer & Settings -->
     <string name="qm_shaders_title">Video Filters (Shaders)</string>
@@ -292,9 +301,9 @@
     <string name="about_title">SF-Pocket • Credits</string>
     <string name="about_creator_label">Created &amp; designed by FrankCreaTuImagen</string>
     <string name="about_what_title">What is SF-Pocket?</string>
-    <string name="about_what_body">SF-Pocket is an independent multi-system retro emulator designed with tactile console skins, Crystal color palettes, and responsive support for portrait, square (1:1), and landscape screens.\n\nSupported systems: SNES, NES, GB/GBC, GBA, Sega Genesis/Mega Drive, PlayStation (PSX), Nintendo 64 (N64), and Nintendo DS (NDS).\n\nIncludes Local Cable Link &amp; Wi-Fi PIN multiplayer, PK-Vault (Gen 1–5), RetroAchievements integration, hardware peripherals (Zapper, Mouse, Solar, Tilt, Mic, Rumble &amp; Transfer Pak), and the silent Pocket Buddy companion.</string>
-    <string name="about_cores_title">Open-Source Libretro Cores</string>
-    <string name="about_cores_body">• Snes9x (SNES)\n• FCEUmm (NES)\n• Gambatte (GB / GBC)\n• mGBA (GBA)\n• Genesis Plus GX (Genesis / MD)\n• PCSX-ReARMed (PlayStation)\n• Mupen64Plus-Next (Nintendo 64)\n• melonDS (Nintendo DS)</string>
+    <string name="about_what_body">SF-Pocket is an independent multi-system retro emulator designed with tactile console skins, Crystal color palettes, and responsive support for portrait, square (1:1), and landscape screens.\n\nSupported systems: SNES, NES, GB/GBC, GBA, Sega Genesis/Mega Drive, PlayStation (PSX), Nintendo 64 (N64), Nintendo DS (NDS), PSP, and Nintendo 3DS (Azahar RF).\n\nIncludes Local Cable Link &amp; Wi-Fi PIN multiplayer, PK-Vault (Gen 1–7), RetroAchievements integration, hardware peripherals (Zapper, Mouse, Solar, Tilt, Mic, Rumble &amp; Transfer Pak), embedded Turnip v53 driver for compatible Adreno GPUs, and the silent Pocket Buddy companion.</string>
+    <string name="about_cores_title">Open-Source Engines &amp; Cores</string>
+    <string name="about_cores_body">• Snes9x (SNES)\n• FCEUmm (NES)\n• Gambatte (GB / GBC)\n• mGBA (GBA)\n• Genesis Plus GX (Genesis / MD)\n• PCSX-ReARMed (PlayStation)\n• Mupen64Plus-Next (Nintendo 64)\n• melonDS (Nintendo DS)\n• PPSSPP (PSP)\n• Azahar RF + Mesa Turnip (Nintendo 3DS)</string>
     <string name="about_thanks_title">Acknowledgments</string>
     <string name="about_thanks_body">Thank you to the Libretro team, every core author and maintainer, the RetroAchievements community, libretro-thumbnails contributors, and everyone who tests, reports bugs, and helps keep classic software alive.</string>
     <string name="about_github_title">Source Code on GitHub</string>
@@ -334,4 +343,24 @@
     <string name="notice_gb_print_saved">GB Print saved: saves/%1$s</string>
     <string name="qm_exit_app">Exit Emulator</string>
     <string name="qm_exit_app_sub">Save current SRAM and close SF-Pocket</string>
+
+    <!-- Nintendo 3DS (Azahar RF) -->
+    <string name="qm_3ds_specific">3DS Engine (Azahar RF)</string>
+    <string name="qm_3ds_res">Internal Resolution</string>
+    <string name="qm_3ds_res_1x">1x (240p)</string>
+    <string name="qm_3ds_res_2x">2x (480p)</string>
+    <string name="qm_3ds_res_3x">3x (720p)</string>
+    <string name="qm_3ds_region">System Region</string>
+    <string name="qm_3ds_lang">System Language</string>
+    <string name="qm_3ds_driver">GPU Driver</string>
+    <string name="qm_3ds_driver_auto">Auto (Turnip v53)</string>
+    <string name="qm_3ds_driver_system">System Vulkan</string>
+    <string name="qm_3ds_driver_restart">Applies on next 3DS game launch (%1$s)</string>
+    <string name="qm_3ds_swap_screens">Swap Top / Bottom Screens</string>
+    <string name="qm_3ds_unsupported">Nintendo 3DS requires Android 10 (API 29) or newer.</string>
+    <string name="qm_3ds_swkbd_title">3DS Text Input</string>
+    <string name="qm_3ds_core_error">3DS engine notice: %1$s</string>
+    <string name="qm_3ds_encrypted_error">This 3DS ROM is encrypted. Please use a decrypted ROM.</string>
+    <string name="n3ds_installing_cia">Installing 3DS title…</string>
+    <string name="pkv_3ds_saved_restart_notice">3DS save updated. Reset or reopen the game to reload it.</string>
 </resources>
