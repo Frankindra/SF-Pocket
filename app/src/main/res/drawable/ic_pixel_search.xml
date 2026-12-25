@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="22dp"
+    android:viewportWidth="22"
+    android:viewportHeight="22">
+    <!-- Aro pixel art -->
+    <path
+        android:fillColor="#059669"
+        android:pathData="M5,4 h7 v2 h-7 z M4,6 h2 v6 h-2 z M12,6 h2 v6 h-2 z M5,12 h7 v2 h-7 z" />
+    <!-- Mango pixel art -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M13,13 h3 v3 h-3 z M15,15 h3 v3 h-3 z M17,17 h3 v3 h-3 z" />
+</vector>

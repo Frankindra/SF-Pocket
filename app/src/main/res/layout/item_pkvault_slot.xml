@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/slotContainer"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="2dp">
+
+    <FrameLayout
+        android:id="@+id/slotFrame"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:background="#1E1E24"
+        android:padding="1dp">
+
+        <ImageView
+            android:id="@+id/imgSlotIcon"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:adjustViewBounds="true"
+            android:contentDescription="Criatura"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/txtSlotEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="-"
+            android:textColor="#444455"
+            android:textSize="14sp"
+            android:visibility="visible" />
+
+        <TextView
+            android:id="@+id/txtSlotBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:background="#99000000"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="2dp"
+            android:textColor="#FFFFFF"
+            android:textSize="8sp"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

@@ -1,0 +1,302 @@
+<resources>
+    <string name="app_name">SF-Pocket</string>
+
+    <!-- Común -->
+    <string name="common_close">Cerrar</string>
+    <string name="common_cancel">Cancelar</string>
+    <string name="common_continue">Continuar</string>
+    <string name="common_back">Volver</string>
+    <string name="common_save">Guardar</string>
+    <string name="common_load">Cargar</string>
+    <string name="common_play">Jugar</string>
+    <string name="common_reset">Reiniciar</string>
+    <string name="common_active">ACTIVO</string>
+    <string name="common_visible">VISIBLE</string>
+    <string name="common_hidden">OCULTA</string>
+    <string name="common_clear">Limpiar</string>
+    <string name="common_search">Buscar</string>
+
+    <!-- IDs heredados compatibles -->
+    <string name="menu_load_rom">Explorador de Archivos</string>
+    <string name="menu_library">Biblioteca de Cartuchos</string>
+    <string name="menu_capture_cover">Capturar Pantalla como Portada</string>
+    <string name="cover_saved">¡Portada guardada en el cartucho!</string>
+    <string name="menu_save_state">Guardar Estado</string>
+    <string name="menu_load_state">Cargar Estado</string>
+    <string name="menu_shaders">Filtros de Video</string>
+    <string name="menu_aspect_ratio">Relación de Aspecto</string>
+    <string name="menu_edit_layout">Editar Controles</string>
+    <string name="menu_reset_layout">Restablecer Controles</string>
+    <string name="menu_reset_emulator">Reiniciar Juego</string>
+    <string name="layout_saved">Diseño de controles guardado</string>
+    <string name="state_saved">Partida guardada en ranura</string>
+    <string name="state_loaded">Partida cargada</string>
+
+    <!-- Idioma -->
+    <string name="lang_title">Idioma</string>
+    <string name="lang_subtitle">El idioma base es inglés. Elige Auto para seguir el idioma de tu teléfono.</string>
+    <string name="lang_auto">Auto (Sistema)</string>
+    <string name="lang_en">English</string>
+    <string name="lang_es">Español</string>
+
+    <!-- Biblioteca -->
+    <string name="lib_title">SF-POCKET</string>
+    <string name="lib_pick_p2">ELEGIR JUEGO P2</string>
+    <string name="lib_pick_p2_banner">Selecciona el juego del Jugador 2 (Cable Link local)</string>
+    <string name="lib_search_games">Buscar juegos</string>
+    <string name="lib_search_hint">Buscar en las 8 consolas...</string>
+    <string name="lib_covers">Portadas</string>
+    <string name="lib_covers_progress">Portadas: %1$d / %2$d</string>
+    <string name="lib_choose_folder">Seleccionar carpeta de ROMs</string>
+    <string name="lib_tab_all">TODAS</string>
+    <string name="lib_tab_favorites">★ FAVORITOS</string>
+    <string name="lib_empty_title">Tu biblioteca está vacía</string>
+    <string name="lib_empty_search">Sin coincidencias para \"%1$s\"</string>
+    <string name="lib_empty_console">No hay juegos de %1$s</string>
+    <string name="lib_empty_desc">Selecciona tu carpeta de ROMs y SF-Pocket clasificará automáticamente SNES, NES, GB/GBC, GBA, Genesis, PSX, N64 y NDS.</string>
+    <string name="lib_choose_folder_btn">Elegir carpeta de juegos</string>
+    <string name="lib_favorite">Favorito</string>
+
+    <!-- Modal de pulsación larga -->
+    <string name="game_action_fav_add">Marcar como Favorito (Cartucho dorado)</string>
+    <string name="game_action_fav_add_sub">Cambia la carcasa del cartucho a edición dorada</string>
+    <string name="game_action_fav_remove">Quitar de Favoritos</string>
+    <string name="game_action_fav_remove_sub">Volverá a su carcasa estándar</string>
+    <string name="game_action_gold_badge">DORADO</string>
+    <string name="game_action_pin_home">Enviar al escritorio</string>
+    <string name="game_action_pin_home_sub">Crea un acceso directo del cartucho en tu launcher</string>
+    <string name="shortcut_added">Acceso directo enviado al escritorio</string>
+    <string name="shortcut_unsupported">Tu launcher no permite accesos directos fijados</string>
+
+    <!-- Modal de protección de scrapeo -->
+    <string name="scrape_guard_title">Generación de portadas activa</string>
+    <string name="scrape_guard_body">Se están generando portadas (%1$d / %2$d). Para evitar errores al cambiar de juego, ¿deseas cancelar el proceso y continuar? Podrás retomar las faltantes después.</string>
+    <string name="scrape_guard_keep">Seguir</string>
+    <string name="scrape_guard_cancel">Cancelar y seguir</string>
+    <string name="scrape_all_ready">Todas las portadas ya están listas</string>
+    <string name="scrape_cancelling">Cancelando generación de portadas...</string>
+    <string name="scrape_done">Portadas listas: %1$d nuevas</string>
+    <string name="scrape_cancelled">Generación cancelada (%1$d nuevas)</string>
+
+    <!-- Pestañas del Menú Rápido -->
+    <string name="qm_tab_game">Juego</string>
+    <string name="qm_tab_controls">Controles</string>
+    <string name="qm_tab_video">Video</string>
+    <string name="qm_tab_multi">Multi</string>
+    <string name="qm_tab_settings">Ajustes</string>
+    <string name="qm_default_title">Menú SF-Pocket</string>
+    <string name="qm_profile_label">Perfil de pantalla: %1$s</string>
+    <string name="qm_ff_normal">Normal (1x)</string>
+    <string name="qm_ff_fast">Rápido</string>
+    <string name="qm_slots_title">Ranuras rápidas (Save States)</string>
+    <string name="qm_slot_n">Ranura %1$d</string>
+    <string name="qm_tools_title">Herramientas del juego</string>
+    <string name="qm_psx_disc">Cambiar disco PSX</string>
+    <string name="qm_psx_disc_sub">Disco %1$d / %2$d • Expulsar e insertar</string>
+    <string name="qm_cheats">Trucos y códigos</string>
+    <string name="qm_cheats_sub">Base offline para las 8 consolas</string>
+    <string name="qm_achievements">Logros (RetroAchievements)</string>
+    <string name="qm_achievements_sub">Caché ligera bajo demanda</string>
+    <string name="qm_pkvault">PK-Vault (Bóveda Pokémon)</string>
+    <string name="qm_pkvault_sub">Transferencias Gen 1–5 y reglas de legalidad</string>
+    <string name="qm_capture_cover">Capturar pantalla como portada</string>
+    <string name="qm_buddy_section">Pocket Buddy</string>
+    <string name="qm_buddy_overlay">Mostrar en pantalla</string>
+    <string name="qm_buddy_overlay_sub">Animaciones silenciosas y banner de logro</string>
+    <string name="qm_buddy_open">Abrir Pocket Buddy</string>
+    <string name="qm_buddy_open_sub">Cuidar, personalizar y jugar minijuegos</string>
+    <string name="qm_nav_section">Navegación</string>
+    <string name="qm_back_library">Volver a la Biblioteca</string>
+    <string name="qm_back_library_sub">Explorar las 8 consolas</string>
+
+    <!-- Controles y periféricos -->
+    <string name="qm_skins_title">Skins de %1$s (Clásicos + 9 Cristales)</string>
+    <string name="qm_layout_section">Disposición y mandos</string>
+    <string name="qm_edit_touch">Editar controles táctiles</string>
+    <string name="qm_edit_touch_sub">Se guarda por consola y perfil (%1$s)</string>
+    <string name="qm_reset_touch">Restablecer controles del perfil actual</string>
+    <string name="qm_hide_touch">Ocultar controles táctiles</string>
+    <string name="qm_remap_pad">Configurar mando físico (BT / USB)</string>
+    <string name="qm_periph_title">Opciones y periféricos de %1$s</string>
+    <string name="qm_zapper">NES Zapper</string>
+    <string name="qm_zapper_sub">Pistola óptica en pantalla táctil</string>
+    <string name="qm_snes_mouse">SNES Mouse</string>
+    <string name="qm_snes_mouse_sub">Control táctil tipo ratón</string>
+    <string name="qm_genesis_6btn">Mando Sega 6 botones</string>
+    <string name="qm_genesis_6btn_sub">Disposición XYZ + ABC activa automáticamente</string>
+    <string name="qm_gb_palette">Ciclar paleta DMG / GBC</string>
+    <string name="qm_gb_palette_active">Activa: %1$s</string>
+    <string name="qm_gb_palette_default">Cambia el color clásico monocromo</string>
+    <string name="qm_gb_rtc">Sincronizar reloj RTC</string>
+    <string name="qm_gb_rtc_sub">Ajusta la hora del cartucho al teléfono</string>
+    <string name="qm_gb_rumble">Vibración de cartucho (Rumble)</string>
+    <string name="qm_gb_printer">GB Printer</string>
+    <string name="qm_gba_solar_hud">HUD Sensor Solar (Boktai)</string>
+    <string name="qm_gba_solar_level">Nivel solar rápido</string>
+    <string name="qm_gba_tilt">Sensor de inclinación</string>
+    <string name="qm_psx_dualshock">Modo DualShock (Analógico)</string>
+    <string name="qm_psx_dualshock_on">Activo: Doble stick + L3/R3</string>
+    <string name="qm_psx_dualshock_off">Activo: Control Digital clásico</string>
+    <string name="qm_n64_dpad_on">Cruceta activa (D-Pad)</string>
+    <string name="qm_n64_stick_on">Stick analógico activo</string>
+    <string name="qm_n64_toggle_sub">Alterna sin superponer controles</string>
+    <string name="qm_n64_4p">Soporte 4 Jugadores</string>
+    <string name="qm_n64_4p_sub">Mandos físicos BT/USB • Escudo Z-buffer activo</string>
+    <string name="qm_nds_mic">Botón Micrófono NDS</string>
+    <string name="qm_nds_lang">Idioma del firmware NDS</string>
+    <string name="qm_nds_mp_profile">Perfil multijugador</string>
+    <string name="qm_nds_mp_std">Estándar</string>
+    <string name="qm_nds_mp_fast">Rápido</string>
+    <string name="qm_nds_mp_acc">Preciso</string>
+
+    <!-- Video, Multijugador y Ajustes -->
+    <string name="qm_shaders_title">Filtros de video (Shaders)</string>
+    <string name="qm_aspect_title">Relación de aspecto</string>
+    <string name="qm_psx_specific">Opciones específicas de PSX</string>
+    <string name="qm_psx_res">Resolución interna 3D (PSX)</string>
+    <string name="qm_multi_same_phone">En el mismo teléfono</string>
+    <string name="qm_link_disconnect">Desconectar Cable Link local</string>
+    <string name="qm_link_local">Cable Link Local (Pantalla dividida)</string>
+    <string name="qm_link_sub_gb">GB / GBC • 2 jugadores</string>
+    <string name="qm_link_sub_gba">GBA • 2 y 4 jugadores</string>
+    <string name="qm_link_sub_nds">NDS • Puente inalámbrico local</string>
+    <string name="qm_local_pads">Mandos físicos locales (BT / USB)</string>
+    <string name="qm_local_pads_sub">Conecta controles Bluetooth o USB para jugar en grupo</string>
+    <string name="qm_multi_wifi">Entre dos teléfonos (Misma red Wi-Fi)</string>
+    <string name="qm_wifi_pin">Sala Wi-Fi por PIN (4 dígitos)</string>
+    <string name="qm_wifi_pin_sub">Conecta ambos teléfonos a la misma red Wi-Fi o zona compartida y usa el PIN de 4 dígitos</string>
+    <string name="qm_audio_title">Audio</string>
+    <string name="qm_master_vol">Volumen maestro</string>
+    <string name="qm_prefs_title">Preferencias</string>
+    <string name="qm_haptics">Vibración háptica</string>
+    <string name="qm_hud_bar">Barra HUD superior</string>
+
+    <!-- Logros -->
+    <string name="ach_title">Logros</string>
+    <string name="ach_account_connected">Cuenta RA: %1$s</string>
+    <string name="ach_account_offline">Sin sesión (caché local bajo demanda)</string>
+    <string name="ach_btn_account">Cuenta</string>
+    <string name="ach_btn_connect">Conectar</string>
+    <string name="ach_console_sub">%1$s • Caché local + RA opcional</string>
+    <string name="ach_empty_console">No tienes juegos cargados en %1$s.</string>
+    <string name="ach_loading">Consultando caché local / RetroAchievements...</string>
+    <string name="ach_empty_game_title">Sin logros guardados para este juego</string>
+    <string name="ach_empty_game_desc">Conecta tu cuenta de RetroAchievements o abre este juego con conexión una vez para guardarlo en caché local y usarlo sin internet.</string>
+    <string name="ach_progress">%1$d / %2$d logros</string>
+    <string name="ach_points">%1$d pts</string>
+
+    <!-- Pocket Buddy -->
+    <string name="buddy_tab_care">Cuidar</string>
+    <string name="buddy_tab_games">Minijuegos</string>
+    <string name="buddy_tab_style">Estilo</string>
+    <string name="buddy_level">Nivel %1$d (%2$d/%3$d XP)</string>
+    <string name="buddy_bits">%1$d Bits</string>
+    <string name="buddy_stage_1">Cría</string>
+    <string name="buddy_stage_2">Infante</string>
+    <string name="buddy_stage_3">Juvenil</string>
+    <string name="buddy_stage_4">Campeón</string>
+    <string name="buddy_stage_5">Leyenda</string>
+    <string name="buddy_stat_energy">Energía</string>
+    <string name="buddy_stat_mood">Ánimo</string>
+    <string name="buddy_stat_hygiene">Higiene</string>
+    <string name="buddy_stat_health">Salud</string>
+    <string name="buddy_act_feed">Alimentar</string>
+    <string name="buddy_act_clean">Limpiar</string>
+    <string name="buddy_act_rest">Descansar</string>
+    <string name="buddy_act_wake">Despertar</string>
+    <string name="buddy_act_heal">Curar</string>
+    <string name="buddy_overlay_title">Mostrar en pantalla</string>
+    <string name="buddy_overlay_sub">Solo animaciones silenciosas y banner de trofeo</string>
+    <string name="buddy_accessories">Accesorios</string>
+    <string name="buddy_companions">Compañeros originales (20)</string>
+    <string name="buddy_game1_title">Atrapa-Bits</string>
+    <string name="buddy_game1_idle">Toca el carril encendido durante 20s</string>
+    <string name="buddy_game1_running">Tiempo: %1$ds • Puntos: %2$d</string>
+    <string name="buddy_game1_done">Puntos: %1$d • +%2$d Bits • +%3$d XP</string>
+    <string name="buddy_game2_title">Memoria Retro</string>
+    <string name="buddy_game2_idle">Repite la secuencia de luces</string>
+    <string name="buddy_game2_watch">Observa la ronda %1$d...</string>
+    <string name="buddy_game2_turn">Tu turno (%1$d toques)</string>
+    <string name="buddy_game2_win">¡Ronda %1$d lista! +%2$d Bits</string>
+    <string name="buddy_game2_lose">Fallaste • Rondas logradas: %1$d</string>
+    <string name="buddy_game2_restart">Reiniciar</string>
+    <string name="buddy_pad_cyan">Cian</string>
+    <string name="buddy_pad_gold">Dorado</string>
+    <string name="buddy_pad_green">Verde</string>
+    <string name="buddy_pad_coral">Coral</string>
+
+    <!-- Accesorios monocromos / fieles a la forma -->
+    <string name="hat_none">Sin gorro</string>
+    <string name="hat_cap">Gorra</string>
+    <string name="hat_hood">Capucha</string>
+    <string name="hat_helmet">Casco visor</string>
+    <string name="hat_sport_cap">Visera</string>
+    <string name="hat_spikes">Púas</string>
+    <string name="hat_chef">Gorro chef</string>
+    <string name="hat_crown">Corona</string>
+    <string name="hat_shades">Gafas 8-Bit</string>
+
+    <!-- PK-Vault XML y etiquetas clave -->
+    <string name="pkv_title">PK-VAULT • BANCO Y LABORATORIO</string>
+    <string name="pkv_subtitle">Transferencia Segura y Legalidad (GB / GBC / GBA / NDS)</string>
+    <string name="pkv_subtitle_vault_only">Modo Bóveda (abre un juego Pokémon para transferir)</string>
+    <string name="pkv_status_vault_only">Modo Bóveda • Solo banco local (sin juego activo).</string>
+    <string name="pkv_view_dual">VISTA: DUAL</string>
+    <string name="pkv_view_game">VISTA: JUEGO</string>
+    <string name="pkv_view_vault">VISTA: BÓVEDA</string>
+    <string name="pkv_cartridge_label">CARTUCHO:</string>
+    <string name="pkv_deposit">DEPOSITAR EN BÓVEDA &gt;&gt;</string>
+    <string name="pkv_withdraw">&lt;&lt; ENVIAR AL CARTUCHO</string>
+    <string name="pkv_copy_vault">COPIAR A BÓVEDA</string>
+    <string name="pkv_create_vault">+ CREAR EN BÓVEDA</string>
+    <string name="pkv_delete_vault">ELIMINAR</string>
+
+    <!-- N64 Controller Pak y Transfer Pak -->
+    <string name="qm_n64_pak_title">Ranura del Mando 1 (Pak)</string>
+    <string name="qm_n64_pak_auto">Auto</string>
+    <string name="qm_n64_pak_rumble">Rumble Pak</string>
+    <string name="qm_n64_pak_memory">Memory Pak</string>
+    <string name="qm_n64_pak_transfer">Transfer Pak</string>
+    <string name="qm_n64_pak_none">Vacía</string>
+    <string name="qm_n64_pak_active_auto">Auto -&gt; %1$s</string>
+    <string name="qm_n64_tpak_title">Transfer Pak (GB/GBC)</string>
+    <string name="qm_n64_tpak_empty">Ranura vacía • Toca para vincular GB/GBC</string>
+    <string name="qm_n64_tpak_in_use">En uso</string>
+    <string name="qm_n64_tpak_standby">En espera</string>
+    <string name="n64_tpak_picker_title">Vincular Cartucho GB/GBC</string>
+    <string name="n64_tpak_picker_sub">Elige un juego de GB/GBC con partida .sav válida para insertarlo en el Transfer Pak de N64.</string>
+    <string name="n64_tpak_picker_empty">Aún no hay juegos de GB/GBC en tu biblioteca.</string>
+    <string name="n64_tpak_unlink">Retirar Cartucho Vinculado</string>
+    <string name="n64_tpak_unlink_sub">Sincroniza la SRAM a tu partida y limpia el Transfer Pak</string>
+    <string name="n64_tpak_linked_badge">VINCULADO</string>
+    <string name="n64_tpak_restart_title">Transfer Pak (GB/GBC)</string>
+    <string name="n64_tpak_restart_body">%1$sNueva ranura: %2$s.\n\nEl núcleo de N64 solo detecta el cartucho GB/GBC al arrancar el juego, por lo que se recomienda reiniciarlo (tu partida guardada de N64 se conserva).</string>
+    <string name="n64_tpak_restart_now">Reiniciar juego</string>
+    <string name="n64_tpak_restart_later">Cambiar sin reiniciar</string>
+    <string name="n64_tpak_nosav_title">Sin partida guardada</string>
+    <string name="n64_tpak_nosav_body">No se encontró una partida válida para \"%1$s\" (%2$s).\n\nAbre el juego en GB/GBC, guarda desde START -&gt; GUARDAR y vuelve a vincularlo.</string>
+    <string name="n64_tpak_notice_slot">Ranura mando 1: %1$s</string>
+    <string name="n64_tpak_notice_linked">\"%1$s\" vinculado al Transfer Pak</string>
+    <string name="n64_tpak_notice_unlinked">Cartucho retirado del Transfer Pak</string>
+    <string name="n64_tpak_notice_read_err">No se pudo leer la ROM de GB/GBC seleccionada</string>
+    <string name="n64_tpak_notice_invalid">Archivo ROM de GB/GBC no válido</string>
+
+    <!-- Acerca de / Créditos / GitHub -->
+    <string name="about_section_title">Acerca de y Código Abierto</string>
+    <string name="about_row_title">Acerca de SF-Pocket y Créditos</string>
+    <string name="about_row_sub">Explicación de la app, agradecimientos, licencias y GitHub</string>
+    <string name="about_title">SF-Pocket • Créditos</string>
+    <string name="about_creator_label">Creado y diseñado por FrankCreaTuImagen</string>
+    <string name="about_what_title">¿Qué es SF-Pocket?</string>
+    <string name="about_what_body">SF-Pocket es un emulador multisistema independiente diseñado con skins táctiles clásicos, paletas Crystal y soporte adaptable para pantallas verticales, cuadradas (1:1) y horizontales.\n\nSistemas compatibles: SNES, NES, GB/GBC, GBA, Sega Genesis/Mega Drive, PlayStation (PSX), Nintendo 64 (N64) y Nintendo DS (NDS).\n\nIncluye multijugador por Cable Link local y salas Wi-Fi por PIN, PK-Vault (Gen 1–5), integración con RetroAchievements, periféricos reales (Zapper, Mouse, Solar, Inclinación, Mic, Rumble y Transfer Pak) y el compañero silencioso Pocket Buddy.</string>
+    <string name="about_cores_title">Núcleos Libretro de Código Abierto</string>
+    <string name="about_cores_body">• Snes9x (SNES)\n• FCEUmm (NES)\n• Gambatte (GB / GBC)\n• mGBA (GBA)\n• Genesis Plus GX (Genesis / MD)\n• PCSX-ReARMed (PlayStation)\n• Mupen64Plus-Next (Nintendo 64)\n• melonDS (Nintendo DS)</string>
+    <string name="about_thanks_title">Agradecimientos</string>
+    <string name="about_thanks_body">Gracias al equipo de Libretro, a cada autor y mantenedor de los núcleos, a la comunidad de RetroAchievements, a los colaboradores de libretro-thumbnails y a todas las personas que prueban, reportan fallos y ayudan a preservar el software clásico.</string>
+    <string name="about_github_title">Código fuente en GitHub</string>
+    <string name="about_github_sub_ready">Ver código, lanzamientos e issues: %1$s</string>
+    <string name="about_github_sub_soon">Enlace al repositorio próximamente (publicación en preparación)</string>
+    <string name="about_github_badge_soon">PRONTO</string>
+    <string name="about_github_coming_soon_notice">El repositorio de GitHub estará disponible pronto</string>
+    <string name="about_legal_body">Todas las marcas, nombres de sistemas y logotipos pertenecen a sus respectivos dueños. SF-Pocket es un proyecto independiente sin fines de lucro dedicado a la preservación e investigación de software clásico.</string>
+</resources>

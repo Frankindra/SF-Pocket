@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp"
+    android:height="14dp"
+    android:viewportWidth="22"
+    android:viewportHeight="14">
+    <!-- Contorno batería pixel art -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M2,2 h16 v10 h-16 z M3,3 v8 h14 v-8 z M19,5 h2 v4 h-2 z" />
+    <!-- Carga interna pixel art verde retro -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M5,4 h10 v6 h-10 z" />
+</vector>

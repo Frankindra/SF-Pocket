@@ -1,0 +1,1966 @@
+package com.retrosnes.emulator.library
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.*
+import android.net.Uri
+import android.util.Log
+import androidx.documentfile.provider.DocumentFile
+import com.retrosnes.emulator.R
+import com.retrosnes.emulator.core.NativeCoreBridge
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+
+data class GameCartridge(
+    val uriString: String,
+    val title: String,
+    val crc32: Long,
+    val console: ConsoleType = ConsoleType.SNES,
+    val isSpacer: Boolean = false
+)
+
+object CartridgeManager {
+
+    private const val PREFS_NAME = "sfemu_library"
+    private const val LEGACY_PREFS_NAME = "sftendo_library"
+
+    private fun getPrefs(context: Context): SharedPreferences {
+        val newPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val oldPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        if (oldPrefs.all.isNotEmpty() && newPrefs.all.isEmpty()) {
+            val editor = newPrefs.edit()
+            for ((k, v) in oldPrefs.all) {
+                when (v) {
+                    is Boolean -> editor.putBoolean(k, v)
+                    is Float -> editor.putFloat(k, v)
+                    is Int -> editor.putInt(k, v)
+                    is Long -> editor.putLong(k, v)
+                    is String -> editor.putString(k, v)
+                    is Set<*> -> @Suppress("UNCHECKED_CAST") editor.putStringSet(k, v as Set<String>)
+                }
+            }
+            editor.apply()
+        }
+        return newPrefs
+    }
+    private const val KEY_GAMES = "saved_games"
+    private const val KEY_FOLDER_URI = "saved_folder_uri"
+    const val KEY_MASTER_FOLDER_URI = "saved_master_folder_uri"
+    private const val KEY_LAST_PLAYED_URI = "last_played_rom_uri"
+    private const val KEY_LAST_PLAYED_TITLE = "last_played_rom_title"
+    private const val KEY_LAST_PLAYED_CONSOLE = "last_played_rom_console"
+
+    fun setLastPlayedGame(context: Context, uri: Uri, title: String, console: ConsoleType) {
+        val prefs = getPrefs(context)
+        prefs.edit()
+            .putString(KEY_LAST_PLAYED_URI, uri.toString())
+            .putString(KEY_LAST_PLAYED_TITLE, title)
+            .putString(KEY_LAST_PLAYED_CONSOLE, console.id)
+            .apply()
+    }
+
+    fun getLastPlayedGame(context: Context): Triple<Uri, String, ConsoleType>? {
+        val prefs = getPrefs(context)
+        val uriStr = prefs.getString(KEY_LAST_PLAYED_URI, null) ?: return null
+        val title = prefs.getString(KEY_LAST_PLAYED_TITLE, "") ?: ""
+        val consoleId = prefs.getString(KEY_LAST_PLAYED_CONSOLE, "snes")
+        val console = ConsoleType.fromId(consoleId)
+        return Triple(Uri.parse(uriStr), title, console)
+    }
+
+    private val cartridgeCache = android.util.LruCache<String, Bitmap>(120)
+
+    fun clearCache() {
+        cartridgeCache.evictAll()
+    }
+
+    fun sanitizeKey(title: String?): String {
+        if (title.isNullOrBlank()) return ""
+        return title.lowercase()
+            .replace(Regex("\\[.*?\\]|\\(.*?\\)"), "")
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+    }
+
+    // Directorios de guardado
+    fun getSavesDir(context: Context): File {
+        val dir = File(context.filesDir, "saves")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    fun getCoversDir(context: Context): File {
+        val dir = File(context.filesDir, "covers")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    fun getCoverFileByCRC(context: Context, crc32: Long): File {
+        return File(getCoversDir(context), "cover_${crc32}.png")
+    }
+
+    fun getCoverFileByTitle(context: Context, title: String): File {
+        val sanitized = sanitizeKey(title)
+        return File(getCoversDir(context), "cover_title_${sanitized}.png")
+    }
+
+    fun findCoverFile(context: Context, crc32: Long, title: String? = null): File? {
+        if (crc32 != 0L) {
+            val byCrc = getCoverFileByCRC(context, crc32)
+            if (byCrc.exists() && byCrc.length() > 0) return byCrc
+        }
+        if (!title.isNullOrBlank()) {
+            val byTitle = getCoverFileByTitle(context, title)
+            if (byTitle.exists() && byTitle.length() > 0) return byTitle
+            if (title.contains(" - ")) {
+                val subTitle = title.substringAfter(" - ").trim()
+                if (subTitle.isNotBlank()) {
+                    val bySub = getCoverFileByTitle(context, subTitle)
+                    if (bySub.exists() && bySub.length() > 0) return bySub
+                }
+            }
+        }
+        return null
+    }
+
+    fun isCoverFileBlack(file: File): Boolean {
+        return try {
+            val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return true
+            val w = bmp.width
+            val h = bmp.height
+            if (w <= 0 || h <= 0) return true
+            var nonBlack = 0
+            val stepX = (w / 10).coerceAtLeast(1)
+            val stepY = (h / 10).coerceAtLeast(1)
+            var samples = 0
+            for (y in 0 until h step stepY) {
+                for (x in 0 until w step stepX) {
+                    val p = bmp.getPixel(x, y) and 0x00FFFFFF
+                    if (p > 0x050505) nonBlack++
+                    samples++
+                }
+            }
+            bmp.recycle()
+            (nonBlack.toFloat() / samples.coerceAtLeast(1)) < 0.03f
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun hasCover(context: Context, crc32: Long, title: String? = null): Boolean {
+        val f = findCoverFile(context, crc32, title) ?: return false
+        return f.length() > 0
+    }
+
+    fun isBogusPsxTitle(title: String): Boolean {
+        val lower = title.lowercase()
+        if (lower.contains("scph") || lower.contains("bios") || lower.contains("firmware") || lower.contains("bootrom") || lower.contains("psxonpsp")) return true
+        if (Regex("""(?i)(\(track\s*[2-9]\d*\)|[\s._-]track\s*[2-9]\d*|[\s._-]track[2-9]\d*)""").containsMatchIn(lower)) return true
+        return false
+    }
+
+    fun isValidPsxRomFile(f: DocumentFile, name: String, lower: String): Boolean {
+        if (isBogusPsxTitle(name)) return false
+        val size = try { f.length() } catch (_: Exception) { -1L }
+        // Cualquier disco de PSX comercial o homebrew jugable pesa más de 8 MB (las BIOS son de 512KB o 1MB)
+        if (size in 1 until (8 * 1024 * 1024L)) {
+            return false
+        }
+        if (lower.endsWith(".pbp")) {
+            if (lower.contains("update") || (size in 1 until (18 * 1024 * 1024L))) {
+                return false
+            }
+        }
+        return true
+    }
+
+    fun evaluateFrameQuality(pixels: IntArray, width: Int, height: Int): Float {
+        if (pixels.isEmpty() || width <= 0 || height <= 0) return 0f
+        val stepX = (width / 16).coerceAtLeast(1)
+        val stepY = (height / 16).coerceAtLeast(1)
+        var totalSamples = 0
+        var nonBlackSamples = 0
+        var whiteSamples = 0
+        val colorCounts = HashMap<Int, Int>()
+
+        for (y in 0 until height step stepY) {
+            for (x in 0 until width step stepX) {
+                val idx = y * width + x
+                if (idx < pixels.size) {
+                    val p = pixels[idx] and 0x00FFFFFF
+                    totalSamples++
+                    val r = (p shr 16) and 0xFF
+                    val g = (p shr 8) and 0xFF
+                    val b = p and 0xFF
+                    if (p > 0x080808) {
+                        nonBlackSamples++
+                    }
+                    if (r > 240 && g > 240 && b > 240) {
+                        whiteSamples++
+                    }
+                    val q = ((r shr 4) shl 8) or ((g shr 4) shl 4) or (b shr 4)
+                    colorCounts[q] = (colorCounts[q] ?: 0) + 1
+                }
+            }
+        }
+
+        if (totalSamples == 0) return 0f
+        val nonBlackRatio = nonBlackSamples.toFloat() / totalSamples
+        if (nonBlackRatio < 0.015f) return 0f // Pantalla 99% negra pura de transición/carga inicial
+
+        val whiteRatio = whiteSamples.toFloat() / totalSamples
+        if (whiteRatio > 0.985f) return 0f // Pantalla 99% blanca pura de reseteo
+
+        val maxColorCount = colorCounts.values.maxOrNull() ?: 0
+        val dominantRatio = maxColorCount.toFloat() / totalSamples
+        if (dominantRatio > 0.985f) return 0f // Pantalla monocroma plana sólida (sin texto ni logo)
+
+        // Variedad de la imagen: qué tanto se aleja del color de fondo dominante
+        val variance = 1.0f - dominantRatio
+        val colorFactor = (colorCounts.size.coerceAtMost(16)).toFloat() / 16f
+        val contrastFactor = if (nonBlackRatio > 0.08f) 1.0f else (nonBlackRatio * 12.5f)
+
+        return (variance * 0.6f + colorFactor * 0.4f) * contrastFactor
+    }
+
+    fun getSafeGameFileName(title: String?): String {
+        if (title.isNullOrBlank()) return "game"
+        val clean = title.replace(Regex("[\\\\/:*?\"<>|]"), "").trim()
+        return if (clean.isBlank()) "game" else clean
+    }
+
+    fun isMeaningfulSaveData(bytes: ByteArray?): Boolean {
+        if (bytes == null || bytes.size < 64) return false
+        val first = bytes[0]
+        for (i in 1 until bytes.size) {
+            if (bytes[i] != first) return true
+        }
+        return false
+    }
+
+    fun isMeaningfulSaveFile(file: File?): Boolean {
+        if (file == null || !file.exists() || file.length() < 64L) return false
+        return try {
+            val checkLen = file.length().toInt().coerceAtMost(131072)
+            val sample = ByteArray(checkLen)
+            file.inputStream().use { input ->
+                var total = 0
+                while (total < checkLen) {
+                    val r = input.read(sample, total, checkLen - total)
+                    if (r <= 0) break
+                    total += r
+                }
+            }
+            isMeaningfulSaveData(sample)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Cuenta cuántos sectores válidos de guardado de Pokémon GBA Gen 3 (FireRed, LeafGreen, Emerald, Ruby, Sapphire)
+     * están presentes en el buffer. Cada sector de 4096 bytes tiene el magic 0x08012025 en offset 0x0FF8..0x0FFB.
+     * Una partida completa tiene entre 14 y 30 sectores válidos. Menos de 14 sectores indica corrupción o guardado incompleto.
+     */
+    fun countGen3Sectors(bytes: ByteArray?): Int {
+        if (bytes == null || bytes.size < 4096) return 0
+        var valid = 0
+        val numSectors = bytes.size / 4096
+        for (i in 0 until numSectors) {
+            val footerOffset = i * 4096 + 0x0FF8
+            if (footerOffset + 4 <= bytes.size) {
+                if (bytes[footerOffset] == 0x25.toByte() &&
+                    bytes[footerOffset + 1] == 0x20.toByte() &&
+                    bytes[footerOffset + 2] == 0x01.toByte() &&
+                    bytes[footerOffset + 3] == 0x08.toByte()) {
+                    valid++
+                }
+            }
+        }
+        return valid
+    }
+
+    fun countGen3Sectors(file: File?): Int {
+        if (file == null || !file.exists() || file.length() < 4096L) return 0
+        return try {
+            val len = file.length().toInt().coerceAtMost(131072)
+            val buf = ByteArray(len)
+            file.inputStream().use { input ->
+                var total = 0
+                while (total < len) {
+                    val r = input.read(buf, total, len - total)
+                    if (r <= 0) break
+                    total += r
+                }
+            }
+            countGen3Sectors(buf)
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    private val safSyncExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "SFEMU-SafSync").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY + 1
+        }
+    }
+    private val cachedConsoleSavesDir = java.util.concurrent.ConcurrentHashMap<String, DocumentFile>()
+    private val cachedSaveDocUris = java.util.concurrent.ConcurrentHashMap<String, Uri>()
+
+    fun ensureSavesFolder(context: Context, console: ConsoleType): DocumentFile? {
+        val masterUri = getMasterFolderUri(context)
+        val folderUri = getSavedFolderUri(context, console)
+        val cacheKey = "${console.id}_${masterUri}_${folderUri}"
+        cachedConsoleSavesDir[cacheKey]?.let { cached ->
+            if (cached.exists()) return cached
+        }
+
+        if (masterUri != null) {
+            try {
+                val masterDoc = DocumentFile.fromTreeUri(context, masterUri)
+                if (masterDoc != null && masterDoc.exists() && masterDoc.canWrite()) {
+                    val savesDir = masterDoc.findFile("saves")?.takeIf { it.isDirectory }
+                        ?: masterDoc.createDirectory("saves")
+                    if (savesDir != null && savesDir.exists() && savesDir.canWrite()) {
+                        val consoleSavesDir = savesDir.findFile(console.id)?.takeIf { it.isDirectory }
+                            ?: savesDir.createDirectory(console.id)
+                        if (consoleSavesDir != null && consoleSavesDir.exists()) {
+                            cachedConsoleSavesDir[cacheKey] = consoleSavesDir
+                            return consoleSavesDir
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        if (folderUri == null) return null
+        return try {
+            val rootDoc = DocumentFile.fromTreeUri(context, folderUri) ?: return null
+            if (!rootDoc.exists() || !rootDoc.canWrite()) return null
+            val existing = rootDoc.findFile("saves")
+            val resolved = if (existing != null && existing.isDirectory) {
+                existing
+            } else {
+                rootDoc.createDirectory("saves")
+            }
+            if (resolved != null) {
+                cachedConsoleSavesDir[cacheKey] = resolved
+            }
+            resolved
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    fun syncSaveToExternalStorageAsync(context: Context, console: ConsoleType, title: String?, localFile: File, romBaseName: String? = null) {
+        if (!isMeaningfulSaveFile(localFile)) return
+        val appCtx = context.applicationContext
+        safSyncExecutor.execute {
+            try {
+                syncSaveToExternalStorage(appCtx, console, title, localFile, romBaseName)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    fun syncSaveToExternalStorage(context: Context, console: ConsoleType, title: String?, localFile: File, romBaseName: String? = null): Boolean {
+        if (!isMeaningfulSaveFile(localFile)) return false
+        val primarySafeName = if (!romBaseName.isNullOrBlank()) "${getSafeGameFileName(romBaseName)}.sav" else "${getSafeGameFileName(title)}.sav"
+        val fallbackSafeName = "${getSafeGameFileName(title)}.sav"
+        val docCacheKey = "${console.id}:$primarySafeName"
+
+        val savesDirDoc = ensureSavesFolder(context, console) ?: return false
+
+        return try {
+            var targetDoc = savesDirDoc.findFile(primarySafeName)
+            if (targetDoc == null && fallbackSafeName != primarySafeName) {
+                targetDoc = savesDirDoc.findFile(fallbackSafeName)
+            }
+
+            // Protección de integridad: Evitar que una partida completa sea sobreescrita por datos parciales o corruptos
+            if (targetDoc != null && targetDoc.exists() && targetDoc.length() > 64L) {
+                if (console == ConsoleType.GBA && targetDoc.length() >= 65536L) {
+                    val localSectors = countGen3Sectors(localFile)
+                    val targetBytes = try {
+                        val tLen = targetDoc.length().toInt().coerceAtMost(131072)
+                        val buf = ByteArray(tLen)
+                        context.contentResolver.openInputStream(targetDoc.uri)?.use { stream ->
+                            var total = 0
+                            while (total < tLen) {
+                                val r = stream.read(buf, total, tLen - total)
+                                if (r <= 0) break
+                                total += r
+                            }
+                        }
+                        buf
+                    } catch (_: Exception) { null }
+                    val targetSectors = countGen3Sectors(targetBytes)
+                    if (targetSectors >= 14 && localSectors < 14) {
+                        Log.w("CartridgeManager", "PROTECCIÓN ACTIVADA: Se rechaza sobreescribir guardado GBA ($targetSectors sectores) con guardado incompleto local ($localSectors sectores) para $primarySafeName")
+                        return false
+                    }
+                }
+
+                // Antes de sobreescribir, generar o actualizar respaldo .bak en almacenamiento externo
+                try {
+                    val bakDocName = "${primarySafeName}.bak"
+                    var bakDoc = savesDirDoc.findFile(bakDocName)
+                    if (bakDoc == null || !bakDoc.exists()) {
+                        bakDoc = savesDirDoc.createFile("application/octet-stream", bakDocName)
+                    }
+                    if (bakDoc != null) {
+                        context.contentResolver.openInputStream(targetDoc.uri)?.use { inBak ->
+                            context.contentResolver.openOutputStream(bakDoc.uri, "wt")?.use { outBak ->
+                                inBak.copyTo(outBak)
+                                outBak.flush()
+                            }
+                        }
+                    }
+                } catch (eBak: Exception) {
+                    Log.w("CartridgeManager", "Error creating external backup: ${eBak.message}")
+                }
+            }
+
+            if (targetDoc == null || !targetDoc.exists()) {
+                targetDoc = savesDirDoc.createFile("application/octet-stream", primarySafeName)
+            }
+            if (targetDoc != null) {
+                cachedSaveDocUris[docCacheKey] = targetDoc.uri
+                context.contentResolver.openOutputStream(targetDoc.uri, "wt")?.use { out ->
+                    localFile.inputStream().use { input ->
+                        input.copyTo(out)
+                    }
+                    out.flush()
+                }
+                true
+            } else false
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    fun syncSaveFromExternalStorage(context: Context, console: ConsoleType, title: String?, localFile: File, romBaseName: String? = null): Boolean {
+        val primarySafeName = if (!romBaseName.isNullOrBlank()) "${getSafeGameFileName(romBaseName)}.sav" else "${getSafeGameFileName(title)}.sav"
+        val fallbackSafeName = "${getSafeGameFileName(title)}.sav"
+        val docCacheKey = "${console.id}:$primarySafeName"
+
+        // Si el archivo local ya existe, es válido y fue modificado hace menos de 30 segundos en esta sesión, evitar re-escanear SAF
+        if (isMeaningfulSaveFile(localFile) && cachedSaveDocUris.containsKey(docCacheKey)) {
+            return true
+        }
+
+        val savesDirDoc = ensureSavesFolder(context, console)
+
+        return try {
+            // 1. Buscar en saves/<console.id>/ por el nombre exacto del archivo ROM (ej. Pokémon_Rojo_fuego_[E].sav)
+            var docFile = savesDirDoc?.findFile(primarySafeName)
+            // 2. Si no existe, buscar por el nombre limpio (ej. Pokémon Rojo fuego.sav)
+            if ((docFile == null || !docFile.exists() || docFile.length() == 0L) && fallbackSafeName != primarySafeName) {
+                docFile = savesDirDoc?.findFile(fallbackSafeName)
+            }
+            // 2b. Si no existe o está vacío, buscar .bak
+            if (docFile == null || !docFile.exists() || docFile.length() == 0L) {
+                docFile = savesDirDoc?.findFile("${primarySafeName}.bak")
+                    ?: if (fallbackSafeName != primarySafeName) savesDirDoc?.findFile("${fallbackSafeName}.bak") else null
+            }
+            // 3. Si no existe en saves/<console.id>/, buscar en la carpeta saves raíz del master folder (saves planos heredados)
+            if (docFile == null || !docFile.exists() || docFile.length() == 0L) {
+                val masterUri = getMasterFolderUri(context)
+                if (masterUri != null) {
+                    val masterDoc = DocumentFile.fromTreeUri(context, masterUri)
+                    val generalSaves = masterDoc?.findFile("saves")?.takeIf { it.isDirectory }
+                    if (generalSaves != null) {
+                        docFile = generalSaves.findFile(primarySafeName)
+                            ?: if (fallbackSafeName != primarySafeName) generalSaves.findFile(fallbackSafeName) else null
+                            ?: generalSaves.findFile("${primarySafeName}.bak")
+                    }
+                }
+            }
+            // 4. Si no existe en saves/, buscar directamente en la carpeta raíz del juego (por si se descargó junto a la rom)
+            if (docFile == null || !docFile.exists() || docFile.length() == 0L) {
+                val folderUri = getSavedFolderUri(context, console)
+                if (folderUri != null) {
+                    val rootDoc = DocumentFile.fromTreeUri(context, folderUri)
+                    if (rootDoc != null && rootDoc.exists()) {
+                        docFile = rootDoc.findFile(primarySafeName)
+                            ?: if (fallbackSafeName != primarySafeName) rootDoc.findFile(fallbackSafeName) else null
+                            ?: rootDoc.findFile("${primarySafeName}.bak")
+                    }
+                }
+            }
+
+            if (docFile != null && docFile.exists() && docFile.length() > 0) {
+                cachedSaveDocUris[docCacheKey] = docFile.uri
+                val tmpFile = File("${localFile.absolutePath}.tmp")
+                context.contentResolver.openInputStream(docFile.uri)?.use { input ->
+                    tmpFile.outputStream().use { out ->
+                        input.copyTo(out)
+                        out.flush()
+                    }
+                }
+                if (isMeaningfulSaveFile(tmpFile)) {
+                    if (console == ConsoleType.GBA) {
+                        val tmpSectors = countGen3Sectors(tmpFile)
+                        val localSectors = countGen3Sectors(localFile)
+                        if (localSectors >= 14 && tmpSectors < 14) {
+                            tmpFile.delete()
+                            Log.w("CartridgeManager", "PROTECCIÓN: Se rechaza sobreescribir guardado GBA local válido ($localSectors sectores) con guardado remoto incompleto ($tmpSectors sectores)")
+                            return false
+                        }
+                    }
+                    if (localFile.exists() && isMeaningfulSaveFile(localFile)) {
+                        try {
+                            localFile.copyTo(File("${localFile.absolutePath}.bak"), overwrite = true)
+                        } catch (_: Exception) {}
+                    }
+                    if (tmpFile.renameTo(localFile) || tmpFile.copyTo(localFile, overwrite = true).exists()) {
+                        tmpFile.delete()
+                        return true
+                    }
+                } else {
+                    tmpFile.delete()
+                    Log.w("CartridgeManager", "Remote save was uniform blank or corrupt; skipped local overwrite.")
+                }
+            }
+            false
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    fun getSaveFile(context: Context, title: String?, crc32: Long = 0L, romBaseName: String? = null): File {
+        val primarySafeName = if (!romBaseName.isNullOrBlank()) getSafeGameFileName(romBaseName) else getSafeGameFileName(title)
+        val file = File(getSavesDir(context), "${primarySafeName}.sav")
+        if (!file.exists()) {
+            val fallbackTitleFile = File(getSavesDir(context), "${getSafeGameFileName(title)}.sav")
+            if (fallbackTitleFile.exists() && fallbackTitleFile.length() > 0) {
+                fallbackTitleFile.copyTo(file, overwrite = true)
+            } else if (crc32 != 0L) {
+                val legacySavCrc = File(getSavesDir(context), "sram_${crc32}.sav")
+                val legacySrmCrc = File(getSavesDir(context), "sram_${crc32}.srm")
+                if (legacySavCrc.exists() && legacySavCrc.length() > 0) {
+                    legacySavCrc.copyTo(file, overwrite = true)
+                } else if (legacySrmCrc.exists() && legacySrmCrc.length() > 0) {
+                    legacySrmCrc.copyTo(file, overwrite = true)
+                }
+            }
+        }
+        return file
+    }
+
+    fun getPlayerTempSaveFile(context: Context, title: String?, romBaseName: String? = null, playerIndex: Int = 2): File {
+        val baseKey = if (!romBaseName.isNullOrBlank()) romBaseName else title
+        val safeName = getSafeGameFileName(baseKey)
+        return File(getSavesDir(context), "${safeName}_p${playerIndex}_temp.sav")
+    }
+
+    fun getP2TempSaveFile(context: Context, title: String?, romBaseName: String? = null): File {
+        return getPlayerTempSaveFile(context, title, romBaseName, 2)
+    }
+
+    fun preparePlayerClonedSave(context: Context, console: ConsoleType, title: String?, crc32: Long, romBaseName: String? = null, playerIndex: Int = 2): File {
+        val original = getSaveFile(context, title, crc32, romBaseName)
+        val pFile = getPlayerTempSaveFile(context, title, romBaseName, playerIndex)
+        syncSaveFromExternalStorage(context, console, title, original, romBaseName)
+        if (original.exists() && original.length() > 0) {
+            original.copyTo(pFile, overwrite = true)
+        } else {
+            if (pFile.exists()) pFile.delete()
+        }
+        return pFile
+    }
+
+    fun prepareP2ClonedSave(context: Context, console: ConsoleType, title: String?, crc32: Long, romBaseName: String? = null): File {
+        return preparePlayerClonedSave(context, console, title, crc32, romBaseName, 2)
+    }
+
+    fun cleanupPlayerTempSaves(context: Context, title: String?, romBaseName: String? = null) {
+        for (p in 2..4) {
+            val pFilePrimary = getPlayerTempSaveFile(context, title, romBaseName, p)
+            if (pFilePrimary.exists()) {
+                pFilePrimary.delete()
+            }
+            val pFileFallback = getPlayerTempSaveFile(context, title, null, p)
+            if (pFileFallback.exists()) {
+                pFileFallback.delete()
+            }
+        }
+    }
+
+    fun cleanupP2TempSave(context: Context, title: String?, romBaseName: String? = null) {
+        cleanupPlayerTempSaves(context, title, romBaseName)
+    }
+
+    fun savePrintedImage(
+        context: Context,
+        console: ConsoleType,
+        gameTitle: String?,
+        pixels: IntArray,
+        width: Int,
+        height: Int
+    ): String? {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return null
+        return try {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+            val safeGame = getSafeGameFileName(gameTitle)
+            val timestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+            var fileName = "${safeGame}_${timestamp}.jpg"
+            var localFile = File(getSavesDir(context), fileName)
+            var suffix = 1
+            while (localFile.exists()) {
+                fileName = "${safeGame}_${timestamp}_${suffix}.jpg"
+                localFile = File(getSavesDir(context), fileName)
+                suffix++
+            }
+            FileOutputStream(localFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                out.flush()
+            }
+            val savesDirDoc = ensureSavesFolder(context, console)
+            if (savesDirDoc != null) {
+                val docFile = savesDirDoc.createFile("image/jpeg", fileName)
+                if (docFile != null) {
+                    context.contentResolver.openOutputStream(docFile.uri, "wt")?.use { out ->
+                        localFile.inputStream().use { input ->
+                            input.copyTo(out)
+                        }
+                        out.flush()
+                    }
+                }
+            }
+            fileName
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    fun getSramFile(context: Context, crc32: Long): File {
+        val savFile = File(getSavesDir(context), "sram_${crc32}.sav")
+        val srmFile = File(getSavesDir(context), "sram_${crc32}.srm")
+        if (!savFile.exists() && srmFile.exists()) {
+            srmFile.copyTo(savFile, overwrite = true)
+        }
+        return savFile
+    }
+
+    fun getP2TempSramFile(context: Context, crc32: Long): File {
+        return File(getSavesDir(context), "sram_link_p2_${crc32}.sav")
+    }
+
+    fun prepareP2ClonedSRAM(context: Context, crc32: Long): File {
+        val original = getSramFile(context, crc32)
+        val p2File = getP2TempSramFile(context, crc32)
+        if (original.exists()) {
+            original.copyTo(p2File, overwrite = true)
+        } else {
+            if (p2File.exists()) p2File.delete()
+        }
+        return p2File
+    }
+
+    fun autoSaveP2SRAM(context: Context, crc32: Long): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isLinkActive()) return false
+        val file = getP2TempSramFile(context, crc32)
+        return NativeCoreBridge.saveP2SRAM(file.absolutePath)
+    }
+
+    fun autoLoadP2SRAM(context: Context, crc32: Long): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isLinkActive()) return false
+        val file = getP2TempSramFile(context, crc32)
+        return if (file.exists()) {
+            NativeCoreBridge.loadP2SRAM(file.absolutePath)
+        } else false
+    }
+
+    fun cleanupP2TempSRAM(context: Context, crc32: Long) {
+        val p2File = getP2TempSramFile(context, crc32)
+        if (p2File.exists()) {
+            p2File.delete()
+        }
+    }
+
+    fun getStateFile(context: Context, crc32: Long, slot: Int = 0): File {
+        return File(getSavesDir(context), "state_${crc32}_slot${slot}.bin")
+    }
+
+    fun autoSaveSRAM(context: Context, console: ConsoleType, title: String?, crc32: Long, romBaseName: String? = null): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isRomLoaded()) return false
+        val file = getSaveFile(context, title, crc32, romBaseName)
+        if (file.exists() && isMeaningfulSaveFile(file)) {
+            try {
+                file.copyTo(File("${file.absolutePath}.bak"), overwrite = true)
+            } catch (_: Exception) {}
+        }
+        val ok = NativeCoreBridge.saveSRAM(file.absolutePath)
+        if (ok && isMeaningfulSaveFile(file)) {
+            if (console == ConsoleType.GBA && countGen3Sectors(file) < 14) {
+                val bak = File("${file.absolutePath}.bak")
+                if (bak.exists() && countGen3Sectors(bak) >= 14) {
+                    try { bak.copyTo(file, overwrite = true) } catch (_: Exception) {}
+                    Log.w("CartridgeManager", "PROTECCIÓN: Save devuelto con sectores insuficientes, restaurado desde backup.")
+                }
+            }
+            syncSaveToExternalStorageAsync(context, console, title, file, romBaseName)
+            return true
+        }
+        return false
+    }
+
+    fun autoLoadSRAM(context: Context, console: ConsoleType, title: String?, crc32: Long, romBaseName: String? = null): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isRomLoaded()) return false
+        val file = getSaveFile(context, title, crc32, romBaseName)
+        syncSaveFromExternalStorage(context, console, title, file, romBaseName)
+        if (!isMeaningfulSaveFile(file) || (console == ConsoleType.GBA && countGen3Sectors(file) < 14)) {
+            // Intento de auto-recuperación desde .bak
+            val bak = File("${file.absolutePath}.bak")
+            if (isMeaningfulSaveFile(bak) && (console != ConsoleType.GBA || countGen3Sectors(bak) >= 14)) {
+                try {
+                    bak.copyTo(file, overwrite = true)
+                    Log.i("CartridgeManager", "Recovered save from .bak backup for $title (${countGen3Sectors(file)} sectors)")
+                } catch (_: Exception) {}
+            }
+        }
+        return if (isMeaningfulSaveFile(file)) {
+            NativeCoreBridge.loadSRAM(file.absolutePath)
+        } else false
+    }
+
+    fun autoSaveSRAM(context: Context, crc32: Long): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isRomLoaded()) return false
+        val file = getSramFile(context, crc32)
+        val ok = NativeCoreBridge.saveSRAM(file.absolutePath)
+        return ok && isMeaningfulSaveFile(file)
+    }
+
+    fun autoLoadSRAM(context: Context, crc32: Long): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isRomLoaded()) return false
+        val file = getSramFile(context, crc32)
+        if (!isMeaningfulSaveFile(file)) {
+            val bak = File("${file.absolutePath}.bak")
+            if (isMeaningfulSaveFile(bak)) {
+                try { bak.copyTo(file, overwrite = true) } catch (_: Exception) {}
+            }
+        }
+        return if (isMeaningfulSaveFile(file)) {
+            NativeCoreBridge.loadSRAM(file.absolutePath)
+        } else false
+    }
+
+    fun quickSaveState(context: Context, crc32: Long, slot: Int = 0): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isRomLoaded()) return false
+        val file = getStateFile(context, crc32, slot)
+        return NativeCoreBridge.saveStateFile(file.absolutePath)
+    }
+
+    fun quickLoadState(context: Context, crc32: Long, slot: Int = 0): Boolean {
+        if (crc32 == 0L || !NativeCoreBridge.isRomLoaded()) return false
+        val file = getStateFile(context, crc32, slot)
+        return if (file.exists()) {
+            NativeCoreBridge.loadStateFile(file.absolutePath)
+        } else false
+    }
+
+    fun captureCurrentGameCover(context: Context, crc32: Long, title: String? = null): Boolean {
+        val w = NativeCoreBridge.getVideoWidth().coerceIn(160, 1024)
+        val h = NativeCoreBridge.getVideoHeight().coerceIn(144, 1024)
+        val pixels = IntArray(w * h)
+        if (!NativeCoreBridge.getFramePixels(pixels)) return false
+        return saveCoverFromPixels(context, crc32, title, pixels, w, h)
+    }
+
+    fun scaleDownCover(src: Bitmap, maxDim: Int = 128): Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w <= maxDim && h <= maxDim) return src
+        val aspect = w.toFloat() / h.toFloat()
+        val targetW: Int
+        val targetH: Int
+        if (w >= h) {
+            targetW = maxDim
+            targetH = (maxDim / aspect).toInt().coerceAtLeast(1)
+        } else {
+            targetH = maxDim
+            targetW = (maxDim * aspect).toInt().coerceAtLeast(1)
+        }
+        return Bitmap.createScaledBitmap(src, targetW, targetH, true)
+    }
+
+    private fun writeOptimizedCover(bmp: Bitmap, file: File) {
+        val scaled = scaleDownCover(bmp, 128)
+        FileOutputStream(file).use { fos ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 80, fos)
+            fos.flush()
+        }
+        if (scaled != bmp) {
+            scaled.recycle()
+        }
+    }
+
+    fun saveCoverFromPixels(
+        context: Context,
+        crc32: Long,
+        title: String? = null,
+        pixels: IntArray,
+        width: Int = 256,
+        height: Int = 224
+    ): Boolean {
+        try {
+            val argb = IntArray(pixels.size)
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val r = p and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = (p shr 16) and 0xFF
+                argb[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+
+            val bmp = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
+
+            if (crc32 != 0L) {
+                val fileCrc = getCoverFileByCRC(context, crc32)
+                writeOptimizedCover(bmp, fileCrc)
+            } else if (!title.isNullOrBlank()) {
+                val fileTitle = getCoverFileByTitle(context, title)
+                writeOptimizedCover(bmp, fileTitle)
+            }
+
+            bmp.recycle()
+            clearCache()
+            return true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return false
+        }
+    }
+
+    fun saveCoverBitmap(
+        context: Context,
+        crc32: Long,
+        title: String? = null,
+        bmp: Bitmap
+    ): Boolean {
+        return try {
+            if (crc32 != 0L) {
+                val fileCrc = getCoverFileByCRC(context, crc32)
+                writeOptimizedCover(bmp, fileCrc)
+            } else if (!title.isNullOrBlank()) {
+                val fileTitle = getCoverFileByTitle(context, title)
+                writeOptimizedCover(bmp, fileTitle)
+            }
+            clearCache()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    fun extractNdsIcon(context: Context, uri: Uri): Bitmap? {
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                extractNdsIcon(stream)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    fun extractNdsIcon(stream: java.io.InputStream): Bitmap? {
+        return try {
+            val header = ByteArray(512)
+            var bytesRead = 0
+            while (bytesRead < 512) {
+                val r = stream.read(header, bytesRead, 512 - bytesRead)
+                if (r <= 0) return null
+                bytesRead += r
+            }
+
+            val b0 = header[0x68].toInt() and 0xFF
+            val b1 = header[0x69].toInt() and 0xFF
+            val b2 = header[0x6A].toInt() and 0xFF
+            val b3 = header[0x6B].toInt() and 0xFF
+            val bannerOffset = (b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)).toLong() and 0xFFFFFFFFL
+
+            if (bannerOffset <= 512L || bannerOffset > 0x10000000L) {
+                return null
+            }
+
+            var toSkip = bannerOffset - 512L
+            while (toSkip > 0) {
+                val skipped = stream.skip(toSkip)
+                if (skipped <= 0) {
+                    if (stream.read() == -1) return null
+                    toSkip -= 1
+                } else {
+                    toSkip -= skipped
+                }
+            }
+
+            val bannerData = ByteArray(32 + 512 + 32)
+            var totalBannerRead = 0
+            while (totalBannerRead < bannerData.size) {
+                val r = stream.read(bannerData, totalBannerRead, bannerData.size - totalBannerRead)
+                if (r <= 0) break
+                totalBannerRead += r
+            }
+            if (totalBannerRead < bannerData.size) return null
+
+            val iconDataOffset = 32
+            val paletteOffset = 32 + 512
+
+            val palette = IntArray(16)
+            for (i in 0 until 16) {
+                val cLo = bannerData[paletteOffset + i * 2].toInt() and 0xFF
+                val cHi = bannerData[paletteOffset + i * 2 + 1].toInt() and 0xFF
+                val raw = cLo or (cHi shl 8)
+                if (i == 0) {
+                    palette[0] = Color.TRANSPARENT
+                } else {
+                    val r5 = raw and 0x1F
+                    val g5 = (raw shr 5) and 0x1F
+                    val b5 = (raw shr 10) and 0x1F
+                    palette[i] = Color.rgb((r5 * 255) / 31, (g5 * 255) / 31, (b5 * 255) / 31)
+                }
+            }
+
+            val pixels = IntArray(32 * 32)
+            for (tileY in 0 until 4) {
+                for (tileX in 0 until 4) {
+                    val tileIndex = tileY * 4 + tileX
+                    val tileBase = iconDataOffset + tileIndex * 32
+                    for (row in 0 until 8) {
+                        val py = tileY * 8 + row
+                        for (col in 0 until 4) {
+                            val byteVal = bannerData[tileBase + row * 4 + col].toInt() and 0xFF
+                            val pxLeft = tileX * 8 + col * 2
+                            val p0 = byteVal and 0x0F
+                            val p1 = (byteVal shr 4) and 0x0F
+                            pixels[py * 32 + pxLeft] = palette[p0]
+                            pixels[py * 32 + pxLeft + 1] = palette[p1]
+                        }
+                    }
+                }
+            }
+
+            val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+            bitmap.setPixels(pixels, 0, 32, 0, 0, 32, 32)
+            bitmap
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    fun createNdsCartridgeCover(icon: Bitmap, title: String): Bitmap {
+        val width = 320
+        val height = 244
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+
+        // Fondo elegante estilo pegatina Nintendo DS
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, height.toFloat(),
+            Color.parseColor("#252730"), Color.parseColor("#121318"),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        // Marco sutil de la etiqueta
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+            color = Color.parseColor("#3B3E4D")
+        }
+        canvas.drawRect(1.5f, 1.5f, width - 1.5f, height - 1.5f, borderPaint)
+
+        // Dibujar el icono oficial original de DS escalado para cubrir todo el ancho sin dejar franjas grises
+        val iconDst = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val iconPaint = Paint().apply {
+            isFilterBitmap = false // Mantener los píxeles nítidos originales de DS
+        }
+        canvas.drawBitmap(icon, null, iconDst, iconPaint)
+
+        return result
+    }
+
+    fun downloadN64Cover(title: String): Bitmap? = downloadConsoleCover(ConsoleType.N64, title)
+
+    /**
+     * Descarga la carátula oficial (Named_Boxarts) desde libretro-thumbnails para las 8 consolas.
+     * Para GB/GBC intenta primero Nintendo_-_Game_Boy y luego Nintendo_-_Game_Boy_Color.
+     */
+    fun downloadConsoleCover(console: ConsoleType, title: String): Bitmap? {
+        val repos = when (console) {
+            ConsoleType.SNES -> listOf("Nintendo_-_Super_Nintendo_Entertainment_System")
+            ConsoleType.NES -> listOf("Nintendo_-_Nintendo_Entertainment_System")
+            ConsoleType.GB -> listOf("Nintendo_-_Game_Boy", "Nintendo_-_Game_Boy_Color")
+            ConsoleType.GBA -> listOf("Nintendo_-_Game_Boy_Advance")
+            ConsoleType.GENESIS -> listOf("Sega_-_Mega_Drive_-_Genesis")
+            ConsoleType.PSX -> listOf("Sony_-_PlayStation")
+            ConsoleType.N64 -> listOf("Nintendo_-_Nintendo_64")
+            ConsoleType.NDS -> listOf("Nintendo_-_Nintendo_DS")
+        }
+
+        val clean = title
+            .replace(Regex("\\.(sfc|smc|fig|swc|nes|fds|gb|gbc|gba|md|gen|smd|bin|cue|chd|pbp|iso|z64|n64|v64|nds|zip|7z)$", RegexOption.IGNORE_CASE), "")
+            .trim()
+        val withoutTags = clean
+            .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        val candidates = LinkedHashSet<String>()
+        if (clean.isNotBlank()) candidates.add(clean)
+        if (withoutTags.isNotBlank()) {
+            candidates.add(withoutTags)
+            candidates.add("$withoutTags (USA)")
+            candidates.add("$withoutTags (Europe)")
+            candidates.add("$withoutTags (USA, Europe)")
+            candidates.add("$withoutTags (World)")
+            candidates.add("$withoutTags (Spain)")
+            candidates.add("$withoutTags (Japan)")
+        }
+
+        for (repo in repos) {
+            for (cand in candidates) {
+                var conn: java.net.HttpURLConnection? = null
+                try {
+                    val encoded = java.net.URLEncoder.encode(cand, "UTF-8")
+                        .replace("+", "%20")
+                        .replace("%26", "&")
+                        .replace("%27", "'")
+                        .replace("%2C", ",")
+                        .replace("%28", "(")
+                        .replace("%29", ")")
+                    val url = java.net.URL("https://raw.githubusercontent.com/libretro-thumbnails/$repo/master/Named_Boxarts/$encoded.png")
+                    conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 3500
+                        readTimeout = 3500
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "SF-Pocket/1.0")
+                    }
+                    if (conn.responseCode == 200) {
+                        conn.inputStream.use { stream ->
+                            val rawBmp = BitmapFactory.decodeStream(stream)
+                            if (rawBmp != null) return rawBmp
+                        }
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    try { conn?.disconnect() } catch (_: Throwable) {}
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Recorta los bordes y franjas laterales repetitivas de las cajas comerciales (libretro-thumbnails)
+     * para dejar únicamente la ilustración/calcomanía limpia dentro de la pre-etiqueta de cada cartucho.
+     */
+    fun cropBoxartToSticker(console: ConsoleType, raw: Bitmap): Bitmap {
+        val w = raw.width
+        val h = raw.height
+        if (w < 64 || h < 64) return raw
+
+        fun stripDarkness(xStart: Int, xEnd: Int): Float {
+            val stepX = ((xEnd - xStart) / 12).coerceAtLeast(1)
+            val stepY = (h / 24).coerceAtLeast(1)
+            var sumLum = 0f
+            var count = 0
+            var y = (h * 0.1f).toInt()
+            while (y < (h * 0.9f).toInt()) {
+                var x = xStart.coerceIn(0, w - 1)
+                while (x < xEnd.coerceIn(0, w)) {
+                    val p = raw.getPixel(x, y)
+                    val lum = 0.299f * Color.red(p) + 0.587f * Color.green(p) + 0.114f * Color.blue(p)
+                    sumLum += lum
+                    count++
+                    x += stepX
+                }
+                y += stepY
+            }
+            return if (count > 0) sumLum / count else 128f
+        }
+
+        val (lPct, tPct, rPct, bPct) = when (console) {
+            ConsoleType.SNES -> {
+                if (w > h) {
+                    val leftLum = stripDarkness(0, (w * 0.18f).toInt())
+                    val rightLum = stripDarkness((w * 0.82f).toInt(), w)
+                    if (leftLum <= rightLum) {
+                        floatArrayOf(0.18f, 0.06f, 0.05f, 0.06f)
+                    } else {
+                        floatArrayOf(0.05f, 0.06f, 0.18f, 0.06f)
+                    }
+                } else {
+                    floatArrayOf(0.06f, 0.06f, 0.06f, 0.06f)
+                }
+            }
+            ConsoleType.NES -> floatArrayOf(0.07f, 0.10f, 0.07f, 0.10f)
+            ConsoleType.GB -> floatArrayOf(0.17f, 0.04f, 0.04f, 0.04f)
+            ConsoleType.GBA -> floatArrayOf(0.17f, 0.04f, 0.04f, 0.04f)
+            ConsoleType.GENESIS -> floatArrayOf(0.07f, 0.12f, 0.07f, 0.08f)
+            ConsoleType.PSX -> floatArrayOf(0.13f, 0.03f, 0.03f, 0.03f)
+            ConsoleType.N64 -> {
+                if (w > h) {
+                    val leftLum = stripDarkness(0, (w * 0.17f).toInt())
+                    val rightLum = stripDarkness((w * 0.83f).toInt(), w)
+                    if (rightLum <= leftLum) {
+                        floatArrayOf(0.05f, 0.06f, 0.17f, 0.06f)
+                    } else {
+                        floatArrayOf(0.17f, 0.06f, 0.05f, 0.06f)
+                    }
+                } else {
+                    floatArrayOf(0.07f, 0.08f, 0.07f, 0.08f)
+                }
+            }
+            ConsoleType.NDS -> floatArrayOf(0.14f, 0.03f, 0.03f, 0.03f)
+        }
+
+        val cx = (w * lPct).toInt().coerceIn(0, w - 32)
+        val cy = (h * tPct).toInt().coerceIn(0, h - 32)
+        val cw = (w * (1f - lPct - rPct)).toInt().coerceIn(32, w - cx)
+        val ch = (h * (1f - tPct - bPct)).toInt().coerceIn(32, h - cy)
+        return Bitmap.createBitmap(raw, cx, cy, cw, ch)
+    }
+
+    private fun computeCenterCropSrcRect(srcW: Int, srcH: Int, dstW: Float, dstH: Float): Rect {
+        val srcAspect = srcW.toFloat() / srcH.coerceAtLeast(1)
+        val dstAspect = dstW / dstH.coerceAtLeast(1f)
+        return if (srcAspect > dstAspect) {
+            val cropW = (srcH * dstAspect).toInt().coerceIn(1, srcW)
+            val left = (srcW - cropW) / 2
+            Rect(left, 0, left + cropW, srcH)
+        } else {
+            val cropH = (srcW / dstAspect).toInt().coerceIn(1, srcH)
+            val top = (srcH - cropH) / 2
+            Rect(0, top, srcW, top + cropH)
+        }
+    }
+
+
+
+    fun detectZipConsole(context: Context, uri: Uri): ConsoleType? {
+        try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                java.util.zip.ZipInputStream(stream).use { zis ->
+                    var entry = zis.nextEntry
+                    var count = 0
+                    while (entry != null && count < 15) {
+                        val eName = entry.name.lowercase()
+                        if (eName.endsWith(".smc") || eName.endsWith(".sfc") || eName.endsWith(".fig")) return ConsoleType.SNES
+                        if (eName.endsWith(".nes") || eName.endsWith(".fds")) return ConsoleType.NES
+                        if (eName.endsWith(".gb") || eName.endsWith(".gbc")) return ConsoleType.GB
+                        if (eName.endsWith(".gba")) return ConsoleType.GBA
+                        if (eName.endsWith(".md") || eName.endsWith(".gen") || eName.endsWith(".smd")) return ConsoleType.GENESIS
+                        if (eName.endsWith(".z64") || eName.endsWith(".n64") || eName.endsWith(".v64")) return ConsoleType.N64
+                        if (eName.endsWith(".nds")) return ConsoleType.NDS
+                        count++
+                        entry = zis.nextEntry
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
+
+
+
+
+
+
+
+
+
+    fun createN64CartridgeCover(title: String): Bitmap {
+        val width = 360
+        val height = 270
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+
+        // Fondo degradado elegante gris oscuro / carbón N64
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, height.toFloat(),
+            intArrayOf(Color.parseColor("#2C2E38"), Color.parseColor("#17181F"), Color.parseColor("#0F1014")),
+            floatArrayOf(0f, 0.65f, 1.0f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 14f, 14f, bgPaint)
+
+        // Textura sutil de líneas diagonales retro
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#10FFFFFF")
+            strokeWidth = 1.5f
+        }
+        var lx = -height.toFloat()
+        while (lx < width + height) {
+            canvas.drawLine(lx, 0f, lx + height, height.toFloat(), linePaint)
+            lx += 18f
+        }
+
+        // Borde elegante de pegatina N64
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = Color.parseColor("#484C5C")
+        }
+        canvas.drawRoundRect(2f, 2f, width - 2f, height - 2f, 12f, 12f, borderPaint)
+
+        // Franja superior clásica roja Nintendo
+        val topBandH = 34f
+        val topBandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), 0f,
+                Color.parseColor("#D32F2F"), Color.parseColor("#B71C1C"),
+                Shader.TileMode.CLAMP
+            )
+        }
+        val topBandPath = Path().apply {
+            addRoundRect(RectF(3f, 3f, width - 3f, topBandH), floatArrayOf(10f, 10f, 10f, 10f, 0f, 0f, 0f, 0f), Path.Direction.CW)
+        }
+        canvas.drawPath(topBandPath, topBandPaint)
+
+        // Texto SISTEMA 64 en la franja superior
+        val n64TopPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 15f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(2f, 1f, 1f, Color.parseColor("#80000000"))
+        }
+        canvas.drawText("SISTEMA 64", width / 2f, 23f, n64TopPaint)
+
+        // Emblema icónico 3D "N" N64 en el centro
+        val nSize = 76f
+        val nLeft = (width - nSize) / 2f
+        val nTop = 50f
+        drawN64Emblem(canvas, nLeft, nTop, nSize)
+
+        // Título del juego formateado
+        val cleanTitle = title.replace(Regex("\\(.*\\)|\\[.*\\]"), "").trim()
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F5F5FA")
+            textSize = if (cleanTitle.length > 20) 17f else 21f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(4f, 2f, 2f, Color.parseColor("#DD000000"))
+        }
+
+        // Si el título es largo, partir en dos líneas
+        val words = cleanTitle.split(" ")
+        if (words.size > 2 && cleanTitle.length > 18) {
+            val mid = words.size / 2
+            val line1 = words.subList(0, mid).joinToString(" ")
+            val line2 = words.subList(mid, words.size).joinToString(" ")
+            canvas.drawText(line1, width / 2f, 172f, titlePaint)
+            canvas.drawText(line2, width / 2f, 198f, titlePaint)
+        } else {
+            canvas.drawText(cleanTitle, width / 2f, 185f, titlePaint)
+        }
+
+        // Franja inferior con sello oficial y código NUS
+        val bottomBandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#15161C")
+        }
+        val bottomRect = RectF(3f, height - 34f, width - 3f, height - 3f)
+        val bottomPath = Path().apply {
+            addRoundRect(bottomRect, floatArrayOf(0f, 0f, 0f, 0f, 10f, 10f, 10f, 10f), Path.Direction.CW)
+        }
+        canvas.drawPath(bottomPath, bottomBandPaint)
+
+        val bottomTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#8F94A6")
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.LEFT
+        }
+        canvas.drawText("SF64-SYS", 16f, height - 14f, bottomTextPaint)
+
+        val sealPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FFD54F")
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+        }
+        canvas.drawText("★ SISTEMA 64 SEAL", width - 16f, height - 14f, sealPaint)
+
+        return result
+    }
+
+    private fun drawN64Emblem(canvas: Canvas, x: Float, y: Float, size: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val w = size
+        val h = size
+        val cx = x + w / 2f
+        val cy = y + h / 2f
+
+        // Faceta Verde (Superior / Izquierda)
+        p.color = Color.parseColor("#00C853")
+        val pathGreen = Path().apply {
+            moveTo(cx, y + 4f)
+            lineTo(x + w * 0.88f, y + h * 0.26f)
+            lineTo(cx, y + h * 0.52f)
+            lineTo(x + w * 0.12f, y + h * 0.26f)
+            close()
+        }
+        canvas.drawPath(pathGreen, p)
+
+        // Faceta Azul (Inferior Izquierda)
+        p.color = Color.parseColor("#2979FF")
+        val pathBlue = Path().apply {
+            moveTo(x + w * 0.12f, y + h * 0.26f)
+            lineTo(cx, y + h * 0.52f)
+            lineTo(cx, y + h - 4f)
+            lineTo(x + w * 0.12f, y + h * 0.74f)
+            close()
+        }
+        canvas.drawPath(pathBlue, p)
+
+        // Faceta Roja (Inferior Derecha)
+        p.color = Color.parseColor("#FF1744")
+        val pathRed = Path().apply {
+            moveTo(cx, y + h * 0.52f)
+            lineTo(x + w * 0.88f, y + h * 0.26f)
+            lineTo(x + w * 0.88f, y + h * 0.74f)
+            lineTo(cx, y + h - 4f)
+            close()
+        }
+        canvas.drawPath(pathRed, p)
+
+        // Letra N en relieve central (Amarillo Dorado / Blanco)
+        val textN = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FFEA00")
+            textSize = size * 0.46f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(3f, 1f, 1f, Color.parseColor("#80000000"))
+        }
+        canvas.drawText("N", cx, cy + size * 0.16f, textN)
+    }
+
+    private const val KEY_FAVORITES = "favorite_games_crc_set"
+
+    fun isFavoriteGame(context: Context, console: ConsoleType, crc32: Long, title: String? = null): Boolean {
+        val prefs = getPrefs(context)
+        val set = prefs.getStringSet(KEY_FAVORITES, null) ?: return false
+        if (crc32 != 0L && set.contains("${console.id}_$crc32")) return true
+        if (!title.isNullOrBlank()) {
+            val titleKey = "${console.id}_title_${sanitizeKey(title)}"
+            if (set.contains(titleKey)) return true
+            val fakeCrc = title.hashCode().toLong() and 0xFFFFFFFFL
+            if (set.contains("${console.id}_$fakeCrc")) return true
+        }
+        return false
+    }
+
+    fun toggleFavoriteGame(context: Context, console: ConsoleType, crc32: Long, title: String? = null): Boolean {
+        val prefs = getPrefs(context)
+        val currentSet = prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet()
+        val set = HashSet(currentSet)
+        val crcKey = if (crc32 != 0L) "${console.id}_$crc32" else null
+        val titleKey = if (!title.isNullOrBlank()) "${console.id}_title_${sanitizeKey(title)}" else null
+        val fakeCrcKey = if (!title.isNullOrBlank()) "${console.id}_${title.hashCode().toLong() and 0xFFFFFFFFL}" else null
+
+        val isCurrentlyFav = (crcKey != null && set.contains(crcKey)) ||
+                (titleKey != null && set.contains(titleKey)) ||
+                (fakeCrcKey != null && set.contains(fakeCrcKey))
+
+        val isNowFav = if (isCurrentlyFav) {
+            if (crcKey != null) set.remove(crcKey)
+            if (titleKey != null) set.remove(titleKey)
+            if (fakeCrcKey != null) set.remove(fakeCrcKey)
+            false
+        } else {
+            if (crcKey != null) set.add(crcKey)
+            if (titleKey != null) set.add(titleKey)
+            true
+        }
+        prefs.edit().putStringSet(KEY_FAVORITES, HashSet(set)).commit()
+        clearCache()
+        return isNowFav
+    }
+
+    fun isGoldThemeActive(context: Context, console: ConsoleType): Boolean {
+        // Compatibilidad: la skin ya no fuerza oro, el oro es para favoritos
+        return false
+    }
+
+    fun getCachedBitmap(crc32: Long, title: String?, console: ConsoleType, targetWidth: Int = 450, isGold: Boolean = false): Bitmap? {
+        val cacheKey = "${console.id}_${crc32}_${sanitizeKey(title)}_${targetWidth}_gold$isGold"
+        val cached = cartridgeCache.get(cacheKey)
+        return if (cached != null && !cached.isRecycled) cached else null
+    }
+
+    fun getCachedBitmap(context: Context, crc32: Long, title: String?, console: ConsoleType, targetWidth: Int = 450): Bitmap? {
+        val isGold = isFavoriteGame(context, console, crc32, title)
+        return getCachedBitmap(crc32, title, console, targetWidth, isGold)
+    }
+
+    fun getCartridgeBitmap(
+        context: Context,
+        crc32: Long,
+        title: String? = null,
+        console: ConsoleType = ConsoleType.SNES,
+        targetWidth: Int = 500,
+        forceGold: Boolean? = null
+    ): Bitmap {
+        val isGold = forceGold ?: isFavoriteGame(context, console, crc32, title)
+        val cacheKey = "${console.id}_${crc32}_${sanitizeKey(title)}_${targetWidth}_gold$isGold"
+        cartridgeCache.get(cacheKey)?.let { if (!it.isRecycled) return it }
+
+        val defRes = if (isGold) console.cartridgeGoldDefaultDrawable else console.cartridgeDefaultDrawable
+        var coverFile = findCoverFile(context, crc32, title)
+        if (coverFile == null) {
+            val opt = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val raw = BitmapFactory.decodeResource(context.resources, defRes, opt)
+                ?: return Bitmap.createBitmap(targetWidth, (targetWidth * 0.65f).toInt(), Bitmap.Config.RGB_565)
+            val scaledH = (raw.height * targetWidth) / raw.width
+            val res = Bitmap.createScaledBitmap(raw, targetWidth, scaledH, true)
+            if (res != raw) raw.recycle()
+
+            val illuminated = Bitmap.createBitmap(targetWidth, scaledH, Bitmap.Config.ARGB_8888)
+            val c = Canvas(illuminated)
+            val cm = ColorMatrix(floatArrayOf(
+                0.92f, 0f, 0f, 0f, 18f,
+                0f, 0.92f, 0f, 0f, 18f,
+                0f, 0f, 0.92f, 0f, 18f,
+                0f, 0f, 0f, 1f, 0f
+            ))
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = ColorMatrixColorFilter(cm)
+            }
+            c.drawBitmap(res, 0f, 0f, p)
+            res.recycle()
+            cartridgeCache.put(cacheKey, illuminated)
+            return illuminated
+        }
+
+        // Cartucho base (oro si es favorito, o estándar) + portada del juego
+        val opt = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val baseRaw = BitmapFactory.decodeResource(context.resources, defRes, opt)
+            ?: return Bitmap.createBitmap(targetWidth, (targetWidth * 0.65f).toInt(), Bitmap.Config.RGB_565)
+        val scaledH = (baseRaw.height * targetWidth) / baseRaw.width
+        val result = Bitmap.createBitmap(targetWidth, scaledH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+
+        // Filtro de iluminación suave: suaviza trazos negros profundos y eleva el brillo sin quemar
+        val cm = ColorMatrix(floatArrayOf(
+            0.92f, 0f, 0f, 0f, 18f,
+            0f, 0.92f, 0f, 0f, 18f,
+            0f, 0f, 0.92f, 0f, 18f,
+            0f, 0f, 0f, 1f, 0f
+        ))
+        val cartridgePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(cm)
+        }
+
+        val baseScaled = Bitmap.createScaledBitmap(baseRaw, targetWidth, scaledH, true)
+        canvas.drawBitmap(baseScaled, 0f, 0f, cartridgePaint)
+        if (baseScaled != result) baseScaled.recycle()
+        baseRaw.recycle()
+
+        try {
+            val coverBmp = BitmapFactory.decodeFile(coverFile.absolutePath)
+            if (coverBmp != null) {
+                val coords = console.chromaCoords
+                val left = targetWidth * coords[0]
+                val top = scaledH * coords[1]
+                val right = targetWidth * coords[2]
+                val bottom = scaledH * coords[3]
+
+                val dstRect = RectF(left, top, right, bottom)
+                // Micro-sangrado de 1.5px hacia afuera para encajar con el bisel del cartucho sin dejar bordes
+                dstRect.inset(-1.5f, -1.5f)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+                canvas.save()
+                if (console == ConsoleType.PSX) {
+                    val cx = targetWidth * 0.4989f
+                    val cy = scaledH * 0.4989f
+                    val outerR = targetWidth * 0.4545f
+                    val innerR = targetWidth * 0.1565f
+                    val discPath = Path().apply {
+                        fillType = Path.FillType.EVEN_ODD
+                        addCircle(cx, cy, outerR, Path.Direction.CW)
+                        addCircle(cx, cy, innerR, Path.Direction.CW)
+                    }
+                    canvas.clipPath(discPath)
+                    canvas.clipRect(0f, scaledH * 0.2590f, targetWidth.toFloat(), scaledH.toFloat())
+                    val coverRect = RectF(cx - outerR, cy - outerR, cx + outerR, cy + outerR)
+                    canvas.drawBitmap(coverBmp, null, coverRect, paint)
+                } else if (console == ConsoleType.NDS) {
+                    val cornerR = dstRect.width() * 0.035f
+                    val notchW = dstRect.width() * 0.145f
+                    val notchH = dstRect.height() * 0.115f
+                    val ndsPath = Path().apply {
+                        moveTo(dstRect.left + cornerR, dstRect.top)
+                        lineTo(dstRect.right - cornerR, dstRect.top)
+                        quadTo(dstRect.right, dstRect.top, dstRect.right, dstRect.top + cornerR)
+                        lineTo(dstRect.right, dstRect.bottom - cornerR)
+                        quadTo(dstRect.right, dstRect.bottom, dstRect.right - cornerR, dstRect.bottom)
+                        lineTo(dstRect.left + notchW, dstRect.bottom)
+                        lineTo(dstRect.left, dstRect.bottom - notchH)
+                        lineTo(dstRect.left, dstRect.top + cornerR)
+                        quadTo(dstRect.left, dstRect.top, dstRect.left + cornerR, dstRect.top)
+                        close()
+                    }
+                    canvas.clipPath(ndsPath)
+                    canvas.drawBitmap(coverBmp, null, dstRect, paint)
+                } else {
+                    canvas.drawBitmap(coverBmp, null, dstRect, paint)
+                }
+                canvas.restore()
+                coverBmp.recycle()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+
+        cartridgeCache.put(cacheKey, result)
+        return result
+    }
+
+    // Persistencia y escaneo de carpeta general de ROMs y por consola
+    fun setMasterFolderUri(context: Context, uri: Uri) {
+        val prefs = getPrefs(context)
+        prefs.edit().putString(KEY_MASTER_FOLDER_URI, uri.toString()).commit()
+        try {
+            val masterDoc = DocumentFile.fromTreeUri(context, uri)
+            if (masterDoc != null && masterDoc.exists() && masterDoc.canWrite()) {
+                val savesDir = masterDoc.findFile("saves")?.takeIf { it.isDirectory }
+                    ?: masterDoc.createDirectory("saves")
+                if (savesDir != null && savesDir.exists()) {
+                    for (c in ConsoleType.entries) {
+                        val sub = savesDir.findFile(c.id)
+                        if (sub == null || !sub.isDirectory) {
+                            savesDir.createDirectory(c.id)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun getMasterFolderUri(context: Context): Uri? {
+        val prefs = getPrefs(context)
+        val str = prefs.getString(KEY_MASTER_FOLDER_URI, null)
+        return if (str != null) Uri.parse(str) else null
+    }
+
+    fun setSavedFolderUri(context: Context, console: ConsoleType, uri: Uri) {
+        val prefs = getPrefs(context)
+        prefs.edit().putString("${KEY_FOLDER_URI}_${console.id}", uri.toString()).commit()
+        ensureSavesFolder(context, console)
+    }
+
+    fun getSavedFolderUri(context: Context, console: ConsoleType): Uri? {
+        val prefs = getPrefs(context)
+        val str = prefs.getString("${KEY_FOLDER_URI}_${console.id}", null)
+            ?: if (console == ConsoleType.SNES) prefs.getString(KEY_FOLDER_URI, null) else null
+        return if (str != null) Uri.parse(str) else getMasterFolderUri(context)
+    }
+
+    fun scanMasterFolderForRoms(context: Context, masterUri: Uri): List<GameCartridge> {
+        val list = mutableListOf<GameCartridge>()
+        val savedGames = getSavedGames(context)
+        val savedByUri = savedGames.associateBy { it.uriString }
+        val savedByClean = savedGames.associateBy { "${it.console.id}_${sanitizeKey(it.title)}" }
+
+        val extMap = mutableMapOf<String, ConsoleType>()
+        for (c in ConsoleType.entries) {
+            for (ext in c.extensions) {
+                extMap[ext.lowercase()] = c
+            }
+        }
+
+        try {
+            val rootDoc = DocumentFile.fromTreeUri(context, masterUri) ?: return emptyList()
+
+            fun scanDir(dir: DocumentFile, depth: Int) {
+                if (depth > 5) return
+                val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
+                for (f in children) {
+                    if (f.isDirectory) {
+                        val dName = f.name?.lowercase()?.trim() ?: ""
+                        if (dName == "saves" || dName.startsWith(".")) continue
+                        if (dName == "bios" || dName == "firmware" || dName == "system") continue
+                        scanDir(f, depth + 1)
+                    } else {
+                        val name = f.name ?: continue
+                        val lower = name.lowercase().trim()
+                        val matchedConsole = if (lower.endsWith(".zip") || lower.endsWith(".7z")) {
+                            detectZipConsole(context, f.uri) ?: continue
+                        } else {
+                            extMap.entries.firstOrNull { lower.endsWith(it.key) }?.value ?: continue
+                        }
+
+                        // Filtro inteligente para excluir BIOS, firmwares, audio tracks y archivos que no son PSX
+                        if (matchedConsole == ConsoleType.PSX && !isValidPsxRomFile(f, name, lower)) {
+                            continue
+                        }
+
+                        val cleanTitle = name.substringBeforeLast(".")
+                            .replace("_", " ")
+                            .replace(Regex("\\[.*?\\]|\\(.*?\\)"), "")
+                            .trim()
+
+                        val uriStr = f.uri.toString()
+                        val sanitized = sanitizeKey(cleanTitle)
+
+                        val known = savedByUri[uriStr] ?: savedByClean["${matchedConsole.id}_$sanitized"]
+                        val titleCrc = (cleanTitle.hashCode().toLong() and 0xFFFFFFFFL)
+                        val crc = if (matchedConsole == ConsoleType.PSX) titleCrc else (known?.crc32 ?: titleCrc)
+
+                        if (matchedConsole == ConsoleType.NDS) {
+                            val prefs = getPrefs(context)
+                            val v = prefs.getInt("nds_cover_version_${crc}", 0)
+                            val existing = findCoverFile(context, crc, cleanTitle)
+                            if (existing == null || v < 3) {
+                                val icon = extractNdsIcon(context, f.uri)
+                                if (icon != null) {
+                                    val cover = createNdsCartridgeCover(icon, cleanTitle)
+                                    saveCoverBitmap(context, crc, cleanTitle, cover)
+                                    prefs.edit().putInt("nds_cover_version_${crc}", 3).commit()
+                                    cover.recycle()
+                                    icon.recycle()
+                                }
+                            }
+                        }
+
+                        list.add(GameCartridge(uriStr, cleanTitle, crc, matchedConsole))
+                    }
+                }
+            }
+
+            scanDir(rootDoc, 0)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    fun scanFolderForRoms(context: Context, folderUri: Uri, console: ConsoleType): List<GameCartridge> {
+        val list = mutableListOf<GameCartridge>()
+        val savedGames = getSavedGames(context).filter { it.console == console }
+        val savedByUri = savedGames.associateBy { it.uriString }
+        val savedByClean = savedGames.associateBy { sanitizeKey(it.title) }
+
+        try {
+            val rootDoc = DocumentFile.fromTreeUri(context, folderUri) ?: return emptyList()
+            val allowedExts = console.extensions
+
+            fun scanDir(dir: DocumentFile, depth: Int) {
+                if (depth > 5) return
+                val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
+                for (f in children) {
+                    if (f.isDirectory) {
+                        val dName = f.name?.lowercase()?.trim() ?: ""
+                        if (dName == "saves" || dName.startsWith(".")) continue
+                        if (dName == "bios" || dName == "firmware" || dName == "system") continue
+                        scanDir(f, depth + 1)
+                    } else {
+                        val name = f.name ?: continue
+                        val lower = name.lowercase().trim()
+                        if (allowedExts.any { lower.endsWith(it) }) {
+                            if (console == ConsoleType.PSX && !isValidPsxRomFile(f, name, lower)) {
+                                continue
+                            }
+                            val cleanTitle = name.substringBeforeLast(".")
+                                .replace("_", " ")
+                                .replace(Regex("\\[.*?\\]|\\(.*?\\)"), "")
+                                .trim()
+
+                            val uriStr = f.uri.toString()
+                            val sanitized = sanitizeKey(cleanTitle)
+
+                            val known = savedByUri[uriStr] ?: savedByClean[sanitized]
+                            val titleCrc = (cleanTitle.hashCode().toLong() and 0xFFFFFFFFL)
+                            // En PSX forzar CRC derivado del título para prevenir colisiones históricas del archivo .cue temporal
+                            val crc = if (console == ConsoleType.PSX) titleCrc else (known?.crc32 ?: titleCrc)
+
+                            if (console == ConsoleType.NDS) {
+                                val prefs = getPrefs(context)
+                                val v = prefs.getInt("nds_cover_version_${crc}", 0)
+                                val existing = findCoverFile(context, crc, cleanTitle)
+                                if (existing == null || v < 3) {
+                                    val icon = extractNdsIcon(context, f.uri)
+                                    if (icon != null) {
+                                        val cover = createNdsCartridgeCover(icon, cleanTitle)
+                                        saveCoverBitmap(context, crc, cleanTitle, cover)
+                                        prefs.edit().putInt("nds_cover_version_${crc}", 3).commit()
+                                        cover.recycle()
+                                        icon.recycle()
+                                    }
+                                }
+                            }
+
+                            list.add(GameCartridge(uriStr, cleanTitle, crc, console))
+                        }
+                    }
+                }
+            }
+
+            scanDir(rootDoc, 0)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    fun setLibraryGames(context: Context, games: List<GameCartridge>) {
+        val prefs = getPrefs(context)
+        val favSet = HashSet(prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet())
+        val seen = mutableSetOf<String>()
+        val jsonArray = JSONArray()
+        for (g in games) {
+            val key = "${g.console.id}_${g.uriString}"
+            if (seen.add(key)) {
+                val obj = JSONObject().apply {
+                    put("uri", g.uriString)
+                    put("title", g.title)
+                    put("crc32", g.crc32)
+                    put("console", g.console.id)
+                }
+                jsonArray.put(obj)
+                if (isFavoriteGame(context, g.console, g.crc32, g.title)) {
+                    favSet.add("${g.console.id}_${g.crc32}")
+                    favSet.add("${g.console.id}_title_${sanitizeKey(g.title)}")
+                }
+            }
+        }
+        prefs.edit()
+            .putString(KEY_GAMES, jsonArray.toString())
+            .putStringSet(KEY_FAVORITES, favSet)
+            .commit()
+    }
+
+    fun addGamesToLibrary(context: Context, newGames: List<GameCartridge>) {
+        if (newGames.isEmpty()) return
+        val list = getSavedGames(context).toMutableList()
+        val prefs = getPrefs(context)
+        val favSet = HashSet(prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet())
+        var favModified = false
+
+        val existingKeys = mutableSetOf<String>()
+        val resultList = mutableListOf<GameCartridge>()
+
+        for (g in newGames) {
+            val key = "${g.console.id}_${g.uriString}"
+            if (existingKeys.add(key)) {
+                resultList.add(g)
+                if (isFavoriteGame(context, g.console, g.crc32, g.title)) {
+                    val crcKey = "${g.console.id}_${g.crc32}"
+                    val titleKey = "${g.console.id}_title_${sanitizeKey(g.title)}"
+                    favSet.add(crcKey)
+                    favSet.add(titleKey)
+                    favModified = true
+                }
+            }
+        }
+
+        for (g in list) {
+            val key = "${g.console.id}_${g.uriString}"
+            if (existingKeys.add(key)) {
+                resultList.add(g)
+            }
+        }
+
+        if (favModified) {
+            prefs.edit().putStringSet(KEY_FAVORITES, favSet).commit()
+        }
+
+        val jsonArray = JSONArray()
+        for (g in resultList) {
+            val obj = JSONObject().apply {
+                put("uri", g.uriString)
+                put("title", g.title)
+                put("crc32", g.crc32)
+                put("console", g.console.id)
+            }
+            jsonArray.put(obj)
+        }
+        prefs.edit().putString(KEY_GAMES, jsonArray.toString()).commit()
+    }
+
+    fun addGameToLibrary(context: Context, game: GameCartridge) {
+        if (game.console == ConsoleType.NDS && !hasCover(context, game.crc32, game.title)) {
+            try {
+                val uri = Uri.parse(game.uriString)
+                val icon = extractNdsIcon(context, uri)
+                if (icon != null) {
+                    val cover = createNdsCartridgeCover(icon, game.title)
+                    saveCoverBitmap(context, game.crc32, game.title, cover)
+                    cover.recycle()
+                    icon.recycle()
+                }
+            } catch (_: Exception) {}
+        }
+
+        val list = getSavedGames(context).toMutableList()
+        list.removeAll { (it.crc32 == game.crc32 || it.uriString == game.uriString) && it.console == game.console }
+        list.add(0, game)
+
+        val prefs = getPrefs(context)
+
+        // Si el juego estaba marcado como favorito por título o CRC previo, asegurar que su CRC real también quede en favoritos
+        if (isFavoriteGame(context, game.console, game.crc32, game.title)) {
+            val favSet = HashSet(prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet())
+            val crcKey = "${game.console.id}_${game.crc32}"
+            val titleKey = "${game.console.id}_title_${sanitizeKey(game.title)}"
+            favSet.add(crcKey)
+            favSet.add(titleKey)
+            prefs.edit().putStringSet(KEY_FAVORITES, favSet).commit()
+        }
+
+        val jsonArray = JSONArray()
+        for (g in list) {
+            val obj = JSONObject().apply {
+                put("uri", g.uriString)
+                put("title", g.title)
+                put("crc32", g.crc32)
+                put("console", g.console.id)
+            }
+            jsonArray.put(obj)
+        }
+        prefs.edit().putString(KEY_GAMES, jsonArray.toString()).commit()
+    }
+
+    fun getSavedGames(context: Context): List<GameCartridge> {
+        val prefs = getPrefs(context)
+        val jsonStr = prefs.getString(KEY_GAMES, null) ?: return emptyList()
+        val list = mutableListOf<GameCartridge>()
+        try {
+            val array = JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                val consoleId = obj.optString("console", "snes")
+                val console = ConsoleType.fromId(consoleId)
+                val title = obj.getString("title")
+                if (console == ConsoleType.PSX && isBogusPsxTitle(title)) {
+                    continue
+                }
+                list.add(
+                    GameCartridge(
+                        obj.getString("uri"),
+                        title,
+                        obj.getLong("crc32"),
+                        console
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    private const val KEY_RECENT_GAMES = "recent_played_games"
+    private const val KEY_RECOMMENDED_DATE = "recommended_games_date"
+    private const val KEY_RECOMMENDED_GAMES = "recommended_games_list"
+
+    fun recordRecentGame(context: Context, game: GameCartridge) {
+        val list = getRecentGames(context).toMutableList()
+        list.removeAll { it.uriString == game.uriString || (it.crc32 == game.crc32 && it.console == game.console) }
+        list.add(0, game)
+        while (list.size > 9) {
+            list.removeAt(list.size - 1)
+        }
+        val prefs = getPrefs(context)
+        val arr = JSONArray()
+        for (g in list) {
+            val obj = JSONObject().apply {
+                put("uri", g.uriString)
+                put("title", g.title)
+                put("crc32", g.crc32)
+                put("console", g.console.id)
+            }
+            arr.put(obj)
+        }
+        prefs.edit().putString(KEY_RECENT_GAMES, arr.toString()).commit()
+    }
+
+    fun getRecentGames(context: Context): List<GameCartridge> {
+        val prefs = getPrefs(context)
+        val jsonStr = prefs.getString(KEY_RECENT_GAMES, null) ?: return emptyList()
+        val list = mutableListOf<GameCartridge>()
+        return try {
+            val array = JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                val console = ConsoleType.fromId(obj.optString("console", "snes"))
+                list.add(GameCartridge(obj.getString("uri"), obj.getString("title"), obj.getLong("crc32"), console))
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun getDailyRecommendations(context: Context): List<GameCartridge> {
+        val prefs = getPrefs(context)
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        val savedDate = prefs.getString(KEY_RECOMMENDED_DATE, null)
+        val savedListJson = prefs.getString(KEY_RECOMMENDED_GAMES, null)
+
+        if (todayStr == savedDate && !savedListJson.isNullOrBlank()) {
+            try {
+                val array = JSONArray(savedListJson)
+                val list = mutableListOf<GameCartridge>()
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val console = ConsoleType.fromId(obj.optString("console", "snes"))
+                    list.add(GameCartridge(obj.getString("uri"), obj.getString("title"), obj.getLong("crc32"), console))
+                }
+                if (list.isNotEmpty()) return list
+            } catch (_: Exception) {}
+        }
+
+        // Generate recommendations for today
+        val allGames = getSavedGames(context)
+        if (allGames.isEmpty()) return emptyList()
+
+        val rand = java.util.Random(todayStr.hashCode().toLong())
+        val shuffled = allGames.shuffled(rand)
+        val picked = shuffled.take(9)
+
+        val arr = JSONArray()
+        for (g in picked) {
+            val obj = JSONObject().apply {
+                put("uri", g.uriString)
+                put("title", g.title)
+                put("crc32", g.crc32)
+                put("console", g.console.id)
+            }
+            arr.put(obj)
+        }
+        prefs.edit()
+            .putString(KEY_RECOMMENDED_DATE, todayStr)
+            .putString(KEY_RECOMMENDED_GAMES, arr.toString())
+            .commit()
+
+        return picked
+    }
+
+    fun searchAllGames(context: Context, query: String): List<GameCartridge> {
+        val cleanQuery = query.trim().lowercase()
+        if (cleanQuery.isEmpty()) return emptyList()
+        val all = getSavedGames(context)
+        return all.filter { it.title.lowercase().contains(cleanQuery) }
+    }
+}

@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Engrane Retro Pixel Art -->
+    <path
+        android:fillColor="#334155"
+        android:pathData="M9,2h6v3H9V2z M9,19h6v3H9V19z M2,9h3v6H2V9z M19,9h3v6h-3V9z M5,5h3v3H5V5z M16,5h3v3h-3V5z M5,16h3v3H5V16z M16,16h3v3h-3V16z M7,7h10v10H7V7z" />
+    <!-- Hueco central del engrane -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,10h4v4h-4V10z" />
+</vector>

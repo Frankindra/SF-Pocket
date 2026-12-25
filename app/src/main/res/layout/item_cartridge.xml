@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="104dp"
+    android:layout_margin="3.5dp"
+    android:background="@drawable/bg_3ds_square_card"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground">
+
+    <!-- Cartucho o Disco que llena la tarjeta -->
+    <ImageView
+        android:id="@+id/imgCartridge"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center"
+        android:adjustViewBounds="true"
+        android:padding="5dp"
+        android:scaleType="fitCenter" />
+
+    <ProgressBar
+        android:id="@+id/progressCartridgeLoading"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="#2563EB"
+        android:visibility="gone" />
+
+    <!-- Título flotante encima del cartucho en letras claras retro -->
+    <TextView
+        android:id="@+id/txtCartridgeTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginHorizontal="4dp"
+        android:layout_marginBottom="4.5dp"
+        android:background="@drawable/bg_game_title_overlay"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="5dp"
+        android:paddingVertical="2dp"
+        android:shadowColor="#CC000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="2"
+        android:textColor="#F8FAFC"
+        android:textSize="8.5sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/txtCartridgePlaytime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
+</FrameLayout>

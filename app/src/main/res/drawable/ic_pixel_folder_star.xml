@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="28"
+    android:viewportHeight="28">
+    <path
+        android:fillColor="#D97706"
+        android:pathData="M3,6 h8 v2 h14 v15 h-22 z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M5,10 h18 v9 h-18 z" />
+    <!-- Estrella pixel art interna -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M13,11 h2 v2 h-2 z M11,13 h6 v2 h-6 z M12,15 h4 v2 h-4 z M11,17 h2 v1 h-2 z M15,17 h2 v1 h-2 z" />
+</vector>

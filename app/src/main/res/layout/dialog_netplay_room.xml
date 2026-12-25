@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_pocket_dialog"
+    android:fillViewport="true">
+
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <!-- Header con Icono y Título -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:src="@drawable/ic_pocket_link"
+            app:tint="#00E5FF" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/txtNetplayDialogTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="Sala Wi-Fi (Multijugador)"
+                android:textColor="#FFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtNetplayDialogSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Conexión en la misma red Wi-Fi mediante PIN"
+                android:textColor="#88FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btnNetplayClose"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#FFFFFF"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginVertical="14dp"
+        android:background="#22FFFFFF" />
+
+    <!-- Selector de Modo: Anfitrión / Invitado -->
+    <LinearLayout
+        android:id="@+id/layoutTabContainer"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:background="#15202B"
+        android:orientation="horizontal"
+        android:padding="3dp">
+
+        <TextView
+            android:id="@+id/tabCreateRoom"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_link_option_card"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="Crear Sala (Anfitrión)"
+            android:textColor="#00E5FF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tabJoinRoom"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="Unirse a Sala (PIN)"
+            android:textColor="#88FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Contenedor Modo 1: Crear Sala (Host) -->
+    <LinearLayout
+        android:id="@+id/panelCreateRoom"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:orientation="vertical"
+        android:visibility="visible">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="CÓDIGO PIN DE LA SALA"
+            android:textColor="#88FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <!-- Tarjeta con PIN destacado -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_link_option_card"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="14dp">
+
+            <TextView
+                android:id="@+id/txtHostPinCode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:letterSpacing="0.25"
+                android:lines="1"
+                android:maxLines="1"
+                android:scrollHorizontally="false"
+                android:singleLine="true"
+                android:text="0000"
+                android:textColor="#00E5FF"
+                android:textSize="32sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:text="Indica este PIN a tus amigos para que se unan"
+                android:textColor="#B0BEC5"
+                android:textSize="12.5sp" />
+        </LinearLayout>
+
+        <!-- Estado / Pulso -->
+        <TextView
+            android:id="@+id/txtHostStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:text="● Esperando a que tus amigos ingresen el PIN..."
+            android:textColor="#00E676"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txtHostNotice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center"
+            android:text="Asegúrate de que ambos teléfonos estén en la misma red Wi-Fi."
+            android:textColor="#78909C"
+            android:textSize="11.5sp" />
+
+        <Button
+            android:id="@+id/btnCancelHost"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_link_option_card"
+            android:text="Cancelar Sala"
+            android:textAllCaps="false"
+            android:textColor="#FF5252"
+            android:textSize="13.5sp" />
+    </LinearLayout>
+
+    <!-- Contenedor Modo 2: Unirse a Sala (Client) -->
+    <LinearLayout
+        android:id="@+id/panelJoinRoom"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="INGRESA EL PIN DEL ANFITRIÓN"
+            android:textColor="#88FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <!-- Caja de entrada de PIN de 4 dígitos -->
+        <EditText
+            android:id="@+id/editClientPin"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_link_option_card"
+            android:digits="0123456789"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:hint="• • • •"
+            android:imeOptions="actionDone"
+            android:inputType="number"
+            android:letterSpacing="0.25"
+            android:lines="1"
+            android:maxLength="4"
+            android:maxLines="1"
+            android:scrollHorizontally="false"
+            android:singleLine="true"
+            android:textColor="#00E5FF"
+            android:textColorHint="#33FFFFFF"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <!-- Estado / Mensaje de búsqueda -->
+        <TextView
+            android:id="@+id/txtClientStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:text="Asegúrate de estar en la misma red Wi-Fi del Anfitrión"
+            android:textColor="#B0BEC5"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnConnectClient"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_link_option_card"
+            android:text="Conectar a Sala"
+            android:textAllCaps="false"
+            android:textColor="#00E5FF"
+            android:textSize="14.5sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnCancelClient"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="8dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="Cancelar"
+            android:textAllCaps="false"
+            android:textColor="#88FFFFFF"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+</LinearLayout>
+</ScrollView>

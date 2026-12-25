@@ -1,0 +1,1055 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layout_gravity="center"
+    android:background="@drawable/bg_pocket_dialog"
+    android:elevation="16dp"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <!-- Encabezado Principal Retro + Conmutador de Vista Adaptativa -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="6dp">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:contentDescription="PK-Vault"
+            android:src="@drawable/ic_pocket_pkvault" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="@string/pkv_title"
+                android:textColor="#F4F7FB"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtVaultSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="@string/pkv_subtitle"
+                android:textColor="#9BA8BF"
+                android:textSize="9.5sp" />
+        </LinearLayout>
+
+        <!-- Botones de Modo de Vista para adaptarse a cualquier pantalla -->
+        <Button
+            android:id="@+id/btnViewModeToggle"
+            style="@style/Widget.AppCompat.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:background="#252532"
+            android:backgroundTint="@null"
+            app:backgroundTint="@null"
+            android:fontFamily="monospace"
+            android:minWidth="0dp"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="0dp"
+            android:text="@string/pkv_view_dual"
+            android:textColor="#00E5FF"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnClosePkVault"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="X"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#33FFFFFF" />
+
+    <!-- Selector de Cartucho / Partida -->
+    <LinearLayout
+        android:id="@+id/layoutCartridgeSelectorRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingVertical="5dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="@string/pkv_cartridge_label"
+            android:textColor="#FF8A00"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spinnerCartridges"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="#141923"
+            android:minHeight="34dp"
+            android:spinnerMode="dropdown" />
+    </LinearLayout>
+
+    <!-- Contenedor Principal Scrollable adaptable a Vertical y Horizontal -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Fila de Paneles: Juego (Izq) y Banco (Der) -->
+            <LinearLayout
+                android:id="@+id/layoutDualBoxesContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <!-- Panel Izquierdo: Partida del Juego -->
+                <LinearLayout
+                    android:id="@+id/panelGameBox"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="3dp"
+                    android:layout_weight="1"
+                    android:background="#141923"
+                    android:orientation="vertical"
+                    android:padding="5dp">
+
+                    <!-- Cabecera de Caja de Juego -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnGameBoxPrev"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="30dp"
+                            android:layout_height="28dp"
+                            android:background="#22222E"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="&lt;"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtGameBoxTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="monospace"
+                            android:gravity="center"
+                            android:text="JUEGO: CAJA 1"
+                            android:textColor="#00E5FF"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnGameBoxNext"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="30dp"
+                            android:layout_height="28dp"
+                            android:background="#22222E"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="&gt;"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Grid de 30 slots del juego (6 columnas) -->
+                    <GridView
+                        android:id="@+id/gridGameSlots"
+                        android:layout_width="match_parent"
+                        android:layout_height="225dp"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:horizontalSpacing="2dp"
+                        android:numColumns="6"
+                        android:stretchMode="columnWidth"
+                        android:verticalSpacing="2dp" />
+                </LinearLayout>
+
+                <!-- Panel Derecho: PK-Vault (Banco Local) -->
+                <LinearLayout
+                    android:id="@+id/panelVaultBox"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:layout_weight="1"
+                    android:background="#141923"
+                    android:orientation="vertical"
+                    android:padding="5dp">
+
+                    <!-- Cabecera de Caja de Vault -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnVaultBoxPrev"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="30dp"
+                            android:layout_height="28dp"
+                            android:background="#22222E"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="&lt;"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtVaultBoxTitle"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="monospace"
+                            android:gravity="center"
+                            android:text="BÓVEDA: CAJA 1"
+                            android:textColor="#00E676"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnVaultBoxNext"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="30dp"
+                            android:layout_height="28dp"
+                            android:background="#22222E"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="&gt;"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Grid de 30 slots del banco (6 columnas) -->
+                    <GridView
+                        android:id="@+id/gridVaultSlots"
+                        android:layout_width="match_parent"
+                        android:layout_height="225dp"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:horizontalSpacing="2dp"
+                        android:numColumns="6"
+                        android:stretchMode="columnWidth"
+                        android:verticalSpacing="2dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Botones de Acción de Transferencia (Siempre visibles, seguros con candado cerrado) -->
+            <LinearLayout
+                android:id="@+id/layoutTransferActionsRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnDepositToVault"
+                    style="@style/Widget.AppCompat.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:background="#1E3A20"
+                    android:backgroundTint="@null"
+                    app:backgroundTint="@null"
+                    android:fontFamily="monospace"
+                    android:text="@string/pkv_deposit"
+                    android:textColor="#00E676"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnWithdrawFromVault"
+                    style="@style/Widget.AppCompat.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:background="#1A2B3C"
+                    android:backgroundTint="@null"
+                    app:backgroundTint="@null"
+                    android:fontFamily="monospace"
+                    android:text="@string/pkv_withdraw"
+                    android:textColor="#00E5FF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Barra de Gestión Avanzada en Bóveda (SOLO VISIBLE CON CANDADO DESBLOQUEADO) -->
+            <LinearLayout
+                android:id="@+id/layoutVaultSpecialActions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/btnCloneToVault"
+                    style="@style/Widget.AppCompat.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="3dp"
+                    android:layout_weight="1"
+                    android:background="#1B3A4B"
+                    android:backgroundTint="@null"
+                    app:backgroundTint="@null"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="4dp"
+                    android:text="@string/pkv_copy_vault"
+                    android:textColor="#80D8FF"
+                    android:textSize="9sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnCreateInVault"
+                    style="@style/Widget.AppCompat.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:layout_weight="1"
+                    android:background="#1B3B2B"
+                    android:backgroundTint="@null"
+                    app:backgroundTint="@null"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="4dp"
+                    android:text="@string/pkv_create_vault"
+                    android:textColor="#00E676"
+                    android:textSize="9sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnDeleteFromVault"
+                    style="@style/Widget.AppCompat.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="34dp"
+                    android:layout_marginStart="3dp"
+                    android:layout_weight="1"
+                    android:background="#3B1B1B"
+                    android:backgroundTint="@null"
+                    app:backgroundTint="@null"
+                    android:fontFamily="monospace"
+                    android:paddingHorizontal="4dp"
+                    android:text="BORRAR DE BÓVEDA"
+                    android:textColor="#FF8A80"
+                    android:textSize="9sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Inspector + Semáforo de Legalidad + Candado de Modo Editor -->
+            <LinearLayout
+                android:id="@+id/layoutMonsterInspector"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="#1A1A22"
+                android:orientation="vertical"
+                android:padding="8dp">
+
+                <!-- Fila Superior del Inspector: Badge + Datos + Botón Candado Vectorial -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/imgInspectorBadge"
+                        android:layout_width="62dp"
+                        android:layout_height="62dp"
+                        android:contentDescription="Ficha de Criatura"
+                        android:scaleType="fitCenter" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txtInspectorTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:text="SELECCIONA UNA CRIATURA"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtInspectorTrainer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:text="OT: --- | ID: --- | Naturaleza: ---"
+                            android:textColor="#AAAAAA"
+                            android:textSize="9.5sp" />
+
+                        <TextView
+                            android:id="@+id/txtInspectorStats"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:text="IVs: HP:-- ATK:-- DEF:-- SPD:-- SPA:-- SPD:--"
+                            android:textColor="#FFAA00"
+                            android:textSize="9.5sp" />
+
+                        <TextView
+                            android:id="@+id/txtInspectorMoves"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:text="Objeto: Ninguno | Ball: Poké Ball"
+                            android:textColor="#80D8FF"
+                            android:textSize="9.5sp" />
+                    </LinearLayout>
+
+                    <!-- Botón Candado Vectorial para Desbloquear/Bloquear Edición -->
+                    <LinearLayout
+                        android:id="@+id/btnToggleEditLock"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="#262634"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="6dp">
+
+                        <ImageView
+                            android:id="@+id/imgEditLockIcon"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="Candado Editor"
+                            android:src="@drawable/ic_pkvault_lock_closed" />
+
+                        <TextView
+                            android:id="@+id/txtEditLockLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="monospace"
+                            android:text="BLOQUEADO"
+                            android:textColor="#B0BEC5"
+                            android:textSize="8.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Barra de Semáforo de Legalidad y Legitimidad -->
+                <LinearLayout
+                    android:id="@+id/layoutLegalityBanner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="#121218"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="6dp">
+
+                    <ImageView
+                        android:id="@+id/imgLegalitySemaphore"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="Semáforo de Legalidad"
+                        android:src="@drawable/ic_pkvault_semaphore_green" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txtLegalityStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:text="VEREDICTO: ---"
+                            android:textColor="#00E676"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtLegalityDetails"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:text="Selecciona un Pokémon para verificar su legalidad y compatibilidad."
+                            android:textColor="#CCCCCC"
+                            android:textSize="9sp" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnAutoFixLegality"
+                        style="@style/Widget.AppCompat.Button"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:background="#1B3B2B"
+                        android:backgroundTint="@null"
+                        app:backgroundTint="@null"
+                        android:fontFamily="monospace"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="0dp"
+                        android:text="AUTO-LEGALIZAR"
+                        android:textColor="#00E676"
+                        android:textSize="9sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <!-- Cuadrícula de los 4 Ataques con Semáforo Vectorial Individual -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="monospace"
+                    android:text="ATAQUES (ABRE EL CANDADO Y TOCA UN ATAQUE PARA CAMBIARLO):"
+                    android:textColor="#90CAF9"
+                    android:textSize="9sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/btnMoveSlot1"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1"
+                        android:background="#22222C"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
+
+                        <ImageView
+                            android:id="@+id/imgMoveSem1"
+                            android:layout_width="13dp"
+                            android:layout_height="13dp"
+                            android:src="@drawable/ic_pkvault_semaphore_green" />
+
+                        <TextView
+                            android:id="@+id/txtMoveSlot1"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:text="1. ---"
+                            android:textColor="#FFFFFF"
+                            android:textSize="9.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnMoveSlot2"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="3dp"
+                        android:layout_weight="1"
+                        android:background="#22222C"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
+
+                        <ImageView
+                            android:id="@+id/imgMoveSem2"
+                            android:layout_width="13dp"
+                            android:layout_height="13dp"
+                            android:src="@drawable/ic_pkvault_semaphore_green" />
+
+                        <TextView
+                            android:id="@+id/txtMoveSlot2"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:text="2. ---"
+                            android:textColor="#FFFFFF"
+                            android:textSize="9.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/btnMoveSlot3"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1"
+                        android:background="#22222C"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
+
+                        <ImageView
+                            android:id="@+id/imgMoveSem3"
+                            android:layout_width="13dp"
+                            android:layout_height="13dp"
+                            android:src="@drawable/ic_pkvault_semaphore_green" />
+
+                        <TextView
+                            android:id="@+id/txtMoveSlot3"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:text="3. ---"
+                            android:textColor="#FFFFFF"
+                            android:textSize="9.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnMoveSlot4"
+                        android:layout_width="0dp"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="3dp"
+                        android:layout_weight="1"
+                        android:background="#22222C"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp">
+
+                        <ImageView
+                            android:id="@+id/imgMoveSem4"
+                            android:layout_width="13dp"
+                            android:layout_height="13dp"
+                            android:src="@drawable/ic_pkvault_semaphore_green" />
+
+                        <TextView
+                            android:id="@+id/txtMoveSlot4"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:text="4. ---"
+                            android:textColor="#FFFFFF"
+                            android:textSize="9.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Panel Desplegable del Editor de Atributos y Objetos (Visible solo con Candado Abierto) -->
+                <LinearLayout
+                    android:id="@+id/layoutEditorControls"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="#141E28"
+                    android:orientation="vertical"
+                    android:padding="8dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="MODO EDITOR DESBLOQUEADO • AJUSTES DE CRIATURA:"
+                        android:textColor="#00E676"
+                        android:textSize="9.5sp"
+                        android:textStyle="bold" />
+
+                    <!-- Fila 1: Nivel y Shiny -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnLvlMinus10"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="40dp"
+                            android:layout_height="32dp"
+                            android:background="#263238"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="-10"
+                            android:textColor="#FFFFFF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnLvlMinus1"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="36dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="3dp"
+                            android:background="#263238"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="-1"
+                            android:textColor="#FFFFFF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnLvlPlus1"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="36dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="3dp"
+                            android:background="#263238"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="+1"
+                            android:textColor="#00E5FF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnLvlPlus10"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="40dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="3dp"
+                            android:background="#263238"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="+10"
+                            android:textColor="#00E5FF"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnLvlMax100"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="48dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="3dp"
+                            android:background="#1B3A4B"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:padding="0dp"
+                            android:text="Lv100"
+                            android:textColor="#80D8FF"
+                            android:textSize="9.5sp"
+                            android:textStyle="bold" />
+
+                        <!-- Botón Shiny con Icono Vectorial Propio -->
+                        <LinearLayout
+                            android:id="@+id/btnToggleShiny"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:background="#2D2612"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="6dp">
+
+                            <ImageView
+                                android:id="@+id/imgShinyVector"
+                                android:layout_width="15dp"
+                                android:layout_height="15dp"
+                                android:src="@drawable/ic_pkvault_star_off" />
+
+                            <TextView
+                                android:id="@+id/txtShinyToggle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="4dp"
+                                android:fontFamily="monospace"
+                                android:text="SHINY"
+                                android:textColor="#FFD54F"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Fila 2: Naturaleza, Objeto Equipado y Poké Ball -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnEditNature"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:background="#263238"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="4dp"
+                            android:text="NATURALEZA"
+                            android:textColor="#80CBC4"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnEditHeldItem"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:background="#263238"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="4dp"
+                            android:text="OBJETO EQUIP."
+                            android:textColor="#FFE082"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnEditPokeBall"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_weight="1"
+                            android:background="#263238"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="4dp"
+                            android:text="POKÉ BALL"
+                            android:textColor="#FFAB91"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Fila 3: Editor de IVs / Estadísticas -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnEditCustomIvs"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:background="#1E2B3C"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:text="AJUSTAR IVs / EVs..."
+                            android:textColor="#90CAF9"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnMaxIvs31"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_weight="1"
+                            android:background="#1B3B2B"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:text="IVs 31 MÁX (6x31)"
+                            android:textColor="#00E676"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Fila 4: Entrenador (OT / Apodo) y Sincronización de Reloj (RTC) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnEditTrainerOt"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="3dp"
+                            android:layout_weight="1"
+                            android:background="#2A1F38"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="4dp"
+                            android:text="ENTRENADOR / APODO"
+                            android:textColor="#CE93D8"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnSyncRtcClock"
+                            style="@style/Widget.AppCompat.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_weight="1"
+                            android:background="#1A333A"
+                            android:backgroundTint="@null"
+                            app:backgroundTint="@null"
+                            android:fontFamily="monospace"
+                            android:paddingHorizontal="4dp"
+                            android:text="RELOJ / DÍA (RTC)"
+                            android:textColor="#4DD0E1"
+                            android:textSize="9sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Mensaje de Estado / Log -->
+            <TextView
+                android:id="@+id/txtStatusFeedback"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:text="Listo para gestionar transferencias."
+                android:textColor="#888899"
+                android:textSize="10sp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Barra Inferior de Guardado y Salida -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnSaveAndSync"
+            style="@style/Widget.AppCompat.Button"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="#E65100"
+            android:backgroundTint="@null"
+            app:backgroundTint="@null"
+            android:fontFamily="monospace"
+            android:text="GUARDAR CAMBIOS EN CARTUCHO"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnExitVault"
+            style="@style/Widget.AppCompat.Button"
+            android:layout_width="86dp"
+            android:layout_height="38dp"
+            android:background="#2E2E38"
+            android:backgroundTint="@null"
+            app:backgroundTint="@null"
+            android:fontFamily="monospace"
+            android:text="SALIR"
+            android:textColor="#DDDDDD"
+            android:textSize="11sp" />
+    </LinearLayout>
+</LinearLayout>

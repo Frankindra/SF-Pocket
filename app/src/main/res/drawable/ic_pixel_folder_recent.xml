@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="28"
+    android:viewportHeight="28">
+    <!-- Carpeta 3DS Pixel Art -->
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M3,6 h8 v2 h14 v15 h-22 z" />
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M5,10 h18 v9 h-18 z" />
+    <!-- Reloj interno pixel art -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11,12 h6 v6 h-6 z M12,13 v4 h4 v-4 z M13,14 h1 v2 h2 v1 h-3 z" />
+</vector>

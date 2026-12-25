@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="96dp"
+    android:layout_height="96dp"
+    android:layout_marginEnd="6dp"
+    android:background="@drawable/bg_3ds_square_card"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground">
+
+    <ImageView
+        android:id="@+id/imgCardCartridge"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center"
+        android:adjustViewBounds="true"
+        android:padding="5dp"
+        android:scaleType="fitCenter" />
+
+    <ProgressBar
+        android:id="@+id/progressCardLoading"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="#2563EB"
+        android:visibility="gone" />
+
+    <!-- Insignia de consola arriba a la izquierda -->
+    <TextView
+        android:id="@+id/txtCardConsoleBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="4dp"
+        android:background="@drawable/bg_iisu_badge"
+        android:fontFamily="sans-serif-medium"
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="0.5dp"
+        android:text="SNES"
+        android:textColor="#334155"
+        android:textSize="7.5sp"
+        android:textStyle="bold" />
+
+    <!-- Título flotante encima del cartucho en letras claras retro -->
+    <TextView
+        android:id="@+id/txtCardTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginHorizontal="4dp"
+        android:layout_marginBottom="4.5dp"
+        android:background="@drawable/bg_game_title_overlay"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="5dp"
+        android:paddingVertical="2dp"
+        android:shadowColor="#CC000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="2"
+        android:textColor="#F8FAFC"
+        android:textSize="8.5sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/txtCardPlaytime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="4dp"
+        android:background="@drawable/bg_iisu_badge"
+        android:fontFamily="sans-serif-medium"
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="0.5dp"
+        android:textColor="#475569"
+        android:textSize="7sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+</FrameLayout>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 1. Sombra exterior proyectada de la carcasa del monitor -->
+    <item
+        android:top="2dp"
+        android:bottom="0dp"
+        android:left="1dp"
+        android:right="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <solid android:color="#251E293B" />
+        </shape>
+    </item>
+
+    <!-- 2. Carcasa plástica exterior del monitor retro (Gris acrílico/Beige) -->
+    <item android:bottom="2dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="#F1F5F9"
+                android:endColor="#E2E8F0"
+                android:type="linear" />
+            <stroke
+                android:width="2dp"
+                android:color="#CBD5E1" />
+        </shape>
+    </item>
+
+    <!-- 3. Bisel rebajado interior / sombra profunda de marco de tubo CRT -->
+    <item
+        android:top="3dp"
+        android:bottom="5dp"
+        android:left="3dp"
+        android:right="3dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="10dp" />
+            <solid android:color="#334155" />
+            <stroke
+                android:width="2dp"
+                android:color="#1E293B" />
+        </shape>
+    </item>
+
+    <!-- 4. Pantalla de fósforo / LCD verde oliva del Tamagotchi -->
+    <item
+        android:top="5dp"
+        android:bottom="7dp"
+        android:left="5dp"
+        android:right="5dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="8dp" />
+            <gradient
+                android:angle="135"
+                android:startColor="#D4E0AC"
+                android:endColor="#BAC78E"
+                android:type="linear" />
+            <stroke
+                android:width="1dp"
+                android:color="#8A9968" />
+        </shape>
+    </item>
+</layer-list>

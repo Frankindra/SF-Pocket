@@ -1,0 +1,537 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/black"
+    android:keepScreenOn="true">
+
+    <!-- Fondo / textura temática para el área del notch (sin desplazar controles ni pantalla) -->
+    <View
+        android:id="@+id/gameplayCutoutBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#0B0E14" />
+
+    <!-- Contenedor de gameplay desplazado únicamente por el recorte físico (displayCutout) -->
+    <FrameLayout
+        android:id="@+id/gameplayStage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+    <!-- Emulation Video Render Surface -->
+    <com.retrosnes.emulator.gl.GLSurf
+        android:id="@+id/glSurface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Virtual Touch Overlay -->
+    <com.retrosnes.emulator.input.TouchOverlayView
+        android:id="@+id/touchOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- Top floating HUD bar (Transparente / No intrusivo) -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="#22000000"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp">
+
+        <ImageButton
+            android:id="@+id/btnMenu"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Menu"
+            android:padding="5dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_nso_settings"
+            app:tint="@color/white" />
+
+        <ImageButton
+            android:id="@+id/btnLibrary"
+            android:layout_width="38dp"
+            android:layout_height="32dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Biblioteca de Cartuchos"
+            android:scaleType="fitCenter"
+            android:src="@drawable/cartucho_default" />
+
+        <!-- Botón flotante estético para alternar Jugador 1 / Jugador 2 en gameplay -->
+        <TextView
+            android:id="@+id/btnPlayerSwitch"
+            android:layout_width="34dp"
+            android:layout_height="24dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_player_badge"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:text="P1"
+            android:textColor="#00E5FF"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/txtGameTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingHorizontal="8dp"
+            android:singleLine="true"
+            android:text="SF-EMU"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txtFps"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="6dp"
+            android:text="60 FPS"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+
+        <ImageButton
+            android:id="@+id/btnFastForward"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Fast Forward"
+            android:src="@android:drawable/ic_media_ff"
+            app:tint="@color/white" />
+
+        <ImageButton
+            android:id="@+id/btnQuickSave"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Save State"
+            android:src="@android:drawable/ic_menu_save"
+            app:tint="@color/white" />
+
+        <ImageButton
+            android:id="@+id/btnQuickLoad"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Load State"
+            android:src="@android:drawable/ic_menu_revert"
+            app:tint="@color/white" />
+    </LinearLayout>
+
+    <!-- Panel de Sensor Solar (GBA) - Posicionado en la parte inferior para no tapar la pantalla ni el título -->
+    <LinearLayout
+        android:id="@+id/layoutSolarHud"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_solar_hud"
+        android:elevation="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/txtSolarIcon"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="☀️"
+            android:textSize="17sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:fontFamily="monospace"
+            android:text="Solar:"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <SeekBar
+            android:id="@+id/seekSolarLevel"
+            android:layout_width="130dp"
+            android:layout_height="wrap_content"
+            android:max="10"
+            android:progress="0"
+            android:progressTint="#FFD700"
+            android:thumbTint="#FFD700" />
+
+        <TextView
+            android:id="@+id/txtSolarLevel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="0/10"
+            android:textColor="#FFD700"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnCloseSolarHud"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="8dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Panel de Sensibilidad de Mouse (Mouse SNES) - Sin icono de sol, para regular velocidad -->
+    <LinearLayout
+        android:id="@+id/layoutMouseHud"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_solar_hud"
+        android:elevation="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="Sensibilidad:"
+            android:textColor="#FFFFFF"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <SeekBar
+            android:id="@+id/seekMouseSensitivity"
+            android:layout_width="120dp"
+            android:layout_height="wrap_content"
+            android:max="10"
+            android:progress="3"
+            android:progressTint="#00E5FF"
+            android:thumbTint="#00E5FF" />
+
+        <TextView
+            android:id="@+id/txtMouseSensitivity"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="3/10"
+            android:textColor="#00E5FF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnCloseMouseHud"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="8dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Animación de inserción de cartucho al cargar un juego -->
+    <FrameLayout
+        android:id="@+id/layoutCartridgeAnimContainer"
+        android:layout_width="170dp"
+        android:layout_height="140dp"
+        android:layout_gravity="center_horizontal|top"
+        android:layout_marginTop="30dp"
+        android:clipChildren="false"
+        android:elevation="30dp"
+        android:visibility="gone">
+
+        <!-- Carcasa exterior del cartucho o UMD -->
+        <ImageView
+            android:id="@+id/imgCartridgeInsertAnimation"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitCenter" />
+    </FrameLayout>
+
+    <!-- Welcome Screen Overlay (Visible si no hay juego abierto) -->
+    <LinearLayout
+        android:id="@+id/layoutWelcome"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#EE12121A"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="24dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="140dp"
+            android:layout_height="90dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="Cartucho SF-EMU"
+            android:src="@drawable/cartucho_default" />
+
+        <ImageView
+            android:layout_width="160dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="16dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="SF-EMU"
+            android:scaleType="fitCenter"
+            android:src="@drawable/logo_interno" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:text="Elige la carpeta donde tienes tus juegos de SNES (.sfc, .smc, .zip) para ver tus cartuchos en la estantería."
+            android:textColor="#CCCCCC"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnWelcomeChooseFolder"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginTop="20dp"
+            android:backgroundTint="@color/retro_accent"
+            android:paddingHorizontal="24dp"
+            android:text="📁 Elegir Carpeta de Juegos"
+            android:textColor="@color/black"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnWelcomeChooseFile"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="O abrir un archivo de juego individual..."
+            android:textColor="#9999AA"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Layout Editor Panel (Compacto, sin scroll, 100% Iconos Pixel-Art) -->
+    <LinearLayout
+        android:id="@+id/editorBanner"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_gravity="top"
+        android:background="#F014161F"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:visibility="gone">
+
+        <!-- Stepper Tamaño: Icono + [-] [+] -->
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:src="@drawable/ic_pixel_size"
+            app:tint="#00E5FF" />
+
+        <TextView
+            android:id="@+id/btnSizeMinus"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_editor_stepper"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="−"
+            android:textColor="#00E5FF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnSizePlus"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="3dp"
+            android:background="@drawable/bg_editor_stepper"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#00E5FF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <!-- Espaciador -->
+        <View
+            android:layout_width="1dp"
+            android:layout_height="16dp"
+            android:layout_marginHorizontal="6dp"
+            android:background="#33FFFFFF" />
+
+        <!-- Stepper Opacidad: Icono + [-] [+] -->
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:src="@drawable/ic_pixel_opacity"
+            app:tint="#00E5FF" />
+
+        <TextView
+            android:id="@+id/btnAlphaMinus"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_editor_stepper"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="−"
+            android:textColor="#00E5FF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnAlphaPlus"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="3dp"
+            android:background="@drawable/bg_editor_stepper"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#00E5FF"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <!-- Alternar Modo Analógico en PSX (solo visible en PSX) -->
+        <Button
+            android:id="@+id/btnToggleAnalogEditor"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="#FF1744"
+            android:paddingHorizontal="6dp"
+            android:text="DUAL"
+            android:textColor="@color/white"
+            android:textSize="9sp"
+            android:visibility="gone" />
+
+        <!-- View invisible con ID txtSelectedControl para compatibilidad de código -->
+        <TextView
+            android:id="@+id/txtSelectedControl"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- Botón Añadir Pegatina PNG -->
+        <FrameLayout
+            android:id="@+id/btnAddStickerToLayout"
+            android:layout_width="32dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_editor_stepper"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_pixel_sticker" />
+        </FrameLayout>
+
+        <!-- Botón Reiniciar Disposición -->
+        <FrameLayout
+            android:id="@+id/btnResetLayout"
+            android:layout_width="32dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_editor_stepper"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_pixel_reset" />
+        </FrameLayout>
+
+        <!-- Botón Guardar Disposición -->
+        <FrameLayout
+            android:id="@+id/btnSaveLayout"
+            android:layout_width="32dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_editor_stepper"
+            android:clickable="true"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_pixel_save" />
+        </FrameLayout>
+    </LinearLayout>
+
+    </FrameLayout>
+
+    <!-- Capa unificada Jetpack Compose (Biblioteca, Menú Rápido, Logros, Pocket Buddy) -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="20dp"
+        android:visibility="gone" />
+
+    <!-- Aviso flotante propio Obsidian & Crystal (reemplaza por completo los Toasts de Android) -->
+    <TextView
+        android:id="@+id/txtInAppNotice"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginBottom="28dp"
+        android:alpha="0"
+        android:background="@drawable/bg_in_app_notice"
+        android:elevation="32dp"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:maxWidth="360dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="10dp"
+        android:textColor="#F4F7FB"
+        android:textSize="12.5sp"
+        android:visibility="gone" />
+
+</FrameLayout>

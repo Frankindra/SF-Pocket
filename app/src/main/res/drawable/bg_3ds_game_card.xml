@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#202A3B50">
+    <item>
+        <layer-list>
+            <!-- Sombra suave exterior -->
+            <item
+                android:top="2dp"
+                android:bottom="0dp"
+                android:left="0.5dp"
+                android:right="0.5dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="16dp" />
+                    <solid android:color="#1A2D3748" />
+                </shape>
+            </item>
+            <!-- Fondo de tarjeta con gradiente pastel de rosa suave a azul cielo -->
+            <item
+                android:bottom="2dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="16dp" />
+                    <gradient
+                        android:angle="135"
+                        android:startColor="#FFF1F6"
+                        android:endColor="#E8F1FC"
+                        android:type="linear" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="#D6DEEB" />
+                </shape>
+            </item>
+            <!-- Viñeta blanca difuminada interior / trazo iluminado de cristal acrílico -->
+            <item
+                android:top="1.5dp"
+                android:left="1.5dp"
+                android:right="1.5dp"
+                android:bottom="3.5dp">
+                <shape android:shape="rectangle">
+                    <corners android:radius="14.5dp" />
+                    <solid android:color="#00000000" />
+                    <stroke
+                        android:width="1.8dp"
+                        android:color="#E6FFFFFF" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+</ripple>

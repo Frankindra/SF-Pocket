@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Sombra suave exterior -->
+    <item
+        android:top="2dp"
+        android:bottom="0dp"
+        android:left="0.5dp"
+        android:right="0.5dp">
+        <shape android:shape="oval">
+            <solid android:color="#201E293B" />
+        </shape>
+    </item>
+    <!-- Fondo blanco con borde dorado pastel -->
+    <item android:bottom="2dp">
+        <shape android:shape="oval">
+            <solid android:color="#FFFFFF" />
+            <stroke
+                android:width="2.5dp"
+                android:color="#F59E0B" />
+        </shape>
+    </item>
+</layer-list>

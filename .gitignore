@@ -1,0 +1,38 @@
+# Archivos generados de compilación Android
+*.apk
+*.aar
+*.ap_
+*.aab
+*.dex
+*.class
+
+# Carpetas temporales generadas por Gradle y CMake
+.gradle/
+.kotlin/
+.cxx/
+build/
+app/build/
+**/build/
+**/app/.cxx/
+
+# Configuración local de tu PC (Rutas a tu SDK de Android en C:\Users\...)
+local.properties
+
+# Archivos de caché de Android Studio
+*.iml
+.idea/
+
+# Archivos del sistema operativo y accesos directos
+.DS_Store
+Thumbs.db
+*.lnk
+*.log
+
+# Extra build / local / archive exclusions
+**/.cxx/
+captures/
+*.hprof
+*.zip
+*.jks
+*.keystore
+PLAN_*.md

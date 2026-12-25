@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_3ds_shelf"
+    android:orientation="vertical"
+    android:padding="14dp">
+
+    <!-- Encabezado con título -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="8dp">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_pixel_notes" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
+            android:text="BLOC DE NOTAS RETRO"
+            android:textColor="#1E202B"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnNotesClear"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_iisu_badge"
+            android:fontFamily="sans-serif-medium"
+            android:paddingHorizontal="7dp"
+            android:paddingVertical="3dp"
+            android:text="LIMPIAR"
+            android:textColor="#DC2626"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Marco del lienzo de dibujo 1:1 Cuadrado Riguroso -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="280dp"
+        android:background="@drawable/bg_3ds_square_card"
+        android:clipToOutline="true"
+        android:padding="3dp">
+
+        <com.retrosnes.emulator.ui.RetroCanvasView
+            android:id="@+id/canvasDrawing"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
+
+    <!-- Barra de Herramientas: Colores y Tamaños -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <!-- Selector de Color Negro Intenso -->
+        <View
+            android:id="@+id/colorBlack"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_iisu_widget"
+            android:backgroundTint="#0A0B0E" />
+
+        <!-- Selector de Color Azul Eléctrico Saturado -->
+        <View
+            android:id="@+id/colorBlue"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_iisu_widget"
+            android:backgroundTint="#1D4ED8" />
+
+        <!-- Selector de Color Rojo Rubí Vibrante -->
+        <View
+            android:id="@+id/colorRed"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_iisu_widget"
+            android:backgroundTint="#EF4444" />
+
+        <!-- Selector de Color Amarillo Dorado Saturado -->
+        <View
+            android:id="@+id/colorYellow"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_iisu_widget"
+            android:backgroundTint="#FACC15" />
+
+        <!-- Selector de Color Verde Neón Esmeralda -->
+        <View
+            android:id="@+id/colorGreen"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_iisu_widget"
+            android:backgroundTint="#10B981" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="24dp"
+            android:background="#20000000" />
+
+        <!-- Tamaños de Pincel / Borrador (1, 2, 3) -->
+        <TextView
+            android:id="@+id/sizeSmall"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_iisu_badge"
+            android:gravity="center"
+            android:text="S"
+            android:textColor="#334155"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/sizeMedium"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_iisu_badge"
+            android:gravity="center"
+            android:text="M"
+            android:textColor="#2563EB"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/sizeLarge"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_iisu_badge"
+            android:gravity="center"
+            android:text="L"
+            android:textColor="#334155"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- Toggle Pincel / Borrador -->
+        <TextView
+            android:id="@+id/btnToggleEraser"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:background="@drawable/bg_iisu_widget"
+            android:gravity="center"
+            android:paddingHorizontal="8dp"
+            android:text="PINCEL"
+            android:textColor="#475569"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Botones de Acción: Cancelar y Guardar 2x2 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="end"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnNotesCancel"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_iisu_widget"
+            android:gravity="center"
+            android:paddingHorizontal="14dp"
+            android:text="CANCELAR"
+            android:textColor="#64748B"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnNotesSave"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:background="@drawable/bg_iisu_badge"
+            android:backgroundTint="#22C55E"
+            android:gravity="center"
+            android:paddingHorizontal="16dp"
+            android:text="GUARDAR NOTA 2x2"
+            android:textColor="#FFFFFF"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

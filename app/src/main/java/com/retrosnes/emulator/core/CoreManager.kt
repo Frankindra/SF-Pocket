@@ -1,0 +1,144 @@
+package com.retrosnes.emulator.core
+
+import android.content.Context
+import android.os.Build
+import android.os.Process
+import android.util.Log
+import com.retrosnes.emulator.library.ConsoleType
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipFile
+
+object CoreManager {
+
+    private const val TAG = "CoreManager"
+
+    fun getProcessSupportedAbis(): Array<String> {
+        val abis = if (Process.is64Bit()) {
+            Build.SUPPORTED_64_BIT_ABIS
+        } else {
+            Build.SUPPORTED_32_BIT_ABIS
+        }
+        return if (abis.isNotEmpty()) abis else Build.SUPPORTED_ABIS
+    }
+
+    fun getActiveAbi(): String {
+        return getProcessSupportedAbis().firstOrNull() ?: if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
+    }
+
+    fun prepareCore(context: Context, console: ConsoleType): Boolean {
+        if (console == ConsoleType.SNES) {
+            return NativeCoreBridge.setCore("builtin")
+        }
+
+        val corePath = getOrExtractCorePath(context, console.coreLibName)
+        Log.i(TAG, "Setting core for ${console.displayName} (ABI=${getActiveAbi()}): $corePath")
+        var success = NativeCoreBridge.setCore(corePath)
+        if (!success && console == ConsoleType.N64) {
+            Log.w(TAG, "Mupen64Plus-Next GLES3 failed, falling back to GLES2 build")
+            val fallbackPath = getOrExtractCorePath(context, "mupen64plus_next_gles2_libretro_android.so")
+            success = NativeCoreBridge.setCore(fallbackPath)
+        }
+        if (!success) {
+            Log.e(TAG, "Failed to load core for ${console.displayName}")
+        }
+        return success
+    }
+
+    private fun getOrExtractCorePath(context: Context, libName: String): String {
+        val namesToTry = if (!libName.startsWith("lib")) listOf("lib$libName", libName) else listOf(libName)
+        val activeAbi = getActiveAbi()
+
+        // 1. Check nativeLibraryDir
+        for (name in namesToTry) {
+            val nativeLib = File(context.applicationInfo.nativeLibraryDir, name)
+            if (nativeLib.exists() && nativeLib.length() > 0) {
+                return nativeLib.absolutePath
+            }
+        }
+
+        // 2. Check internal files directory isolated by ABI
+        val coresDir = File(context.filesDir, "cores/$activeAbi")
+        if (!coresDir.exists()) coresDir.mkdirs()
+        for (name in namesToTry) {
+            val targetFile = File(coresDir, name)
+            if (targetFile.exists() && targetFile.length() > 10000) {
+                return targetFile.absolutePath
+            }
+        }
+
+        // 3. Extract directly from APK
+        try {
+            val apkPath = context.applicationInfo.sourceDir
+            val zipFile = ZipFile(apkPath)
+            val supportedAbis = getProcessSupportedAbis()
+
+            var matchedEntry: java.util.zip.ZipEntry? = null
+            for (abi in supportedAbis) {
+                for (name in namesToTry) {
+                    val candidateName = "lib/$abi/$name"
+                    val entry = zipFile.getEntry(candidateName)
+                    if (entry != null) {
+                        matchedEntry = entry
+                        Log.i(TAG, "Found core in APK: $candidateName")
+                        break
+                    }
+                }
+                if (matchedEntry != null) break
+            }
+
+            if (matchedEntry != null) {
+                val targetFile = File(coresDir, libName)
+                zipFile.getInputStream(matchedEntry).use { input ->
+                    FileOutputStream(targetFile).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                    }
+                }
+                zipFile.close()
+                targetFile.setReadable(true, false)
+                targetFile.setExecutable(true, false)
+                Log.i(TAG, "Extracted core to ${targetFile.absolutePath} (${targetFile.length()} bytes)")
+                return targetFile.absolutePath
+            }
+            zipFile.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error extracting core from APK", e)
+        }
+
+        return File(context.applicationInfo.nativeLibraryDir, libName).absolutePath
+    }
+
+    fun getSplitscreenCorePath(context: Context): String {
+        return getOrExtractCorePath(context, "mgba_splitscreen_libretro_android.so")
+    }
+
+    fun getLinkP2CorePath(context: Context, console: ConsoleType): String {
+        if (console == ConsoleType.NDS || console == ConsoleType.GB) {
+            val p2LibName = if (console == ConsoleType.NDS) {
+                "melonds_p2_libretro_android.so"
+            } else {
+                "gambatte_p2_libretro_android.so"
+            }
+            val coresDir = File(context.filesDir, "cores/${getActiveAbi()}")
+            if (!coresDir.exists()) coresDir.mkdirs()
+            val targetP2 = File(coresDir, p2LibName)
+            val p1CorePath = getOrExtractCorePath(context, console.coreLibName)
+            val p1File = File(p1CorePath)
+            if (p1File.exists() && (!targetP2.exists() || targetP2.length() != p1File.length() || targetP2.lastModified() < p1File.lastModified())) {
+                try {
+                    p1File.copyTo(targetP2, overwrite = true)
+                    targetP2.setReadable(true, false)
+                    targetP2.setExecutable(true, false)
+                    Log.i(TAG, "Created cloned P2 core for ${console.id} at ${targetP2.absolutePath} (${targetP2.length()} bytes)")
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error copying ${console.id} core for P2", e)
+                }
+            }
+            if (targetP2.exists() && targetP2.length() > 0) {
+                return targetP2.absolutePath
+            }
+        }
+        return getOrExtractCorePath(context, console.coreLibName)
+    }
+}

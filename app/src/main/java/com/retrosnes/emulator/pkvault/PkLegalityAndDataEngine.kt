@@ -1,0 +1,1121 @@
+package com.retrosnes.emulator.pkvault
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import com.retrosnes.emulator.library.CartridgeManager
+import com.retrosnes.emulator.library.ConsoleType
+import java.io.File
+import java.util.zip.ZipInputStream
+
+/**
+ * PkLegalityAndDataEngine:
+ * Motor de extracción dinámica desde la ROM del usuario (0 bytes con copyright pre-empaquetados)
+ * + Detector de Legalidad, Legitimidad y Compatibilidad Intergeneracional (Gen 1, Gen 2 y Gen 3).
+ *
+ * Extrae en caliente desde cualquier ROM GBA del usuario:
+ *  - gMoveNames (nombres de los 354 ataques en el idioma de la ROM)
+ *  - gBattleMoves (tipo elemental, potencia, precisión y PP de cada ataque)
+ *  - gBaseStats (tipos, estadísticas base, ratio de género, habilidades y crecimiento de las 386 especies)
+ *  - gLevelUpLearnsets (ataques por nivel exacto de cada especie)
+ *  - gTMHMLearnsets (máscara de 58 bits de MTs 01..50 y MOs 01..08 por especie)
+ *  - gEvolutionTable (árbol evolutivo y nivel mínimo legal de evolución por especie)
+ */
+object PkLegalityAndDataEngine {
+
+    private const val TAG = "PkLegalityEngine"
+
+    enum class SemaphoreStatus {
+        LEGITIMATE_ORIGINAL, // Verde: Original de partida y 100% legal
+        LEGAL_EDITED,        // Azul/Cian: Editado en PK-Vault pero 100% legal en reglas del juego
+        WARNING,             // Amarillo: Legal con advertencia (evolución/nivel o pérdida al transferir)
+        ILLEGAL              // Rojo: Ilegal (ataque imposible para la especie, nivel imposible, etc.)
+    }
+
+    enum class MoveLegalityStatus {
+        LEGAL_NATURAL,       // Verde: Aprendido por nivel (o pre-evolución) al nivel actual
+        LEGAL_TM_HM,         // Verde: Aprendido legalmente por MT / MO / Tutor
+        WARNING_HIGH_LEVEL,  // Amarillo: Lo aprende la especie pero a un nivel mayor al actual
+        WARNING_GEN_LOSS,    // Amarillo: Legal pero se borrará si se transfiere al cartucho actual (Gen 1/2)
+        ILLEGAL              // Rojo: Esta especie no puede aprender este ataque
+    }
+
+    data class MoveInfo(
+        val id: Int,
+        val name: String,
+        val typeId: Int,
+        val power: Int,
+        val accuracy: Int,
+        val pp: Int
+    )
+
+    data class SpeciesRomData(
+        val nationalDex: Int,
+        val type1: Int,
+        val type2: Int,
+        val catchRate: Int,
+        val levelUpMoves: List<Pair<Int, Int>>, // Pair(level, moveId)
+        val tmHmMoves: Set<Int>,                // Move IDs aprendibles por MT/MO
+        val preEvolutionDex: Int,               // 0 si es etapa base
+        val minEvolutionLevel: Int              // Nivel mínimo legal por evolución
+    )
+
+    data class LegalityReport(
+        val status: SemaphoreStatus,
+        val title: String,
+        val details: List<String>,
+        val transferWarnings: List<String>,
+        val moveStatuses: IntArray // 4 elementos con MoveLegalityStatus.ordinal para move1..move4
+    )
+
+    // Los 58 IDs oficiales de ataques correspondientes a TM01..TM50 y HM01..HM08 en Gen 3
+    private val GEN3_TM_HM_MOVE_IDS = intArrayOf(
+        // TM01..TM50
+        264, 337, 352, 347, 46, 92, 258, 339, 331, 237,
+        241, 269, 58, 59, 63, 113, 182, 240, 202, 219,
+        218, 76, 231, 85, 87, 89, 216, 91, 94, 247,
+        280, 104, 115, 351, 53, 188, 201, 126, 317, 332,
+        259, 263, 290, 156, 213, 168, 211, 285, 289, 315,
+        // HM01..HM08
+        15, 19, 57, 70, 148, 249, 127, 291
+    )
+
+    // Movimientos de Tutor universales en Gen 3 (Sustituto, Mimético, Aguante, Contoneo, Sonámbulo, Doble Filo, etc.)
+    private val UNIVERSAL_TUTOR_MOVES = setOf(
+        36, 38, 102, 118, 153, 156, 164, 173, 189, 196, 203, 207, 214, 244
+    )
+
+    val NATURE_NAMES = arrayOf(
+        "Fuerte (Neutra)", "Huraña (+Atk -Def)", "Audaz (+Atk -Spd)", "Firme (+Atk -SpA)", "Pícara (+Atk -SpD)",
+        "Osada (+Def -Atk)", "Dócil (Neutra)", "Plácida (+Def -Spd)", "Agitada (+Def -SpA)", "Floja (+Def -SpD)",
+        "Miedosa (+Spd -Atk)", "Activa (+Spd -Def)", "Seria (Neutra)", "Alegre (+Spd -SpA)", "Ingenua (+Spd -SpD)",
+        "Modesta (+SpA -Atk)", "Afable (+SpA -Def)", "Mansa (+SpA -Spd)", "Tímida (Neutra)", "Alocada (+SpA -SpD)",
+        "Serena (+SpD -Atk)", "Amable (+SpD -Def)", "Grosera (+SpD -Spd)", "Cauta (+SpD -SpA)", "Rara (Neutra)"
+    )
+
+    val POKEBALL_NAMES = mapOf(
+        1 to "Master Ball",
+        2 to "Ultra Ball",
+        3 to "Super Ball",
+        4 to "Poké Ball",
+        5 to "Safari Ball",
+        6 to "Malla Ball (Gen 3)",
+        7 to "Buceo Ball (Gen 3)",
+        8 to "Nido Ball (Gen 3)",
+        9 to "Acopio Ball (Gen 3)",
+        10 to "Turno Ball (Gen 3)",
+        11 to "Lujo Ball (Gen 3)",
+        12 to "Honor Ball (Gen 3)"
+    )
+
+    // Objetos equipables comunes (IDs de Gen 3 y Gen 2)
+    val HOLD_ITEMS_GEN3 = linkedMapOf(
+        0 to "Ninguno",
+        13 to "Poción",
+        19 to "Restaurar Todo",
+        20 to "Máx. Poción",
+        25 to "Revivir",
+        44 to "Caramelo Raro",
+        133 to "Baya Zreza (Cura Parálisis)",
+        134 to "Baya Atania (Despierta)",
+        135 to "Baya Meloc (Cura Veneno)",
+        136 to "Baya Safre (Cura Quemadura)",
+        137 to "Baya Perasi (Descongela)",
+        138 to "Baya Zanama (Restaura 10 PP)",
+        139 to "Baya Aranja (Restaura 10 PS)",
+        140 to "Baya Caquic (Cura Confusión)",
+        141 to "Baya Ziuela (Cura Todo Estado)",
+        142 to "Baya Zidra (Restaura 30 PS)",
+        168 to "Baya Lichi (+Ataque)",
+        169 to "Baya Gonlan (+Defensa)",
+        170 to "Baya Aslac (+Velocidad)",
+        171 to "Baya Yapati (+At. Esp.)",
+        172 to "Baya Aricoc (+Def. Esp.)",
+        179 to "Polvo Brillo",
+        180 to "Hierba Blanca",
+        181 to "Vestidura",
+        182 to "Repartir Exp.",
+        183 to "Garra Rápida",
+        184 to "Campana Alivio",
+        185 to "Hierba Mental",
+        186 to "Cinta Elegida",
+        187 to "Roca del Rey",
+        188 to "Polvo Plata",
+        189 to "Moneda Amuleto",
+        191 to "Rocío Bondad",
+        194 to "Bola Humo",
+        195 to "Piedra Eterna",
+        196 to "Cinta Focus",
+        197 to "Huevo Suerte",
+        198 to "Periscopio",
+        199 to "Revest. Metálico",
+        200 to "Restos (Leftovers)",
+        201 to "Escama Dragón",
+        202 to "Bola Luminosa",
+        203 to "Arena Fina",
+        204 to "Piedra Dura",
+        205 to "Semilla Milagro",
+        206 to "Gafas de Sol",
+        207 to "Cinturón Negro",
+        208 to "Imán",
+        209 to "Agua Mística",
+        210 to "Pico Afilado",
+        211 to "Flecha Venenosa",
+        212 to "Antiderretir",
+        213 to "Hechizo",
+        214 to "Cuchara Torcida",
+        215 to "Carbón",
+        216 to "Colmillo Dragón",
+        217 to "Pañuelo Seda",
+        218 to "Mejora (Up-Grade)",
+        219 to "Campana Concha"
+    )
+
+    val HOLD_ITEMS_GEN2 = linkedMapOf(
+        0 to "Ninguno",
+        3 to "Polvo Brillo",
+        18 to "Poción",
+        30 to "Huevo Suerte",
+        53 to "Baya (Restaura 10 PS)",
+        54 to "Baya Dorada (Restaura 30 PS)",
+        60 to "AntiparaBaya",
+        61 to "QuemaduraBaya",
+        62 to "HieloBaya",
+        63 to "MentaBaya",
+        64 to "AmargaBaya",
+        65 to "MilagroBaya",
+        66 to "Restos (Leftovers)",
+        70 to "MisterioBaya (PP)",
+        71 to "Escama Dragón",
+        73 to "Garra Rápida",
+        75 to "PiedraSuave",
+        76 to "Pico Afilado",
+        77 to "Flecha Venenosa",
+        78 to "Roca del Rey",
+        79 to "Polvo Plata",
+        81 to "Moneda Amuleto",
+        88 to "Agua Mística",
+        89 to "Cuchara Torcida",
+        91 to "Cinturón Negro",
+        96 to "Imán",
+        98 to "Antiderretir",
+        99 to "Hechizo",
+        102 to "Gafas de Sol",
+        104 to "Rosa Mística / Pañuelo",
+        106 to "Piedra Dura",
+        108 to "Semilla Milagro",
+        112 to "Piedra Eterna",
+        114 to "Cinta Focus",
+        138 to "Carbón",
+        142 to "Revest. Metálico",
+        143 to "Colmillo Dragón",
+        150 to "Mejora (Up-Grade)"
+    )
+
+    // Nombres de tipos en Gen 3 (índices oficiales de ROM GBA)
+    private val TYPE_NAMES_ES = arrayOf(
+        "NORMAL", "LUCHA", "VOLADOR", "VENENO", "TIERRA", "ROCA", "BICHO", "FANTASMA", "ACERO",
+        "???", "FUEGO", "AGUA", "PLANTA", "ELÉCTRICO", "PSÍQUICO", "HIELO", "DRAGÓN", "SINIESTRO"
+    )
+
+    fun getTypeName(typeId: Int): String = TYPE_NAMES_ES.getOrElse(typeId) { "NORMAL" }
+
+    @Volatile
+    private var tablesExtracted = false
+
+    @Volatile
+    private var extractionInProgress = false
+
+    private val moveInfoMap = HashMap<Int, MoveInfo>(360)
+    private val speciesDataMap = HashMap<Int, SpeciesRomData>(400)
+
+    fun ensureLoaded(context: Context, preferredRomTitle: String? = null, onComplete: (() -> Unit)? = null) {
+        if (tablesExtracted && preferredRomTitle.isNullOrBlank()) {
+            onComplete?.invoke()
+            return
+        }
+        initFallbackTables()
+        if (extractionInProgress) return
+        extractionInProgress = true
+        val appContext = context.applicationContext
+        Thread({
+            try {
+                val romBytes = findMatchingOrAnyGbaRomBytes(appContext, preferredRomTitle)
+                if (romBytes != null) {
+                    val ok = extractAllTablesFromGbaRom(romBytes)
+                    if (ok) {
+                        tablesExtracted = true
+                        Log.i(TAG, "Tablas de ataques, stats, evoluciones y learnsets extraídas con éxito de la ROM (${preferredRomTitle ?: "auto"}).")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error extrayendo tablas desde ROM: ${e.message}")
+            } finally {
+                extractionInProgress = false
+                if (onComplete != null) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        onComplete.invoke()
+                    }
+                }
+            }
+        }, "PKVault-LegalityExtractor").start()
+    }
+
+    fun getMoveInfo(moveId: Int): MoveInfo {
+        if (moveInfoMap.isEmpty()) initFallbackTables()
+        if (moveId <= 0) return MoveInfo(0, "--- (Vacío)", 0, 0, 0, 0)
+        return moveInfoMap[moveId] ?: MoveInfo(
+            moveId,
+            FALLBACK_MOVE_NAMES.getOrElse(moveId) { "MOV #$moveId" },
+            estimateFallbackMoveType(moveId),
+            50, 100, 20
+        )
+    }
+
+    fun getAllMovesForGen(maxGen: Int): List<MoveInfo> {
+        if (moveInfoMap.isEmpty()) initFallbackTables()
+        val maxId = when (maxGen) {
+            1 -> 165
+            2 -> 251
+            3 -> 354
+            4 -> 467
+            5 -> 559
+            else -> 354
+        }
+        val list = ArrayList<MoveInfo>(maxId)
+        for (id in 1..maxId) {
+            list.add(getMoveInfo(id))
+        }
+        return list
+    }
+
+    /**
+     * Evalúa si un movimiento específico es legal/legítimo para un Pokémon dado.
+     */
+    fun evaluateMoveForMonster(
+        monster: UniversalMonster,
+        moveId: Int,
+        targetCartridgeGen: Int
+    ): MoveLegalityStatus {
+        if (moveId <= 0) return MoveLegalityStatus.LEGAL_NATURAL
+        if (moveInfoMap.isEmpty()) initFallbackTables()
+
+        val maxMoveForTarget = when (targetCartridgeGen) {
+            1 -> 165
+            2 -> 251
+            3 -> 354
+            4 -> 467
+            5 -> 559
+            else -> 354
+        }
+
+        // Las tablas de learnset extraídas en caliente cubren Gen 3 (1..386, movs 1..354).
+        // Para especies/movimientos exclusivos de NDS (Gen 4/5) validamos el límite de generación
+        // sin emitir falsos positivos de ilegalidad.
+        if (monster.nationalDex > 386 || moveId > 354) {
+            return if (moveId > maxMoveForTarget) {
+                MoveLegalityStatus.WARNING_GEN_LOSS
+            } else {
+                MoveLegalityStatus.LEGAL_NATURAL
+            }
+        }
+
+        val speciesData = speciesDataMap[monster.nationalDex]
+        // En Smeargle (#235) o Mew (#151), cualquier ataque válido existe por Esquema (Sketch) / transformación
+        if (monster.nationalDex == 235 || monster.nationalDex == 151) {
+            return if (moveId > maxMoveForTarget) MoveLegalityStatus.WARNING_GEN_LOSS else MoveLegalityStatus.LEGAL_NATURAL
+        }
+
+        if (speciesData != null && (speciesData.levelUpMoves.isNotEmpty() || speciesData.tmHmMoves.isNotEmpty())) {
+            // Revisar cadena evolutiva completa (especie actual + pre-evoluciones)
+            var curDex = monster.nationalDex
+            var foundAtLevel = -1
+            var foundAsTmOrTutor = false
+            var depth = 0
+            while (curDex in 1..386 && depth < 3) {
+                val sd = speciesDataMap[curDex] ?: break
+                for ((lvl, mId) in sd.levelUpMoves) {
+                    if (mId == moveId) {
+                        if (foundAtLevel == -1 || lvl < foundAtLevel) {
+                            foundAtLevel = lvl
+                        }
+                    }
+                }
+                if (sd.tmHmMoves.contains(moveId)) {
+                    foundAsTmOrTutor = true
+                }
+                curDex = sd.preEvolutionDex
+                depth++
+            }
+
+            if (UNIVERSAL_TUTOR_MOVES.contains(moveId) || moveId == 165 /* Forcejeo */) {
+                foundAsTmOrTutor = true
+            }
+
+            // También verificar ataques de Huevo / Eventos compatibles por tipo elemental de la especie
+            val moveInfo = getMoveInfo(moveId)
+            val isSameTypeSpecialEggMove = (moveInfo.typeId == speciesData.type1 || moveInfo.typeId == speciesData.type2)
+
+            if (foundAtLevel != -1) {
+                if (moveId > maxMoveForTarget) return MoveLegalityStatus.WARNING_GEN_LOSS
+                return if (foundAtLevel <= monster.level) {
+                    MoveLegalityStatus.LEGAL_NATURAL
+                } else {
+                    MoveLegalityStatus.WARNING_HIGH_LEVEL
+                }
+            }
+            if (foundAsTmOrTutor) {
+                return if (moveId > maxMoveForTarget) MoveLegalityStatus.WARNING_GEN_LOSS else MoveLegalityStatus.LEGAL_TM_HM
+            }
+
+            // Si no está en su tabla de nivel ni en sus MTs/MOs:
+            // Comprobar si es un ataque incompatible con la biología/tipo del Pokémon (ej. Charmander con Agua/Planta/Hielo/Psíquico)
+            if (isElementallyIncompatible(speciesData.type1, speciesData.type2, moveInfo.typeId, monster.nationalDex)) {
+                return MoveLegalityStatus.ILLEGAL
+            }
+
+            // Si coincide con su propio tipo o Normal, puede provenir de Movimiento Huevo / Tutor de evento:
+            if (isSameTypeSpecialEggMove || moveInfo.typeId == 0) {
+                return if (moveId > maxMoveForTarget) MoveLegalityStatus.WARNING_GEN_LOSS else MoveLegalityStatus.LEGAL_TM_HM
+            }
+
+            return MoveLegalityStatus.ILLEGAL
+        }
+
+        // Respaldo heurístico cuando no hay ROM GBA cargada aún
+        val moveInfo = getMoveInfo(moveId)
+        val (t1, t2) = estimateFallbackSpeciesTypes(monster.nationalDex)
+        if (isElementallyIncompatible(t1, t2, moveInfo.typeId, monster.nationalDex)) {
+            return MoveLegalityStatus.ILLEGAL
+        }
+        if (moveId > maxMoveForTarget) {
+            return MoveLegalityStatus.WARNING_GEN_LOSS
+        }
+        return MoveLegalityStatus.LEGAL_NATURAL
+    }
+
+    /**
+     * Evalúa la legalidad, legitimidad y compatibilidad de transferencia de un Pokémon completo.
+     */
+    fun inspectMonsterLegality(
+        monster: UniversalMonster,
+        targetSaveGen: PkSaveEngine.SaveGeneration,
+        targetSaveBytes: ByteArray? = null
+    ): LegalityReport {
+        if (moveInfoMap.isEmpty()) initFallbackTables()
+
+        val targetGenInt = when (targetSaveGen) {
+            PkSaveEngine.SaveGeneration.GEN1 -> 1
+            PkSaveEngine.SaveGeneration.GEN2 -> 2
+            PkSaveEngine.SaveGeneration.GEN3 -> 3
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS -> 4
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> 5
+            else -> 3
+        }
+
+        val illegalReasons = mutableListOf<String>()
+        val warningReasons = mutableListOf<String>()
+        val transferWarnings = mutableListOf<String>()
+
+        // 1. Validar nivel general (1..100) y nivel mínimo de evolución
+        if (monster.level !in 1..100) {
+            illegalReasons.add("Nivel fuera del límite oficial (${monster.level}).")
+        }
+        val minEvoLvl = getMinLegalLevelForSpecies(monster.nationalDex)
+        if (monster.level < minEvoLvl) {
+            illegalReasons.add("${monster.speciesName} evoluciona al Nv. $minEvoLvl (actual: Nv. ${monster.level}).")
+        }
+
+        // 2. Validar IVs (0..31) y EVs totales (<= 510)
+        val ivs = intArrayOf(monster.ivHp, monster.ivAtk, monster.ivDef, monster.ivSpd, monster.ivSpa, monster.ivSpdDef)
+        if (ivs.any { it !in 0..31 }) {
+            illegalReasons.add("Estadísticas IV fuera del rango oficial 0..31.")
+        }
+        val totalEvs = monster.evHp + monster.evAtk + monster.evDef + monster.evSpd + monster.evSpa + monster.evSpdDef
+        if (totalEvs > 510) {
+            illegalReasons.add("Suma de EVs ($totalEvs) supera el máximo legal de 510.")
+        }
+
+        // 3. Validar Poké Ball según generación de origen
+        if (monster.sourceGen in 1..2 && monster.pokeBall in 6..12) {
+            val ballName = POKEBALL_NAMES[monster.pokeBall] ?: "Ball #${monster.pokeBall}"
+            illegalReasons.add("$ballName no existía en Gen ${monster.sourceGen}.")
+        }
+
+        // 4. Validar los 4 ataques
+        val moves = intArrayOf(monster.move1, monster.move2, monster.move3, monster.move4)
+        val moveStatuses = IntArray(4)
+        val nonZeroMoves = moves.filter { it > 0 }
+        if (nonZeroMoves.isEmpty()) {
+            illegalReasons.add("El Pokémon no conoce ningún movimiento.")
+        }
+        if (nonZeroMoves.size != nonZeroMoves.distinct().size) {
+            illegalReasons.add("Tiene movimientos duplicados en sus ranuras.")
+        }
+
+        for (i in 0..3) {
+            val mId = moves[i]
+            val st = evaluateMoveForMonster(monster, mId, targetGenInt)
+            moveStatuses[i] = st.ordinal
+            if (mId > 0) {
+                val mName = getMoveInfo(mId).name
+                when (st) {
+                    MoveLegalityStatus.ILLEGAL -> {
+                        illegalReasons.add("Movimiento ilegal: $mName (#$mId) no lo aprende ${monster.speciesName}.")
+                    }
+                    MoveLegalityStatus.WARNING_HIGH_LEVEL -> {
+                        warningReasons.add("$mName (#$mId) se aprende a un nivel superior a Nv. ${monster.level}.")
+                    }
+                    MoveLegalityStatus.WARNING_GEN_LOSS -> {
+                        transferWarnings.add("El ataque $mName (#$mId) no existe en Gen $targetGenInt y se borrará si lo transfieres.")
+                    }
+                    else -> {}
+                }
+            }
+        }
+
+        // 5. Validar compatibilidad con el cartucho seleccionado
+        if (targetGenInt == 1 && monster.nationalDex > 151) {
+            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) no existe en Gen 1 (máx #151).")
+        } else if (targetGenInt == 2 && monster.nationalDex > 251) {
+            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) no existe en Gen 2 (máx #251).")
+        } else if (targetGenInt == 3 && monster.nationalDex > 386) {
+            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) es exclusiva de NDS y no puede volver a Gen 3 (máx #386).")
+        } else if (targetGenInt == 4 && monster.nationalDex > 493) {
+            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) es exclusiva de Teselia (Gen 5) y no puede volver a Gen 4 (máx #493).")
+        }
+
+        if (targetGenInt == 1 && monster.heldItem > 0) {
+            val itemName = HOLD_ITEMS_GEN3[monster.heldItem] ?: HOLD_ITEMS_GEN2[monster.heldItem] ?: "Objeto #${monster.heldItem}"
+            transferWarnings.add("Al enviar a Gen 1 perderá su objeto equipado ($itemName).")
+        }
+
+        if (targetGenInt == 3 && targetSaveBytes != null && monster.nationalDex > 151) {
+            if (!PkSaveEngine.hasGen3NationalDexUnlocked(targetSaveBytes)) {
+                transferWarnings.add("La partida GBA aún no tiene la Pokédex Nacional activa (no corrompe el guardado, pero no evolucionará ni mostrará entrada hasta obtenerla).")
+            }
+        }
+
+        // Determinar estado del Semáforo
+        val finalStatus = when {
+            illegalReasons.isNotEmpty() -> SemaphoreStatus.ILLEGAL
+            warningReasons.isNotEmpty() || transferWarnings.isNotEmpty() -> SemaphoreStatus.WARNING
+            monster.isEdited -> SemaphoreStatus.LEGAL_EDITED
+            else -> SemaphoreStatus.LEGITIMATE_ORIGINAL
+        }
+
+        val title = when (finalStatus) {
+            SemaphoreStatus.LEGITIMATE_ORIGINAL -> "LEGÍTIMO ORIGINAL (100% Válido)"
+            SemaphoreStatus.LEGAL_EDITED -> "LEGAL (Editado dentro de reglas)"
+            SemaphoreStatus.WARNING -> "LEGAL CON ADVERTENCIA"
+            SemaphoreStatus.ILLEGAL -> "ILEGAL (${illegalReasons.size} anomalía${if (illegalReasons.size > 1) "s" else ""})"
+        }
+
+        val allDetails = mutableListOf<String>()
+        allDetails.addAll(illegalReasons)
+        allDetails.addAll(warningReasons)
+        if (allDetails.isEmpty()) {
+            allDetails.add("Especie, nivel (Nv.${monster.level}), IVs y movimientos cumplen las reglas oficiales.")
+        }
+
+        return LegalityReport(
+            status = finalStatus,
+            title = title,
+            details = allDetails,
+            transferWarnings = transferWarnings,
+            moveStatuses = moveStatuses
+        )
+    }
+
+    /**
+     * Auto-ajusta cualquier anomalía ilegal en un Pokémon (nivel mínimo de evolución, EVs, Poké Ball
+     * y reemplaza ataques ilegales por ataques legales aprendibles por esa especie a su nivel).
+     */
+    fun autoFixMonsterToLegal(monster: UniversalMonster, targetGen: Int = 3) {
+        if (moveInfoMap.isEmpty()) initFallbackTables()
+
+        val minLvl = getMinLegalLevelForSpecies(monster.nationalDex)
+        if (monster.level < minLvl) {
+            monster.level = minLvl
+        }
+        monster.level = monster.level.coerceIn(1, 100)
+        monster.exp = PkSaveEngine.getExpForLevel(monster.nationalDex, monster.level)
+
+        monster.ivHp = monster.ivHp.coerceIn(0, 31)
+        monster.ivAtk = monster.ivAtk.coerceIn(0, 31)
+        monster.ivDef = monster.ivDef.coerceIn(0, 31)
+        monster.ivSpd = monster.ivSpd.coerceIn(0, 31)
+        monster.ivSpa = monster.ivSpa.coerceIn(0, 31)
+        monster.ivSpdDef = monster.ivSpdDef.coerceIn(0, 31)
+
+        if (monster.sourceGen in 1..2 && monster.pokeBall !in 1..5) {
+            monster.pokeBall = 4 // Poké Ball estándar
+        }
+
+        val legalMoves = getRecommendedLegalMovesForSpecies(monster.nationalDex, monster.level, targetGen)
+        val curMoves = intArrayOf(monster.move1, monster.move2, monster.move3, monster.move4)
+        val used = mutableSetOf<Int>()
+
+        for (i in 0..3) {
+            val m = curMoves[i]
+            val st = evaluateMoveForMonster(monster, m, targetGen)
+            if (m <= 0 || st == MoveLegalityStatus.ILLEGAL || st == MoveLegalityStatus.WARNING_GEN_LOSS || used.contains(m)) {
+                curMoves[i] = 0
+            } else {
+                used.add(m)
+            }
+        }
+
+        for (i in 0..3) {
+            if (curMoves[i] == 0) {
+                val replacement = legalMoves.firstOrNull { !used.contains(it) } ?: 0
+                if (replacement > 0) {
+                    curMoves[i] = replacement
+                    used.add(replacement)
+                }
+            }
+        }
+
+        if (curMoves.all { it == 0 }) {
+            curMoves[0] = legalMoves.firstOrNull() ?: 33
+        }
+
+        monster.move1 = curMoves[0]
+        monster.move2 = curMoves[1]
+        monster.move3 = curMoves[2]
+        monster.move4 = curMoves[3]
+        monster.isEdited = true
+        monster.rawGen3Bytes = null
+    }
+
+    fun getRecommendedLegalMovesForSpecies(nationalDex: Int, level: Int, targetGen: Int = 3): List<Int> {
+        val maxMove = when (targetGen) {
+            1 -> 165
+            2 -> 251
+            3 -> 354
+            4 -> 467
+            5 -> 559
+            else -> 354
+        }
+        val sd = speciesDataMap[nationalDex]
+        val out = mutableListOf<Int>()
+        if (sd != null) {
+            for ((lvl, mId) in sd.levelUpMoves.sortedByDescending { it.first }) {
+                if (lvl <= level && mId in 1..maxMove && !out.contains(mId)) {
+                    out.add(mId)
+                }
+            }
+            for ((_, mId) in sd.levelUpMoves) {
+                if (mId in 1..maxMove && !out.contains(mId)) {
+                    out.add(mId)
+                }
+            }
+            for (mId in sd.tmHmMoves) {
+                if (mId in 1..maxMove && !out.contains(mId)) {
+                    out.add(mId)
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            out.add(33) // Placaje
+        }
+        return out
+    }
+
+    fun getMinLegalLevelForSpecies(nationalDex: Int): Int {
+        speciesDataMap[nationalDex]?.minEvolutionLevel?.let { if (it > 1) return it }
+        return FALLBACK_MIN_EVO_LEVELS[nationalDex] ?: 2
+    }
+
+    fun getSpeciesTypes(nationalDex: Int): Pair<Int, Int> {
+        speciesDataMap[nationalDex]?.let { return Pair(it.type1, it.type2) }
+        return estimateFallbackSpeciesTypes(nationalDex)
+    }
+
+    private fun isElementallyIncompatible(spType1: Int, spType2: Int, moveType: Int, nationalDex: Int): Boolean {
+        // Normal (0) lo aprenden prácticamente todas las especies
+        if (moveType == 0 || moveType == spType1 || moveType == spType2) return false
+        // Dragón/Legendarios/Normal puros polivalentes (Snorlax, Kangaskhan, Tauros, Clefable, Wigglytuff, Nidoqueen, Nidoking, Rhydon, Tyranitar, Aggron, etc.)
+        val versatileSpecies = setOf(
+            31, 34, 35, 36, 39, 40, 52, 53, 54, 55, 63, 64, 65, 79, 80, 92, 93, 94, 104, 105,
+            108, 111, 112, 113, 115, 122, 124, 125, 126, 128, 130, 131, 132, 137, 142, 143,
+            147, 148, 149, 150, 151, 199, 206, 210, 217, 233, 234, 235, 241, 242, 248, 249, 250, 251,
+            288, 289, 294, 295, 300, 301, 306, 334, 351, 352, 359, 373, 376, 380, 381, 382, 383, 384, 385, 386
+        )
+        if (versatileSpecies.contains(nationalDex)) return false
+
+        // Incompatibilidades elementales clásicas cuando no está en su learnset:
+        // Ej: Tipo Fuego (10) no aprende ataques de Agua (11) ni Hielo (15)
+        if ((spType1 == 10 || spType2 == 10) && (moveType == 11 || moveType == 15)) return true
+        // Ej: Tipo Agua (11) sin Planta no aprende Fuego (10) ni Eléctrico (13) (salvo Gyarados/Lapras/Starmie/Lanturn)
+        if ((spType1 == 11 && spType2 == 11) && (moveType == 10 || moveType == 12)) return true
+        // Ej: Tipo Planta (12) no aprende Fuego (10) ni Agua (11) ni Hielo (15) (salvo Lotad/Lombre/Ludicolo)
+        if ((spType1 == 12 || spType2 == 12) && spType1 != 11 && spType2 != 11 && (moveType == 10 || moveType == 11 || moveType == 15)) return true
+        // Ej: Tipo Eléctrico (13) no aprende Agua (11), Fuego (10), Planta (12) ni Tierra (4)
+        if ((spType1 == 13 && spType2 == 13) && (moveType == 10 || moveType == 11 || moveType == 12 || moveType == 4)) return true
+        // Ej: Tipo Bicho (6) no aprende Fuego (10), Agua (11), Hielo (15) ni Eléctrico (13)
+        if ((spType1 == 6) && (moveType == 10 || moveType == 11 || moveType == 15 || moveType == 13)) return true
+
+        return false
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // EXTRACCIÓN BINARIA DESDE LA ROM DE GBA DEL USUARIO
+    // -----------------------------------------------------------------------------------------
+
+    private fun extractAllTablesFromGbaRom(rom: ByteArray): Boolean {
+        val baseStatsOff = findBaseStatsOffset(rom)
+        val battleMovesOff = findBattleMovesOffset(rom)
+        val moveNamesOff = findMoveNamesOffset(rom)
+        val learnsetsOff = findLevelUpLearnsetsOffset(rom)
+        val tmHmOff = findTmHmLearnsetsOffset(rom)
+        val evoOff = findEvolutionTableOffset(rom)
+
+        Log.d(
+            TAG,
+            "ROM Offsets -> BaseStats:0x${Integer.toHexString(baseStatsOff)} " +
+                "Moves:0x${Integer.toHexString(battleMovesOff)} " +
+                "MoveNames:0x${Integer.toHexString(moveNamesOff)} " +
+                "Learnsets:0x${Integer.toHexString(learnsetsOff)} " +
+                "TMHM:0x${Integer.toHexString(tmHmOff)} " +
+                "Evo:0x${Integer.toHexString(evoOff)}"
+        )
+
+        // 1. Extraer gBattleMoves + gMoveNames (1..354)
+        for (moveId in 1..354) {
+            val name = if (moveNamesOff != -1 && moveNamesOff + (moveId + 1) * 13 <= rom.size) {
+                PkSaveEngine.RetroCharset.decodeGen3String(rom, moveNamesOff + (moveId * 13), 13)
+                    .ifBlank { FALLBACK_MOVE_NAMES.getOrElse(moveId) { "MOV #$moveId" } }
+            } else {
+                FALLBACK_MOVE_NAMES.getOrElse(moveId) { "MOV #$moveId" }
+            }
+
+            if (battleMovesOff != -1 && battleMovesOff + (moveId + 1) * 12 <= rom.size) {
+                val off = battleMovesOff + (moveId * 12)
+                val power = rom[off + 1].toInt() and 0xFF
+                val type = (rom[off + 2].toInt() and 0xFF).coerceIn(0, 17)
+                val acc = rom[off + 3].toInt() and 0xFF
+                val pp = rom[off + 4].toInt() and 0xFF
+                moveInfoMap[moveId] = MoveInfo(moveId, name, type, power, acc, pp)
+            } else {
+                moveInfoMap[moveId] = MoveInfo(moveId, name, estimateFallbackMoveType(moveId), 50, 100, 20)
+            }
+        }
+
+        // 2. Extraer Árbol de Evolución (preEvolutionDex y minEvolutionLevel por especie)
+        val preEvoByNatDex = IntArray(387)
+        val minLvlByNatDex = IntArray(387) { 1 }
+        if (evoOff != -1) {
+            for (internalSp in 1..411) {
+                val parentNat = PkSaveEngine.gen3InternalToNational(internalSp)
+                if (parentNat !in 1..386) continue
+                val rowOff = evoOff + (internalSp * 40)
+                if (rowOff + 40 > rom.size) break
+                for (slot in 0 until 5) {
+                    val sOff = rowOff + (slot * 8)
+                    val method = readLE16(rom, sOff)
+                    val param = readLE16(rom, sOff + 2)
+                    val targetInternal = readLE16(rom, sOff + 4)
+                    val targetNat = PkSaveEngine.gen3InternalToNational(targetInternal)
+                    if (method != 0 && targetNat in 1..386) {
+                        preEvoByNatDex[targetNat] = parentNat
+                        // Métodos por nivel en Gen 3: 4, 8, 9, 10, 11, 12, 13, 14
+                        if (method in listOf(4, 8, 9, 10, 11, 12, 13, 14) && param in 2..100) {
+                            minLvlByNatDex[targetNat] = param
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Extraer BaseStats, LevelUpLearnsets y TMHMLearnsets para las 386 especies
+        for (natDex in 1..386) {
+            val internalId = PkSaveEngine.nationalToGen3Internal(natDex)
+            if (internalId <= 0) continue
+
+            var type1 = 0
+            var type2 = 0
+            var catchRate = 45
+            if (baseStatsOff != -1 && baseStatsOff + (internalId + 1) * 28 <= rom.size) {
+                val bOff = baseStatsOff + (internalId * 28)
+                type1 = (rom[bOff + 6].toInt() and 0xFF).coerceIn(0, 17)
+                type2 = (rom[bOff + 7].toInt() and 0xFF).coerceIn(0, 17)
+                catchRate = (rom[bOff + 8].toInt() and 0xFF).coerceIn(3, 255)
+            } else {
+                val est = estimateFallbackSpeciesTypes(natDex)
+                type1 = est.first
+                type2 = est.second
+            }
+
+            val lvlMoves = mutableListOf<Pair<Int, Int>>()
+            if (learnsetsOff != -1 && learnsetsOff + (internalId + 1) * 4 <= rom.size) {
+                val ptr = readLE32(rom, learnsetsOff + (internalId * 4))
+                val lOff = (ptr - 0x08000000L).toInt()
+                if ((ptr ushr 24) == 0x08L && lOff in 0 until (rom.size - 2)) {
+                    var pos = lOff
+                    var safety = 0
+                    while (pos + 2 <= rom.size && safety < 40) {
+                        val entry = readLE16(rom, pos)
+                        if (entry == 0xFFFF) break
+                        val moveId = entry and 0x1FF
+                        val lvl = (entry ushr 9) and 0x7F
+                        if (moveId in 1..354) {
+                            lvlMoves.add(Pair(lvl, moveId))
+                        }
+                        pos += 2
+                        safety++
+                    }
+                }
+            }
+
+            val tmSet = HashSet<Int>()
+            if (tmHmOff != -1 && tmHmOff + (internalId + 1) * 8 <= rom.size) {
+                val maskLo = readLE32(rom, tmHmOff + (internalId * 8))
+                val maskHi = readLE32(rom, tmHmOff + (internalId * 8) + 4)
+                val mask64 = (maskLo and 0xFFFFFFFFL) or ((maskHi and 0xFFFFFFFFL) shl 32)
+                for (bit in GEN3_TM_HM_MOVE_IDS.indices) {
+                    if (((mask64 ushr bit) and 1L) != 0L) {
+                        tmSet.add(GEN3_TM_HM_MOVE_IDS[bit])
+                    }
+                }
+            }
+
+            val minLvl = if (minLvlByNatDex[natDex] > 1) {
+                minLvlByNatDex[natDex]
+            } else {
+                FALLBACK_MIN_EVO_LEVELS[natDex] ?: 2
+            }
+
+            speciesDataMap[natDex] = SpeciesRomData(
+                nationalDex = natDex,
+                type1 = type1,
+                type2 = type2,
+                catchRate = catchRate,
+                levelUpMoves = lvlMoves,
+                tmHmMoves = tmSet,
+                preEvolutionDex = preEvoByNatDex[natDex],
+                minEvolutionLevel = minLvl
+            )
+        }
+
+        return baseStatsOff != -1 || learnsetsOff != -1
+    }
+
+    // Localiza gBaseStats buscando la firma invariante de Bulbasaur (#1) y Charmander (#4)
+    private fun findBaseStatsOffset(rom: ByteArray): Int {
+        val limit = rom.size - (412 * 28)
+        for (off in 0x100000 until limit step 4) {
+            val b1 = off + 28 // Bulbasaur: 45, 49, 49, 45, 65, 65, 12 (Planta), 3 (Veneno), 45
+            if (rom[b1].toInt() == 45 && rom[b1 + 1].toInt() == 49 &&
+                rom[b1 + 2].toInt() == 49 && rom[b1 + 3].toInt() == 45 &&
+                rom[b1 + 4].toInt() == 65 && rom[b1 + 5].toInt() == 65 &&
+                rom[b1 + 6].toInt() == 12 && rom[b1 + 7].toInt() == 3
+            ) {
+                val b4 = off + (4 * 28) // Charmander: 39, 52, 43, 65, 60, 50, 10 (Fuego), 10 (Fuego)
+                if (rom[b4].toInt() == 39 && rom[b4 + 1].toInt() == 52 &&
+                    rom[b4 + 2].toInt() == 43 && rom[b4 + 3].toInt() == 65
+                ) {
+                    return off
+                }
+            }
+        }
+        return -1
+    }
+
+    // Localiza gBattleMoves buscando la firma de Pound (#1: 0, 40, 0, 100, 35) y Karate Chop (#2: *, 50, 1, 100, 25)
+    private fun findBattleMovesOffset(rom: ByteArray): Int {
+        val limit = rom.size - (355 * 12)
+        for (off in 0x100000 until limit step 4) {
+            val m1 = off + 12
+            val m2 = off + 24
+            if ((rom[m1 + 1].toInt() and 0xFF) == 40 &&
+                (rom[m1 + 2].toInt() and 0xFF) == 0 &&
+                (rom[m1 + 3].toInt() and 0xFF) == 100 &&
+                (rom[m1 + 4].toInt() and 0xFF) == 35 &&
+                (rom[m2 + 1].toInt() and 0xFF) == 50 &&
+                (rom[m2 + 2].toInt() and 0xFF) == 1 &&
+                (rom[m2 + 3].toInt() and 0xFF) == 100 &&
+                (rom[m2 + 4].toInt() and 0xFF) == 25
+            ) {
+                return off
+            }
+        }
+        return -1
+    }
+
+    // Localiza gMoveNames (355 entradas de 13 bytes terminadas en 0xFF)
+    private fun findMoveNamesOffset(rom: ByteArray): Int {
+        val limit = rom.size - (355 * 13)
+        for (off in 0x100000 until limit step 4) {
+            val b0 = rom[off].toInt() and 0xFF
+            if (b0 != 0xAE && b0 != 0x00) continue
+            if ((rom[off + 1].toInt() and 0xFF) != 0xFF && (rom[off + 6].toInt() and 0xFF) != 0xFF) continue
+
+            var allValid = true
+            for (m in 1..40) {
+                val mOff = off + (m * 13)
+                val first = rom[mOff].toInt() and 0xFF
+                val isUpperLetter = (first in 0xBB..0xD4) || (first in 0x01..0x1F)
+                if (!isUpperLetter) {
+                    allValid = false
+                    break
+                }
+                var hasTerm = false
+                for (c in 2..12) {
+                    if ((rom[mOff + c].toInt() and 0xFF) == 0xFF) {
+                        hasTerm = true
+                        break
+                    }
+                }
+                if (!hasTerm) {
+                    allValid = false
+                    break
+                }
+            }
+            if (allValid) return off
+        }
+        return -1
+    }
+
+    // Localiza gLevelUpLearnsets usando la frontera 252..276 + Bulbasaur (#1 empieza con 0x0221 = Lv.1 Tackle)
+    private fun findLevelUpLearnsetsOffset(rom: ByteArray): Int {
+        val limit = rom.size - (412 * 4)
+        for (off in 0x100000 until limit step 4) {
+            val p252 = readLE32(rom, off + (252 * 4))
+            if ((p252 ushr 24) != 0x08L || (p252 and 1L) != 0L) continue
+            if (p252 != readLE32(rom, off + (276 * 4)) ||
+                p252 == readLE32(rom, off + (251 * 4)) ||
+                p252 == readLE32(rom, off + (277 * 4))
+            ) continue
+
+            val p1 = readLE32(rom, off + 4) // Bulbasaur
+            val p4 = readLE32(rom, off + 16) // Charmander
+            val l1Off = (p1 - 0x08000000L).toInt()
+            val l4Off = (p4 - 0x08000000L).toInt()
+            if (l1Off in 0 until (rom.size - 4) && l4Off in 0 until (rom.size - 4)) {
+                val w1 = readLE16(rom, l1Off)
+                val w4 = readLE16(rom, l4Off)
+                // Bulbasaur Lv.1 Tackle (33) -> (1 << 9) | 33 = 0x0221; Charmander Lv.1 Scratch (10) -> (1 << 9) | 10 = 0x020A
+                if ((w1 and 0x1FF) == 33 && (w4 and 0x1FF) == 10) {
+                    return off
+                }
+            }
+        }
+        return -1
+    }
+
+    // Localiza gTMHMLearnsets buscando a Mew (#151 = 0x03FFFFFFFFFFFFFFL) y los slots vacíos 252..276
+    private fun findTmHmLearnsetsOffset(rom: ByteArray): Int {
+        val limit = rom.size - (412 * 8)
+        for (off in 0x100000 until limit step 4) {
+            val mewOff = off + (151 * 8)
+            if (readLE32(rom, mewOff) == 0xFFFFFFFFL && readLE32(rom, mewOff + 4) == 0x03FFFFFFL) {
+                // Verificar que los slots reservados 252..260 sean 0
+                if (readLE32(rom, off + (252 * 8)) == 0L && readLE32(rom, off + (255 * 8)) == 0L) {
+                    return off
+                }
+            }
+        }
+        return -1
+    }
+
+    // Localiza gEvolutionTable (412 * 40 bytes) buscando Bulbasaur (1 -> Ivysaur 2 al Nv.16) y Charmander (4 -> Charmeleon 5 al Nv.16)
+    private fun findEvolutionTableOffset(rom: ByteArray): Int {
+        val limit = rom.size - (412 * 40)
+        for (off in 0x100000 until limit step 4) {
+            val e1 = off + 40
+            val e4 = off + (4 * 40)
+            if (readLE16(rom, e1) == 4 && readLE16(rom, e1 + 2) == 16 && readLE16(rom, e1 + 4) == 2 &&
+                readLE16(rom, e4) == 4 && readLE16(rom, e4 + 2) == 16 && readLE16(rom, e4 + 4) == 5
+            ) {
+                return off
+            }
+        }
+        return -1
+    }
+
+    private fun findMatchingOrAnyGbaRomBytes(context: Context, preferredRomTitle: String?): ByteArray? {
+        val allGames = CartridgeManager.getSavedGames(context)
+        val cleanPref = preferredRomTitle?.trim()?.lowercase()
+        val games = allGames.sortedWith(
+            compareByDescending<com.retrosnes.emulator.library.GameCartridge> {
+                !cleanPref.isNullOrBlank() && it.console == ConsoleType.GBA &&
+                    (it.title.lowercase().contains(cleanPref) || cleanPref.contains(it.title.lowercase()))
+            }.thenByDescending { it.console == ConsoleType.GBA }
+        )
+        for (g in games) {
+            val uri = try { Uri.parse(g.uriString) } catch (_: Exception) { continue }
+            val raw = readUriBytes(context, uri) ?: continue
+            val rom = unpackIfZip(raw)
+            if (rom.size >= 0x400000 && (rom[0xB2].toInt() and 0xFF) == 0x96) {
+                return rom
+            }
+        }
+        return null
+    }
+
+    private fun readUriBytes(context: Context, uri: Uri): ByteArray? {
+        return try {
+            if (uri.scheme == "file" || uri.scheme.isNullOrEmpty()) {
+                uri.path?.let { File(it) }?.takeIf { it.exists() }?.readBytes()
+            } else {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun unpackIfZip(bytes: ByteArray): ByteArray {
+        if (bytes.size > 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()) {
+            try {
+                ZipInputStream(bytes.inputStream()).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (entry.name.lowercase().endsWith(".gba")) {
+                            return zis.readBytes()
+                        }
+                        entry = zis.nextEntry
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        return bytes
+    }
+
+    private fun readLE16(data: ByteArray, offset: Int): Int {
+        if (offset < 0 || offset + 2 > data.size) return 0
+        return (data[offset].toInt() and 0xFF) or ((data[offset + 1].toInt() and 0xFF) shl 8)
+    }
+
+    private fun readLE32(data: ByteArray, offset: Int): Long {
+        if (offset < 0 || offset + 4 > data.size) return 0L
+        return (data[offset].toLong() and 0xFFL) or
+                ((data[offset + 1].toLong() and 0xFFL) shl 8) or
+                ((data[offset + 2].toLong() and 0xFFL) shl 16) or
+                ((data[offset + 3].toLong() and 0xFFL) shl 24)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // TABLAS DE RESPALDO OFFLINE (Cuando aún no se ha abierto ninguna ROM de GBA)
+    // -----------------------------------------------------------------------------------------
+
+    private val FALLBACK_MIN_EVO_LEVELS = mapOf(
+        2 to 16, 3 to 32, 5 to 16, 6 to 36, 8 to 16, 9 to 36, 11 to 7, 12 to 10, 14 to 7, 15 to 10,
+        17 to 18, 18 to 36, 20 to 20, 22 to 20, 24 to 22, 28 to 22, 30 to 16, 33 to 16, 42 to 22,
+        44 to 21, 47 to 24, 49 to 31, 51 to 26, 53 to 28, 55 to 33, 57 to 28, 61 to 25, 64 to 16,
+        67 to 28, 70 to 21, 73 to 30, 75 to 25, 78 to 40, 80 to 37, 82 to 30, 85 to 31, 87 to 34,
+        89 to 38, 93 to 25, 97 to 26, 99 to 28, 101 to 30, 105 to 28, 110 to 35, 112 to 42, 117 to 32,
+        119 to 33, 130 to 20, 139 to 40, 141 to 40, 148 to 30, 149 to 55,
+        153 to 16, 154 to 32, 156 to 14, 157 to 36, 159 to 18, 160 to 30, 162 to 15, 164 to 20,
+        166 to 18, 168 to 22, 171 to 27, 178 to 25, 180 to 15, 181 to 30, 184 to 18, 188 to 18,
+        189 to 27, 195 to 20, 205 to 31, 210 to 23, 217 to 30, 219 to 38, 221 to 33, 224 to 25,
+        229 to 24, 232 to 25, 237 to 20, 247 to 30, 248 to 55,
+        253 to 16, 254 to 36, 256 to 16, 257 to 36, 259 to 16, 260 to 36, 262 to 18, 264 to 20,
+        266 to 7, 267 to 10, 268 to 7, 269 to 10, 271 to 14, 274 to 14, 277 to 22, 279 to 25,
+        281 to 20, 282 to 30, 284 to 22, 286 to 23, 288 to 18, 289 to 36, 291 to 20, 292 to 20,
+        294 to 20, 295 to 40, 297 to 24, 305 to 32, 306 to 42, 308 to 37, 310 to 26, 317 to 26,
+        319 to 30, 321 to 40, 323 to 33, 326 to 32, 329 to 35, 330 to 45, 332 to 32, 334 to 35,
+        340 to 30, 342 to 30, 344 to 36, 346 to 40, 348 to 40, 354 to 37, 356 to 37, 362 to 42,
+        364 to 32, 365 to 44, 372 to 30, 373 to 50, 375 to 20, 376 to 45
+    )
+
+    private val FALLBACK_MOVE_NAMES = arrayOf(
+        "---",
+        "Destructor", "Golpe Kárate", "Doble Bofetón", "Puño Cometa", "Megapuño", "Día de Pago", "Puño Fuego", "Puño Hielo", "Puño Trueno", "Arañazo",
+        "Agarre", "Guillotina", "Viento Cortante", "Danza Espada", "Corte", "Tornado", "Ataque Ala", "Remolino", "Vuelo", "Atadura",
+        "Atizar", "Látigo Cepa", "Pisotón", "Doble Patada", "Megapatada", "Patada Salto", "Patada Giro", "Ataque Arena", "Golpe Cabeza", "Cornada",
+        "Ataque Furia", "Perforador", "Placaje", "Golpe Cuerpo", "Constricción", "Derribo", "Golpe", "Doble Filo", "Látigo", "Picotazo Ven.",
+        "Doble Ataque", "Pin Misil", "Malicioso", "Mordisco", "Gruñido", "Rugido", "Canto", "Supersónico", "Bomba Sónica", "Anulación",
+        "Ácido", "Ascuas", "Lanzallamas", "Neblina", "Pistola Agua", "Hidrobomba", "Surf", "Rayo Hielo", "Ventisca", "Psicorrayo",
+        "Rayo Burbuja", "Rayo Aurora", "Hiperrayo", "Picotazo", "Pico Taladro", "Sumisión", "Patada Baja", "Contraataque", "Mov. Sísmico", "Fuerza",
+        "Absorber", "Megaagotar", "Drenadoras", "Desarrollo", "Hoja Afilada", "Rayo Solar", "Polvo Veneno", "Paralizador", "Somnífero", "Danza Pétalo",
+        "Disparo Demora", "Furia Dragón", "Giro Fuego", "Impactrueno", "Rayo", "Onda Trueno", "Trueno", "Lanzarrocas", "Terremoto", "Fisura",
+        "Excavar", "Tóxico", "Confusión", "Psíquico", "Hipnosis", "Meditación", "Agilidad", "Ataque Rápido", "Furia", "Teletransporte",
+        "Tinieblas", "Mimético", "Chirrido", "Doble Equipo", "Recuperación", "Fortaleza", "Reducción", "Pantalla Humo", "Rayo Confuso", "Refugio",
+        "Rizo Defensa", "Barrera", "Pantalla Luz", "Niebla", "Reflejo", "Foco Energía", "Venganza", "Metrónomo", "Mov. Espejo", "Autodestrucción",
+        "Bomba Huevo", "Lengüetazo", "Polución", "Residuos", "Hueso Palo", "Llamarada", "Cascada", "Tenaza", "Rapidez", "Cabezazo",
+        "Clavo Cañón", "Restricción", "Amnesia", "Kinético", "Amortiguador", "Pat. S. Alta", "Deslumbrar", "Come Sueños", "Gas Venenoso", "Presa",
+        "Chupavidas", "Beso Amoroso", "Ataque Aéreo", "Transformación", "Burbuja", "Puño Mareo", "Espora", "Destello", "Psicoonda", "Salpicadura",
+        "Armadura Ácida", "Martillazo", "Explosión", "Golpes Furia", "Huesomerang", "Descanso", "Avalancha", "Hipercolmillo", "Afilar", "Conversión",
+        "Triataque", "Superdiente", "Cuchillada", "Sustituto", "Forcejeo",
+        // Gen 2 (166..251)
+        "Esquema", "Triple Patada", "Ladrón", "Telaraña", "Telépata", "Pesadilla", "Rueda Fuego", "Ronquido", "Maldición", "Azote",
+        "Conversión2", "Aerochorro", "Esporagodón", "Inversión", "Rencor", "Nieve Polvo", "Protección", "Ultrapuño", "Cara Susto", "Finta",
+        "Beso Dulce", "Tambor", "Bomba Lodo", "Bofetón Lodo", "ulpocañón", "Púas", "Electrocañón", "Profecía", "Mismo Destino", "Canto Mortal",
+        "Viento Hielo", "Detección", "Ataque Óseo", "Fijar Blanco", " Enfado", "Tormenta Arena", "Gigadrenado", "Aguante", "Encanto", "Desenrollar",
+        "Falsotortazo", "Contoneo", "Batido", "Chispa", "Corte Furia", "Ala de Acero", "Mal de Ojo", "Atracción", "Sonámbulo", "Campana Cura",
+        "Retribución", "Presente", "Frustración", "Velo Sagrado", "Divide Dolor", "Fuego Sagrado", "Magnitud", "Puñodinámico", "Megacuerno", "Dragoaliento",
+        "Relevo", "Otra Vez", "Persecución", "Giro Rápido", "Dulce Aroma", "Cola Férrea", "Garra Metal", "Tiro Vital", "Sol Matinal", "Síntesis",
+        "Luz Lunar", "Poder Oculto", "Tajo Cruzado", "Ciclón", "Danza Lluvia", "Día Soleado", "Triturar", "Manto Espejo", "Más Psique", "Veloc. Extrema",
+        "Poder Pasado", "Bola Sombra", "Premonición", "Golpe Roca", "Torbellino", "Paliza",
+        // Gen 3 (252..354)
+        "Sorpresa", "Alboroto", "Reserva", "Escupir", "Tragar", "Onda Ígnea", "Granizo", "Tormento", "Camelo", "Fuego Fatuo",
+        "Legado", "Imagen", "Puño Certero", "Estímulo", "Señuelo", "Adaptación", "Carga", "Mofa", "Refuerzo", "Truco",
+        "Imitación", "Deseo", "Ayuda", "Arraigo", "Fuerza Bruta", "Capa Mágica", "Reciclaje", "Desquite", "Demolición", "Bostezo",
+        "Desarme", "Esfuerzo", "Estallido", "Intercambio", "Cerca", "Alivio", "Rabia", "Robo", "Daño Secreto", "Buceo",
+        "Empujón", "Camuflaje", "Ráfaga", "Resplandor", "Bola Neblina", "Danza Pluma", "Danza Caos", "Patada Ígnea", "Chapoteolodo", "Bola Hielo",
+        "Brazo Pincho", "Relajo", "Vozarrón", "Colmillo Ven.", "Garra Brutal", "Anillo Ígneo", "Hidrocannon", "Puño Meteoro", "Impresionar", "Meteorobola",
+        "Aromaterapia", "Llanto Falso", "Aire Afilado", "Sofoco", "Rastreo", "Tumba Rocas", "Viento Plata", "Eco Metálico", "Silbato", "Cosquillas",
+        "Masa Cósmica", "Salpicar", "Doble Rayo", "Puño Sombra", "Paranormal", "Gancho Alto", "Bucle Arena", "Frío Polar", "Agua Lodosa", "Recurrente",
+        "Golpe Aéreo", "Carámbano", "Def. Férrea", "Bloqueo", "Aullido", "Garra Dragón", "Planta Feroz", "Corpulencia", "Bote", "Disparo Lodo",
+        "Cola Veneno", "Antojo", "Placaje Eléc", "Hoja Mágica", "Hidrochorro", "Paz Mental", "Hoja Aguda", "Danza Dragón", "Pedrada", "Onda Voltio",
+        "Hidropulso", "Deseo Oculto", "Psicoataque"
+    )
+
+    private fun initFallbackTables() {
+        if (moveInfoMap.isNotEmpty()) return
+        for (id in 1..354) {
+            val name = FALLBACK_MOVE_NAMES.getOrElse(id) { "MOV #$id" }
+            moveInfoMap[id] = MoveInfo(id, name, estimateFallbackMoveType(id), 60, 100, 20)
+        }
+    }
+
+    private fun estimateFallbackMoveType(moveId: Int): Int {
+        return when (moveId) {
+            7, 52, 53, 83, 126, 172, 221, 241, 257, 261, 284, 299, 307, 315 -> 10 // Fuego
+            8, 58, 59, 62, 114, 181, 196, 258, 301, 329, 333 -> 15               // Hielo
+            9, 84, 85, 86, 87, 192, 209, 268, 344, 351 -> 13                     // Eléctrico
+            22, 71, 72, 73, 75, 76, 79, 80, 147, 178, 202, 235, 275, 302, 331, 338, 345, 348 -> 12 // Planta
+            55, 56, 57, 61, 110, 127, 128, 145, 152, 190, 240, 250, 291, 308, 323, 330, 346, 352 -> 11 // Agua
+            2, 24, 26, 27, 66, 67, 68, 69, 136, 167, 179, 183, 197, 233, 238, 249, 264, 276, 279, 280, 292, 327, 339 -> 1 // Lucha
+            40, 41, 51, 77, 92, 123, 124, 139, 151, 188, 305, 342 -> 3           // Veneno
+            28, 89, 90, 91, 125, 155, 189, 191, 198, 222, 300, 328, 341 -> 4     // Tierra
+            16, 17, 19, 64, 65, 119, 143, 177, 297, 314, 332, 340 -> 2           // Volador
+            60, 93, 94, 95, 96, 97, 100, 112, 113, 115, 133, 134, 138, 149, 156, 243, 248, 271, 272, 277, 285, 295, 296, 322, 326, 347, 354 -> 14 // Psíquico
+            42, 81, 141, 169, 210, 224, 294, 318, 324 -> 6                       // Bicho
+            88, 157, 201, 205, 246, 317, 350 -> 5                                // Roca
+            101, 109, 122, 171, 174, 180, 194, 212, 247, 262, 288, 310, 325 -> 7 // Fantasma
+            82, 200, 225, 239, 337, 349 -> 16                                    // Dragón
+            211, 231, 232, 309, 319, 334, 353 -> 8                               // Acero
+            44, 168, 185, 228, 242, 251, 259, 260, 269, 282, 289, 313 -> 17      // Siniestro
+            else -> 0                                                            // Normal
+        }
+    }
+
+    private fun estimateFallbackSpeciesTypes(nationalDex: Int): Pair<Int, Int> {
+        return when (nationalDex) {
+            in 1..3, in 43..45, in 69..71, 315 -> Pair(12, 3)   // Planta / Veneno
+            4, 5, 37, 38, 58, 59, 77, 78, 126, 136, in 155..157, 218, 240, 244, 255, 324 -> Pair(10, 10) // Fuego
+            6, 146, 250 -> Pair(10, 2)                          // Fuego / Volador
+            in 7..9, 54, 55, 60, 61, 86, 90, in 98..99, in 116..119, 120, 129, 134, in 158..160, 183, 184, 186, 223, 224, 245, 258, 320, 321, 341, 349, 350, in 366..370, 382 -> Pair(11, 11) // Agua
+            25, 26, 100, 101, 125, 135, 172, in 179..181, 239, 243, in 309..312 -> Pair(13, 13) // Eléctrico
+            in 10..11, 127, 165, 204, 265, 266, 268, 313, 314 -> Pair(6, 6) // Bicho
+            in 13..15, 48, 49, 167, 168, 269 -> Pair(6, 3)      // Bicho / Veneno
+            in 16..18, 21, 22, 83, 84, 85, 163, 164, 276, 277, 333 -> Pair(0, 2) // Normal / Volador
+            23, 24, 29, 30, 32, 33, 88, 89, 109, 110, 316, 317, 336 -> Pair(3, 3) // Veneno
+            27, 28, 50, 51, 104, 105, 231, 232, 328, 383 -> Pair(4, 4) // Tierra
+            in 63..65, 96, 97, 122, 150, 151, 177, 196, in 201..202, in 280..282, 325, 326, 358, 360, 386 -> Pair(14, 14) // Psíquico
+            56, 57, in 66..68, 106, 107, 236, 237, 296, 297 -> Pair(1, 1) // Lucha
+            in 74..76, 95, 111, 112, 246, 247 -> Pair(5, 4)     // Roca / Tierra
+            in 92..94 -> Pair(7, 3)                             // Fantasma / Veneno
+            147, 148, 371, 372 -> Pair(16, 16)                  // Dragón
+            149, 334, 373, 384 -> Pair(16, 2)                   // Dragón / Volador
+            197, 261, 262, 359 -> Pair(17, 17)                  // Siniestro
+            else -> Pair(0, 0)                                  // Normal
+        }
+    }
+}

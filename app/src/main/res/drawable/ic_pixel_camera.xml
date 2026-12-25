@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Cámara Pixel Art -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M9,4 h6 v2 h-6 z M4,6 h16 v14 h-16 z" />
+    <path
+        android:fillColor="#0284C7"
+        android:pathData="M8,10 h8 v8 h-8 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,12 h4 v4 h-4 z" />
+</vector>

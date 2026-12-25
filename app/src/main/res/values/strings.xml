@@ -1,0 +1,302 @@
+<resources>
+    <string name="app_name">SF-Pocket</string>
+
+    <!-- Common -->
+    <string name="common_close">Close</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_continue">Continue</string>
+    <string name="common_back">Back</string>
+    <string name="common_save">Save</string>
+    <string name="common_load">Load</string>
+    <string name="common_play">Play</string>
+    <string name="common_reset">Reset</string>
+    <string name="common_active">ACTIVE</string>
+    <string name="common_visible">VISIBLE</string>
+    <string name="common_hidden">HIDDEN</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_search">Search</string>
+
+    <!-- Legacy string IDs kept compatible -->
+    <string name="menu_load_rom">File Browser</string>
+    <string name="menu_library">Cartridge Library</string>
+    <string name="menu_capture_cover">Capture Screen as Cover</string>
+    <string name="cover_saved">Cover saved to cartridge!</string>
+    <string name="menu_save_state">Save State</string>
+    <string name="menu_load_state">Load State</string>
+    <string name="menu_shaders">Video Filters</string>
+    <string name="menu_aspect_ratio">Aspect Ratio</string>
+    <string name="menu_edit_layout">Edit Controls</string>
+    <string name="menu_reset_layout">Reset Controls</string>
+    <string name="menu_reset_emulator">Reset Game</string>
+    <string name="layout_saved">Control layout saved</string>
+    <string name="state_saved">State saved to slot</string>
+    <string name="state_loaded">State loaded</string>
+
+    <!-- Language -->
+    <string name="lang_title">Language</string>
+    <string name="lang_subtitle">Base language is English. Select Auto to follow your phone.</string>
+    <string name="lang_auto">Auto (System)</string>
+    <string name="lang_en">English</string>
+    <string name="lang_es">Español</string>
+
+    <!-- Library -->
+    <string name="lib_title">SF-POCKET</string>
+    <string name="lib_pick_p2">CHOOSE P2 GAME</string>
+    <string name="lib_pick_p2_banner">Select Player 2 game (Local Link Cable)</string>
+    <string name="lib_search_games">Search games</string>
+    <string name="lib_search_hint">Search across all 8 consoles...</string>
+    <string name="lib_covers">Covers</string>
+    <string name="lib_covers_progress">Covers: %1$d / %2$d</string>
+    <string name="lib_choose_folder">Select ROMs folder</string>
+    <string name="lib_tab_all">ALL</string>
+    <string name="lib_tab_favorites">★ FAVORITES</string>
+    <string name="lib_empty_title">Your library is empty</string>
+    <string name="lib_empty_search">No matches for \"%1$s\"</string>
+    <string name="lib_empty_console">No games found for %1$s</string>
+    <string name="lib_empty_desc">Select your ROMs folder and SF-Pocket will automatically sort SNES, NES, GB/GBC, GBA, Genesis, PSX, N64, and NDS.</string>
+    <string name="lib_choose_folder_btn">Choose games folder</string>
+    <string name="lib_favorite">Favorite</string>
+
+    <!-- Game Long-Press Modal -->
+    <string name="game_action_fav_add">Mark as Favorite (Gold Cartridge)</string>
+    <string name="game_action_fav_add_sub">Switches cartridge shell to gold edition</string>
+    <string name="game_action_fav_remove">Remove from Favorites</string>
+    <string name="game_action_fav_remove_sub">Restores standard cartridge shell</string>
+    <string name="game_action_gold_badge">GOLD</string>
+    <string name="game_action_pin_home">Add to Home Screen</string>
+    <string name="game_action_pin_home_sub">Places a direct cartridge shortcut on your launcher</string>
+    <string name="shortcut_added">Shortcut sent to Home Screen</string>
+    <string name="shortcut_unsupported">Your launcher does not support pinned shortcuts</string>
+
+    <!-- Scrape Guard Modal -->
+    <string name="scrape_guard_title">Cover generation active</string>
+    <string name="scrape_guard_body">Covers are currently being generated (%1$d / %2$d). To avoid errors while switching games, cancel now and continue? You can resume missing covers later.</string>
+    <string name="scrape_guard_keep">Keep going</string>
+    <string name="scrape_guard_cancel">Cancel &amp; continue</string>
+    <string name="scrape_all_ready">All covers are already ready</string>
+    <string name="scrape_cancelling">Stopping cover generation...</string>
+    <string name="scrape_done">Covers ready: %1$d new</string>
+    <string name="scrape_cancelled">Generation cancelled (%1$d new)</string>
+
+    <!-- Quick Menu Tabs -->
+    <string name="qm_tab_game">Game</string>
+    <string name="qm_tab_controls">Controls</string>
+    <string name="qm_tab_video">Video</string>
+    <string name="qm_tab_multi">Multi</string>
+    <string name="qm_tab_settings">Settings</string>
+    <string name="qm_default_title">SF-Pocket Menu</string>
+    <string name="qm_profile_label">Screen profile: %1$s</string>
+    <string name="qm_ff_normal">Normal (1x)</string>
+    <string name="qm_ff_fast">Fast Forward</string>
+    <string name="qm_slots_title">Quick Save Slots</string>
+    <string name="qm_slot_n">Slot %1$d</string>
+    <string name="qm_tools_title">Game Tools</string>
+    <string name="qm_psx_disc">Swap PSX Disc</string>
+    <string name="qm_psx_disc_sub">Disc %1$d / %2$d • Eject &amp; insert</string>
+    <string name="qm_cheats">Cheats &amp; Codes</string>
+    <string name="qm_cheats_sub">Offline vault for all 8 consoles</string>
+    <string name="qm_achievements">Achievements (RetroAchievements)</string>
+    <string name="qm_achievements_sub">Lightweight on-demand cache</string>
+    <string name="qm_pkvault">PK-Vault (Pokémon Bank)</string>
+    <string name="qm_pkvault_sub">Gen 1–5 transfers &amp; legality rules</string>
+    <string name="qm_capture_cover">Capture screen as cover</string>
+    <string name="qm_buddy_section">Pocket Buddy</string>
+    <string name="qm_buddy_overlay">Show on screen</string>
+    <string name="qm_buddy_overlay_sub">Silent animations &amp; achievement banner</string>
+    <string name="qm_buddy_open">Open Pocket Buddy</string>
+    <string name="qm_buddy_open_sub">Care, customize &amp; play mini-games</string>
+    <string name="qm_nav_section">Navigation</string>
+    <string name="qm_back_library">Back to Library</string>
+    <string name="qm_back_library_sub">Browse all 8 consoles</string>
+
+    <!-- Controls & Peripherals -->
+    <string name="qm_skins_title">%1$s Skins (Classics + 9 Crystal)</string>
+    <string name="qm_layout_section">Layout &amp; Gamepads</string>
+    <string name="qm_edit_touch">Edit touch controls</string>
+    <string name="qm_edit_touch_sub">Saved per console &amp; profile (%1$s)</string>
+    <string name="qm_reset_touch">Reset controls for current profile</string>
+    <string name="qm_hide_touch">Hide touch controls</string>
+    <string name="qm_remap_pad">Configure physical gamepad (BT / USB)</string>
+    <string name="qm_periph_title">%1$s Options &amp; Peripherals</string>
+    <string name="qm_zapper">NES Zapper</string>
+    <string name="qm_zapper_sub">Touchscreen lightgun</string>
+    <string name="qm_snes_mouse">SNES Mouse</string>
+    <string name="qm_snes_mouse_sub">Touchscreen mouse pad</string>
+    <string name="qm_genesis_6btn">Sega 6-button pad</string>
+    <string name="qm_genesis_6btn_sub">XYZ + ABC layout active automatically</string>
+    <string name="qm_gb_palette">Cycle DMG / GBC palette</string>
+    <string name="qm_gb_palette_active">Active: %1$s</string>
+    <string name="qm_gb_palette_default">Changes classic monochrome tint</string>
+    <string name="qm_gb_rtc">Sync RTC Clock</string>
+    <string name="qm_gb_rtc_sub">Matches cartridge clock to your phone</string>
+    <string name="qm_gb_rumble">Cartridge Rumble</string>
+    <string name="qm_gb_printer">GB Printer</string>
+    <string name="qm_gba_solar_hud">Solar Sensor HUD (Boktai)</string>
+    <string name="qm_gba_solar_level">Quick solar level</string>
+    <string name="qm_gba_tilt">Tilt sensor</string>
+    <string name="qm_psx_dualshock">DualShock Mode (Analog)</string>
+    <string name="qm_psx_dualshock_on">Active: Dual sticks + L3/R3</string>
+    <string name="qm_psx_dualshock_off">Active: Classic Digital pad</string>
+    <string name="qm_n64_dpad_on">D-Pad active</string>
+    <string name="qm_n64_stick_on">Analog stick active</string>
+    <string name="qm_n64_toggle_sub">Switches cleanly without overlap</string>
+    <string name="qm_n64_4p">4-Player Support</string>
+    <string name="qm_n64_4p_sub">BT/USB controllers • Z-buffer shield active</string>
+    <string name="qm_nds_mic">NDS Microphone button</string>
+    <string name="qm_nds_lang">NDS firmware language</string>
+    <string name="qm_nds_mp_profile">Multiplayer profile</string>
+    <string name="qm_nds_mp_std">Standard</string>
+    <string name="qm_nds_mp_fast">Fast</string>
+    <string name="qm_nds_mp_acc">Accurate</string>
+
+    <!-- Video & Multiplayer & Settings -->
+    <string name="qm_shaders_title">Video Filters (Shaders)</string>
+    <string name="qm_aspect_title">Aspect Ratio</string>
+    <string name="qm_psx_specific">PSX-Specific Options</string>
+    <string name="qm_psx_res">Internal 3D Resolution (PSX)</string>
+    <string name="qm_multi_same_phone">Same Device</string>
+    <string name="qm_link_disconnect">Disconnect Local Link Cable</string>
+    <string name="qm_link_local">Local Link Cable (Split Screen)</string>
+    <string name="qm_link_sub_gb">GB / GBC • 2 players</string>
+    <string name="qm_link_sub_gba">GBA • 2 &amp; 4 players</string>
+    <string name="qm_link_sub_nds">NDS • Local wireless bridge</string>
+    <string name="qm_local_pads">Local physical controllers (BT / USB)</string>
+    <string name="qm_local_pads_sub">Pair Bluetooth or USB gamepads to play together</string>
+    <string name="qm_multi_wifi">Two Devices (Same Wi-Fi Network)</string>
+    <string name="qm_wifi_pin">Wi-Fi PIN Room (4 digits)</string>
+    <string name="qm_wifi_pin_sub">Connect both phones to the same Wi-Fi or hotspot and join with the 4-digit PIN</string>
+    <string name="qm_audio_title">Audio</string>
+    <string name="qm_master_vol">Master volume</string>
+    <string name="qm_prefs_title">Preferences</string>
+    <string name="qm_haptics">Haptic vibration</string>
+    <string name="qm_hud_bar">Top HUD bar</string>
+
+    <!-- Achievements -->
+    <string name="ach_title">Achievements</string>
+    <string name="ach_account_connected">RA Account: %1$s</string>
+    <string name="ach_account_offline">Signed out (on-demand local cache)</string>
+    <string name="ach_btn_account">Account</string>
+    <string name="ach_btn_connect">Sign In</string>
+    <string name="ach_console_sub">%1$s • Local cache + optional RA</string>
+    <string name="ach_empty_console">No games loaded in %1$s.</string>
+    <string name="ach_loading">Checking local cache / RetroAchievements...</string>
+    <string name="ach_empty_game_title">No cached achievements yet</string>
+    <string name="ach_empty_game_desc">Sign in to RetroAchievements or open this game online once to save its achievements locally for offline play.</string>
+    <string name="ach_progress">%1$d / %2$d achievements</string>
+    <string name="ach_points">%1$d pts</string>
+
+    <!-- Pocket Buddy -->
+    <string name="buddy_tab_care">Care</string>
+    <string name="buddy_tab_games">Mini-Games</string>
+    <string name="buddy_tab_style">Style</string>
+    <string name="buddy_level">Level %1$d (%2$d/%3$d XP)</string>
+    <string name="buddy_bits">%1$d Bits</string>
+    <string name="buddy_stage_1">Hatchling</string>
+    <string name="buddy_stage_2">Infant</string>
+    <string name="buddy_stage_3">Youth</string>
+    <string name="buddy_stage_4">Champion</string>
+    <string name="buddy_stage_5">Legend</string>
+    <string name="buddy_stat_energy">Energy</string>
+    <string name="buddy_stat_mood">Mood</string>
+    <string name="buddy_stat_hygiene">Hygiene</string>
+    <string name="buddy_stat_health">Health</string>
+    <string name="buddy_act_feed">Feed</string>
+    <string name="buddy_act_clean">Clean</string>
+    <string name="buddy_act_rest">Rest</string>
+    <string name="buddy_act_wake">Wake Up</string>
+    <string name="buddy_act_heal">Heal</string>
+    <string name="buddy_overlay_title">Show on screen</string>
+    <string name="buddy_overlay_sub">Silent animations &amp; trophy banner only</string>
+    <string name="buddy_accessories">Accessories</string>
+    <string name="buddy_companions">Original Companions (20)</string>
+    <string name="buddy_game1_title">Bit Catcher</string>
+    <string name="buddy_game1_idle">Tap the lit lane for 20 seconds</string>
+    <string name="buddy_game1_running">Time: %1$ds • Score: %2$d</string>
+    <string name="buddy_game1_done">Score: %1$d • +%2$d Bits • +%3$d XP</string>
+    <string name="buddy_game2_title">Retro Memory</string>
+    <string name="buddy_game2_idle">Repeat the light sequence</string>
+    <string name="buddy_game2_watch">Watch round %1$d...</string>
+    <string name="buddy_game2_turn">Your turn (%1$d taps)</string>
+    <string name="buddy_game2_win">Round %1$d cleared! +%2$d Bits</string>
+    <string name="buddy_game2_lose">Missed • Rounds cleared: %1$d</string>
+    <string name="buddy_game2_restart">Restart</string>
+    <string name="buddy_pad_cyan">Cyan</string>
+    <string name="buddy_pad_gold">Gold</string>
+    <string name="buddy_pad_green">Green</string>
+    <string name="buddy_pad_coral">Coral</string>
+
+    <!-- Monochrome / Shape-accurate Accessory names -->
+    <string name="hat_none">None</string>
+    <string name="hat_cap">Cap</string>
+    <string name="hat_hood">Hood</string>
+    <string name="hat_helmet">Visor Helmet</string>
+    <string name="hat_sport_cap">Sport Cap</string>
+    <string name="hat_spikes">Spikes</string>
+    <string name="hat_chef">Chef Hat</string>
+    <string name="hat_crown">Crown</string>
+    <string name="hat_shades">8-Bit Shades</string>
+
+    <!-- PK-Vault XML & Key Labels -->
+    <string name="pkv_title">PK-VAULT • BANK &amp; LAB</string>
+    <string name="pkv_subtitle">Safe Transfers &amp; Legality (GB / GBC / GBA / NDS)</string>
+    <string name="pkv_subtitle_vault_only">Vault Mode (open a Pokémon game to transfer)</string>
+    <string name="pkv_status_vault_only">Vault Mode • Local bank only (no active game).</string>
+    <string name="pkv_view_dual">VIEW: DUAL</string>
+    <string name="pkv_view_game">VIEW: GAME</string>
+    <string name="pkv_view_vault">VIEW: VAULT</string>
+    <string name="pkv_cartridge_label">CARTRIDGE:</string>
+    <string name="pkv_deposit">DEPOSIT TO VAULT &gt;&gt;</string>
+    <string name="pkv_withdraw">&lt;&lt; SEND TO GAME</string>
+    <string name="pkv_copy_vault">COPY TO VAULT</string>
+    <string name="pkv_create_vault">+ CREATE IN VAULT</string>
+    <string name="pkv_delete_vault">DELETE</string>
+
+    <!-- N64 Controller Pak & Transfer Pak -->
+    <string name="qm_n64_pak_title">Controller Pak (Port 1)</string>
+    <string name="qm_n64_pak_auto">Auto</string>
+    <string name="qm_n64_pak_rumble">Rumble Pak</string>
+    <string name="qm_n64_pak_memory">Memory Pak</string>
+    <string name="qm_n64_pak_transfer">Transfer Pak</string>
+    <string name="qm_n64_pak_none">Empty Slot</string>
+    <string name="qm_n64_pak_active_auto">Auto -&gt; %1$s</string>
+    <string name="qm_n64_tpak_title">Transfer Pak (GB/GBC)</string>
+    <string name="qm_n64_tpak_empty">Empty slot • Tap to link GB/GBC game</string>
+    <string name="qm_n64_tpak_in_use">In use</string>
+    <string name="qm_n64_tpak_standby">Standby</string>
+    <string name="n64_tpak_picker_title">Link GB/GBC Cartridge</string>
+    <string name="n64_tpak_picker_sub">Select a GB/GBC game with a valid .sav file to mount in the N64 Transfer Pak.</string>
+    <string name="n64_tpak_picker_empty">No GB/GBC games found in your library yet.</string>
+    <string name="n64_tpak_unlink">Remove Linked Cartridge</string>
+    <string name="n64_tpak_unlink_sub">Syncs SRAM back to your save and clears the Transfer Pak slot</string>
+    <string name="n64_tpak_linked_badge">LINKED</string>
+    <string name="n64_tpak_restart_title">Transfer Pak (GB/GBC)</string>
+    <string name="n64_tpak_restart_body">%1$sNew slot: %2$s.\n\nThe N64 core only detects the GB/GBC cartridge on boot, so restarting the game is recommended (your saved N64 progress is kept).</string>
+    <string name="n64_tpak_restart_now">Restart Game</string>
+    <string name="n64_tpak_restart_later">Switch Without Restart</string>
+    <string name="n64_tpak_nosav_title">No Save File Found</string>
+    <string name="n64_tpak_nosav_body">No valid save file was found for \"%1$s\" (%2$s).\n\nOpen the game in GB/GBC, save in-game via START -&gt; SAVE, then link it again.</string>
+    <string name="n64_tpak_notice_slot">Port 1 Pak: %1$s</string>
+    <string name="n64_tpak_notice_linked">\"%1$s\" linked to Transfer Pak</string>
+    <string name="n64_tpak_notice_unlinked">Transfer Pak cartridge removed</string>
+    <string name="n64_tpak_notice_read_err">Could not read the selected GB/GBC ROM</string>
+    <string name="n64_tpak_notice_invalid">Invalid GB/GBC ROM file</string>
+
+    <!-- About / Credits / GitHub -->
+    <string name="about_section_title">About &amp; Open Source</string>
+    <string name="about_row_title">About SF-Pocket &amp; Credits</string>
+    <string name="about_row_sub">Project info, acknowledgments, licenses &amp; GitHub</string>
+    <string name="about_title">SF-Pocket • Credits</string>
+    <string name="about_creator_label">Created &amp; designed by FrankCreaTuImagen</string>
+    <string name="about_what_title">What is SF-Pocket?</string>
+    <string name="about_what_body">SF-Pocket is an independent multi-system retro emulator designed with tactile console skins, Crystal color palettes, and responsive support for portrait, square (1:1), and landscape screens.\n\nSupported systems: SNES, NES, GB/GBC, GBA, Sega Genesis/Mega Drive, PlayStation (PSX), Nintendo 64 (N64), and Nintendo DS (NDS).\n\nIncludes Local Cable Link &amp; Wi-Fi PIN multiplayer, PK-Vault (Gen 1–5), RetroAchievements integration, hardware peripherals (Zapper, Mouse, Solar, Tilt, Mic, Rumble &amp; Transfer Pak), and the silent Pocket Buddy companion.</string>
+    <string name="about_cores_title">Open-Source Libretro Cores</string>
+    <string name="about_cores_body">• Snes9x (SNES)\n• FCEUmm (NES)\n• Gambatte (GB / GBC)\n• mGBA (GBA)\n• Genesis Plus GX (Genesis / MD)\n• PCSX-ReARMed (PlayStation)\n• Mupen64Plus-Next (Nintendo 64)\n• melonDS (Nintendo DS)</string>
+    <string name="about_thanks_title">Acknowledgments</string>
+    <string name="about_thanks_body">Thank you to the Libretro team, every core author and maintainer, the RetroAchievements community, libretro-thumbnails contributors, and everyone who tests, reports bugs, and helps keep classic software alive.</string>
+    <string name="about_github_title">Source Code on GitHub</string>
+    <string name="about_github_sub_ready">View source, releases &amp; issues: %1$s</string>
+    <string name="about_github_sub_soon">Repository link coming soon (public release in preparation)</string>
+    <string name="about_github_badge_soon">SOON</string>
+    <string name="about_github_coming_soon_notice">GitHub repository will be published soon</string>
+    <string name="about_legal_body">All trademarks, system names, and logos belong to their respective owners. SF-Pocket is an independent non-commercial project built for classic software preservation and research.</string>
+</resources>

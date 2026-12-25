@@ -1,0 +1,54 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Widget.SFEmu.Button" parent="Widget.AppCompat.Button">
+        <item name="android:textColor">@color/white</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="backgroundTint">@null</item>
+        <item name="android:backgroundTint">@null</item>
+    </style>
+
+    <style name="Theme.SFEmu" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#0B0E14</item>
+        <item name="android:navigationBarColor">#0B0E14</item>
+        <item name="android:windowBackground">#0B0E14</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
+        <item name="colorPrimary">#1E293B</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#00E5FF</item>
+        <item name="colorOnSecondary">#000000</item>
+        <item name="materialButtonStyle">@style/Widget.SFEmu.Button</item>
+        <item name="buttonStyle">@style/Widget.SFEmu.Button</item>
+        <item name="android:buttonStyle">@style/Widget.SFEmu.Button</item>
+    </style>
+
+    <style name="Theme.RetroHomeLauncher" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@null</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="p">shortEdges</item>
+        <item name="colorPrimary">#1E293B</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="materialButtonStyle">@style/Widget.SFEmu.Button</item>
+        <item name="buttonStyle">@style/Widget.SFEmu.Button</item>
+        <item name="android:buttonStyle">@style/Widget.SFEmu.Button</item>
+    </style>
+
+    <style name="Theme.RetroDialog" parent="Theme.Material3.DayNight.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="colorPrimary">#1E293B</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="materialButtonStyle">@style/Widget.SFEmu.Button</item>
+        <item name="buttonStyle">@style/Widget.SFEmu.Button</item>
+        <item name="android:buttonStyle">@style/Widget.SFEmu.Button</item>
+    </style>
+
+    <style name="RetroDialogAnimation">
+        <item name="android:windowEnterAnimation">@anim/dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/dialog_exit</item>
+    </style>
+</resources>

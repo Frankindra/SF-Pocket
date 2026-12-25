@@ -1,0 +1,2054 @@
+package com.retrosnes.emulator.pkvault
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.text.Editable
+import android.text.InputFilter
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.*
+import com.retrosnes.emulator.R
+import com.retrosnes.emulator.core.NativeCoreBridge
+import com.retrosnes.emulator.library.CartridgeManager
+import com.retrosnes.emulator.library.ConsoleType
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.Calendar
+
+/**
+ * PkVaultDialog: Controlador visual retro para PK-Vault.
+ * - Ventana adaptativa al 96%x92% de cualquier pantalla u orientación + conmutador Vista Dual / Caja Grande.
+ * - Detector de Legalidad y Legitimidad con semáforos vectoriales propios (0 emojis).
+ * - Modo Editor protegido con Candado Vectorial (Nivel, Shiny, IVs, EVs, Naturaleza, Objeto, Ball y 4 Ataques).
+ * - Selector de todos los ataques ordenados con buscador y semáforo vectorial individual por movimiento.
+ */
+class PkVaultDialog(
+    private val context: Context,
+    private val activeSaveFile: File? = null,
+    private val activeConsole: ConsoleType? = null,
+    private val activeRomTitle: String? = null,
+    private val onSaveModified: ((File) -> Unit)? = null,
+    private val onDismiss: (() -> Unit)? = null
+) {
+
+    private val db = PkVaultDB(context)
+    private var dialog: AlertDialog? = null
+
+    private data class CartridgeEntry(
+        val displayName: String,
+        val saveFile: File,
+        val console: ConsoleType,
+        val title: String
+    )
+
+    private data class MoveCatalogRow(
+        val info: PkLegalityAndDataEngine.MoveInfo,
+        val status: PkLegalityAndDataEngine.MoveLegalityStatus,
+        val typeName: String,
+        val statusDescription: String
+    )
+
+    private val cartridgeList = mutableListOf<CartridgeEntry>()
+    private val knownTrainersById = mutableMapOf<Int, String>()
+    private var defaultGen1TrainerName: String? = null
+
+    private var selectedCartridge: CartridgeEntry? = null
+    private var currentSaveBytes: ByteArray? = null
+    private var currentSaveGen: PkSaveEngine.SaveGeneration = PkSaveEngine.SaveGeneration.UNKNOWN
+    private var isCartridgeDirty = false
+    private var hasBackupCreatedForCurrentCart = false
+
+    // Navegación de Cajas
+    private var currentGameBoxIndex = 0
+    private var currentVaultBoxIndex = 0
+
+    // Listas en memoria de la caja actual (30 slots cada una)
+    private val currentGameMonsters = MutableList<UniversalMonster?>(30) { null }
+    private val currentVaultMonsters = MutableList<UniversalMonster?>(30) { null }
+
+    // Selección actual
+    private var selectedIsGame = true
+    private var selectedSlotIndex = -1
+
+    // Modo Solo Bóveda cuando se abre desde la Biblioteca sin un juego activo
+    private val isVaultOnlyMode: Boolean = (activeSaveFile == null || !activeSaveFile.exists())
+
+    // Estado del Candado del Modo Editor y Modo de Vista Adaptativa (0=Dual, 1=Solo Juego Grande, 2=Solo Bóveda Grande)
+    private var isEditorUnlocked = false
+    private var viewMode = if (activeSaveFile == null || !activeSaveFile.exists()) 2 else 0
+
+    // Vistas principales
+    private lateinit var btnViewModeToggle: Button
+    private lateinit var layoutCartridgeSelectorRow: View
+    private lateinit var layoutTransferActionsRow: View
+    private lateinit var txtVaultSubtitle: TextView
+    private lateinit var panelGameBox: LinearLayout
+    private lateinit var panelVaultBox: LinearLayout
+    private lateinit var spinnerCartridges: Spinner
+    private lateinit var txtGameBoxTitle: TextView
+    private lateinit var txtVaultBoxTitle: TextView
+    private lateinit var gridGameSlots: GridView
+    private lateinit var gridVaultSlots: GridView
+    private lateinit var imgInspectorBadge: ImageView
+    private lateinit var txtInspectorTitle: TextView
+    private lateinit var txtInspectorTrainer: TextView
+    private lateinit var txtInspectorStats: TextView
+    private lateinit var txtInspectorMoves: TextView
+    private lateinit var txtStatusFeedback: TextView
+    private lateinit var btnDepositToVault: Button
+    private lateinit var btnWithdrawFromVault: Button
+    private lateinit var btnSaveAndSync: Button
+
+    // Vistas de Candado, Semáforo de Legalidad y Editor
+    private lateinit var btnToggleEditLock: LinearLayout
+    private lateinit var imgEditLockIcon: ImageView
+    private lateinit var txtEditLockLabel: TextView
+    private lateinit var imgLegalitySemaphore: ImageView
+    private lateinit var txtLegalityStatus: TextView
+    private lateinit var txtLegalityDetails: TextView
+    private lateinit var btnAutoFixLegality: Button
+    private lateinit var layoutVaultSpecialActions: LinearLayout
+    private lateinit var btnCloneToVault: Button
+    private lateinit var btnCreateInVault: Button
+    private lateinit var btnDeleteFromVault: Button
+    private lateinit var layoutEditorControls: LinearLayout
+    private lateinit var imgShinyVector: ImageView
+    private lateinit var txtShinyToggle: TextView
+    private lateinit var btnEditTrainerOt: Button
+    private lateinit var btnSyncRtcClock: Button
+
+    // Vistas de los 4 Ataques
+    private lateinit var btnMoveSlots: Array<LinearLayout>
+    private lateinit var imgMoveSems: Array<ImageView>
+    private lateinit var txtMoveSlots: Array<TextView>
+
+    private lateinit var gameAdapter: SlotAdapter
+    private lateinit var vaultAdapter: SlotAdapter
+
+    fun show() {
+        val inflater = LayoutInflater.from(context)
+        val view = inflater.inflate(R.layout.dialog_pkvault, null)
+
+        val builder = AlertDialog.Builder(context)
+        builder.setView(view)
+        builder.setCancelable(true)
+        val dlg = builder.create()
+        dialog = dlg
+
+        dlg.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dlg.window?.setWindowAnimations(R.style.RetroDialogAnimation)
+        dlg.setOnDismissListener {
+            PkRomIconRenderer.setOnSpritesExtractedListener(null)
+            if (isCartridgeDirty) {
+                saveChangesToCartridge()
+            }
+            onDismiss?.invoke()
+        }
+
+        bindViews(view)
+
+        // Inicializar extracción de datos y sprites desde la ROM del usuario en segundo plano
+        PkLegalityAndDataEngine.ensureLoaded(context, activeRomTitle) {
+            getCurrentSelectedMonster()?.let { inspectMonster(it) }
+        }
+        PkRomIconRenderer.setOnSpritesExtractedListener {
+            gameAdapter.notifyDataSetChanged()
+            vaultAdapter.notifyDataSetChanged()
+            getCurrentSelectedMonster()?.let { inspectMonster(it) }
+        }
+        PkRomIconRenderer.triggerBackgroundExtraction(context)
+
+        if (isVaultOnlyMode) {
+            selectedIsGame = false
+            layoutCartridgeSelectorRow.visibility = View.GONE
+            layoutTransferActionsRow.visibility = View.GONE
+            btnViewModeToggle.visibility = View.GONE
+            btnSaveAndSync.visibility = View.GONE
+            panelGameBox.visibility = View.GONE
+            panelVaultBox.visibility = View.VISIBLE
+            txtVaultSubtitle.text = context.getString(R.string.pkv_subtitle_vault_only)
+            txtStatusFeedback.text = context.getString(R.string.pkv_status_vault_only)
+        } else {
+            setupCartridgeList()
+        }
+        setupListeners(view)
+        loadVaultBox(currentVaultBoxIndex)
+
+        dlg.show()
+        applyResponsiveWindowDimensions(dlg)
+    }
+
+    private fun applyResponsiveWindowDimensions(dlg: AlertDialog) {
+        val dm = context.resources.displayMetrics
+        val targetW = (dm.widthPixels * 0.96f).toInt()
+        val targetH = (dm.heightPixels * 0.92f).toInt()
+        dlg.window?.setLayout(targetW, targetH)
+        dlg.window?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+
+        updateViewModeLayout()
+    }
+
+    private fun bindViews(view: View) {
+        btnViewModeToggle = view.findViewById(R.id.btnViewModeToggle)
+        layoutCartridgeSelectorRow = view.findViewById(R.id.layoutCartridgeSelectorRow)
+        layoutTransferActionsRow = view.findViewById(R.id.layoutTransferActionsRow)
+        txtVaultSubtitle = view.findViewById(R.id.txtVaultSubtitle)
+        panelGameBox = view.findViewById(R.id.panelGameBox)
+        panelVaultBox = view.findViewById(R.id.panelVaultBox)
+        spinnerCartridges = view.findViewById(R.id.spinnerCartridges)
+        txtGameBoxTitle = view.findViewById(R.id.txtGameBoxTitle)
+        txtVaultBoxTitle = view.findViewById(R.id.txtVaultBoxTitle)
+        gridGameSlots = view.findViewById(R.id.gridGameSlots)
+        gridVaultSlots = view.findViewById(R.id.gridVaultSlots)
+        imgInspectorBadge = view.findViewById(R.id.imgInspectorBadge)
+        txtInspectorTitle = view.findViewById(R.id.txtInspectorTitle)
+        txtInspectorTrainer = view.findViewById(R.id.txtInspectorTrainer)
+        txtInspectorStats = view.findViewById(R.id.txtInspectorStats)
+        txtInspectorMoves = view.findViewById(R.id.txtInspectorMoves)
+        txtStatusFeedback = view.findViewById(R.id.txtStatusFeedback)
+        btnDepositToVault = view.findViewById(R.id.btnDepositToVault)
+        btnWithdrawFromVault = view.findViewById(R.id.btnWithdrawFromVault)
+        btnSaveAndSync = view.findViewById(R.id.btnSaveAndSync)
+
+        btnToggleEditLock = view.findViewById(R.id.btnToggleEditLock)
+        imgEditLockIcon = view.findViewById(R.id.imgEditLockIcon)
+        txtEditLockLabel = view.findViewById(R.id.txtEditLockLabel)
+        imgLegalitySemaphore = view.findViewById(R.id.imgLegalitySemaphore)
+        txtLegalityStatus = view.findViewById(R.id.txtLegalityStatus)
+        txtLegalityDetails = view.findViewById(R.id.txtLegalityDetails)
+        btnAutoFixLegality = view.findViewById(R.id.btnAutoFixLegality)
+        layoutVaultSpecialActions = view.findViewById(R.id.layoutVaultSpecialActions)
+        btnCloneToVault = view.findViewById(R.id.btnCloneToVault)
+        btnCreateInVault = view.findViewById(R.id.btnCreateInVault)
+        btnDeleteFromVault = view.findViewById(R.id.btnDeleteFromVault)
+        layoutEditorControls = view.findViewById(R.id.layoutEditorControls)
+        imgShinyVector = view.findViewById(R.id.imgShinyVector)
+        txtShinyToggle = view.findViewById(R.id.txtShinyToggle)
+        btnEditTrainerOt = view.findViewById(R.id.btnEditTrainerOt)
+        btnSyncRtcClock = view.findViewById(R.id.btnSyncRtcClock)
+
+        btnMoveSlots = arrayOf(
+            view.findViewById(R.id.btnMoveSlot1),
+            view.findViewById(R.id.btnMoveSlot2),
+            view.findViewById(R.id.btnMoveSlot3),
+            view.findViewById(R.id.btnMoveSlot4)
+        )
+        imgMoveSems = arrayOf(
+            view.findViewById(R.id.imgMoveSem1),
+            view.findViewById(R.id.imgMoveSem2),
+            view.findViewById(R.id.imgMoveSem3),
+            view.findViewById(R.id.imgMoveSem4)
+        )
+        txtMoveSlots = arrayOf(
+            view.findViewById(R.id.txtMoveSlot1),
+            view.findViewById(R.id.txtMoveSlot2),
+            view.findViewById(R.id.txtMoveSlot3),
+            view.findViewById(R.id.txtMoveSlot4)
+        )
+
+        gameAdapter = SlotAdapter(isGameGrid = true)
+        vaultAdapter = SlotAdapter(isGameGrid = false)
+        gridGameSlots.adapter = gameAdapter
+        gridVaultSlots.adapter = vaultAdapter
+    }
+
+    private fun updateViewModeLayout() {
+        if (isVaultOnlyMode) {
+            viewMode = 2
+            btnViewModeToggle.visibility = View.GONE
+            panelGameBox.visibility = View.GONE
+            panelVaultBox.visibility = View.VISIBLE
+            panelVaultBox.requestLayout()
+            gridVaultSlots.post { adjustGridHeightForColumns(gridVaultSlots) }
+            return
+        }
+        when (viewMode) {
+            0 -> {
+                btnViewModeToggle.text = context.getString(R.string.pkv_view_dual)
+                panelGameBox.visibility = View.VISIBLE
+                panelVaultBox.visibility = View.VISIBLE
+                (panelGameBox.layoutParams as? LinearLayout.LayoutParams)?.weight = 1f
+                (panelVaultBox.layoutParams as? LinearLayout.LayoutParams)?.weight = 1f
+            }
+            1 -> {
+                btnViewModeToggle.text = context.getString(R.string.pkv_view_game)
+                panelGameBox.visibility = View.VISIBLE
+                panelVaultBox.visibility = View.GONE
+            }
+            2 -> {
+                btnViewModeToggle.text = context.getString(R.string.pkv_view_vault)
+                panelGameBox.visibility = View.GONE
+                panelVaultBox.visibility = View.VISIBLE
+            }
+        }
+        panelGameBox.requestLayout()
+        panelVaultBox.requestLayout()
+        gridGameSlots.post { adjustGridHeightForColumns(gridGameSlots) }
+        gridVaultSlots.post { adjustGridHeightForColumns(gridVaultSlots) }
+    }
+
+    private fun adjustGridHeightForColumns(grid: GridView) {
+        val dm = context.resources.displayMetrics
+        val density = dm.density
+        val isLandscape = dm.widthPixels > dm.heightPixels
+        var w = grid.width
+        if (w <= 0) {
+            val totalW = (dm.widthPixels * 0.96f).toInt() - (32 * density).toInt()
+            w = if (viewMode == 0) (totalW / 2) else totalW
+        }
+        val spacingPx = (2 * density).toInt()
+        val rawColWidth = (w - (spacingPx * 5)) / 6
+        val maxColPx = if (isLandscape) (34 * density).toInt() else (58 * density).toInt()
+        val minColPx = (22 * density).toInt()
+        val colWidth = rawColWidth.coerceIn(minColPx, maxColPx)
+        val desiredHeight = (colWidth * 5) + (spacingPx * 6) + (6 * density).toInt()
+        val lp = grid.layoutParams
+        if (lp != null && lp.height != desiredHeight) {
+            lp.height = desiredHeight
+            grid.layoutParams = lp
+        }
+    }
+
+    private fun getCurrentSelectedMonster(): UniversalMonster? {
+        if (selectedSlotIndex !in 0..29) return null
+        return if (selectedIsGame) currentGameMonsters[selectedSlotIndex] else currentVaultMonsters[selectedSlotIndex]
+    }
+
+    private fun persistCurrentSelectedMonsterModification(mon: UniversalMonster) {
+        mon.isEdited = true
+        mon.rawGen3Bytes = null
+        if (selectedIsGame) {
+            flushGameMonstersToBuffer()
+            isCartridgeDirty = true
+            persistSaveBytesToDiskOnly()
+            gameAdapter.notifyDataSetChanged()
+        } else {
+            db.saveMonster(mon)
+            vaultAdapter.notifyDataSetChanged()
+        }
+        inspectMonster(mon)
+    }
+
+    private fun setupCartridgeList() {
+        cartridgeList.clear()
+        knownTrainersById.clear()
+        defaultGen1TrainerName = null
+
+        if (activeSaveFile != null && activeSaveFile.exists()) {
+            val title = activeRomTitle ?: activeSaveFile.nameWithoutExtension
+            val console = activeConsole ?: ConsoleType.GBA
+            cartridgeList.add(CartridgeEntry("[EN CURSO] $title", activeSaveFile, console, title))
+        }
+
+        val allGames = CartridgeManager.getSavedGames(context)
+        val pkGames = allGames.filter { it.console in listOf(ConsoleType.GB, ConsoleType.GBA, ConsoleType.NDS) }
+
+        for (g in pkGames) {
+            val save = CartridgeManager.getSaveFile(context, g.title, g.crc32)
+            if (save.exists() && save.length() > 0 && cartridgeList.none { it.saveFile.absolutePath == save.absolutePath }) {
+                cartridgeList.add(CartridgeEntry("${g.console.displayName}: ${g.title}", save, g.console, g.title))
+            }
+        }
+
+        val savesDir = CartridgeManager.getSavesDir(context)
+        val files = savesDir.listFiles { _, name -> name.endsWith(".sav", ignoreCase = true) } ?: emptyArray()
+        for (f in files) {
+            if (f.length() in listOf(32768L, 65536L, 131072L, 524288L) && cartridgeList.none { it.saveFile.absolutePath == f.absolutePath }) {
+                val assumedConsole = when (f.length()) {
+                    524288L -> ConsoleType.NDS
+                    131072L -> ConsoleType.GBA
+                    else -> ConsoleType.GB
+                }
+                cartridgeList.add(CartridgeEntry("${assumedConsole.displayName}: ${f.nameWithoutExtension}", f, assumedConsole, f.nameWithoutExtension))
+            }
+        }
+
+        for (entry in cartridgeList) {
+            try {
+                val gen = PkSaveEngine.detectGeneration(entry.saveFile)
+                val bytes = entry.saveFile.readBytes()
+                when (gen) {
+                    PkSaveEngine.SaveGeneration.GEN1 -> {
+                        val tid = PkSaveEngine.getGen1PlayerId(bytes)
+                        val name = PkSaveEngine.getGen1PlayerName(bytes)
+                        if (!PkSaveEngine.isGenericPlaceholderTrainerName(name)) {
+                            knownTrainersById[tid] = name
+                            if (defaultGen1TrainerName == null) defaultGen1TrainerName = name
+                        }
+                    }
+                    PkSaveEngine.SaveGeneration.GEN3 -> {
+                        val tid = PkSaveEngine.getGen3PlayerId(bytes)
+                        val name = PkSaveEngine.getGen3PlayerName(bytes)
+                        if (!PkSaveEngine.isGenericPlaceholderTrainerName(name)) {
+                            knownTrainersById[tid] = name
+                        }
+                    }
+                    else -> {}
+                }
+            } catch (_: Exception) {}
+        }
+
+        if (cartridgeList.isEmpty()) {
+            txtStatusFeedback.text = "No se detectaron partidas compatibles de GB / GBC / GBA / NDS."
+            return
+        }
+
+        val adapter = ArrayAdapter(
+            context,
+            android.R.layout.simple_spinner_dropdown_item,
+            cartridgeList.map { it.displayName }
+        )
+        spinnerCartridges.adapter = adapter
+        spinnerCartridges.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                val target = cartridgeList[position]
+                if (selectedCartridge?.saveFile?.absolutePath == target.saveFile.absolutePath) return
+                if (isCartridgeDirty) {
+                    saveChangesToCartridge()
+                }
+                loadCartridge(target)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        loadCartridge(cartridgeList[0])
+    }
+
+    private fun resolveFallbackTrainerForMonster(mon: UniversalMonster): String? {
+        knownTrainersById[mon.otId]?.let { return it }
+        if (mon.sourceGen == 1 && !defaultGen1TrainerName.isNullOrBlank()) {
+            return defaultGen1TrainerName
+        }
+        return null
+    }
+
+    private fun getTargetGenNumber(): Int {
+        return currentSaveGen.generationNumber.takeIf { it > 0 } ?: 3
+    }
+
+    private fun loadCartridge(entry: CartridgeEntry) {
+        selectedCartridge = entry
+        isCartridgeDirty = false
+        hasBackupCreatedForCurrentCart = false
+
+        val file = entry.saveFile
+        if (!file.exists() || file.length() == 0L) {
+            txtStatusFeedback.text = "El archivo .sav no existe o está vacío."
+            currentSaveBytes = null
+            currentGameMonsters.fill(null)
+            gameAdapter.notifyDataSetChanged()
+            return
+        }
+
+        currentSaveGen = PkSaveEngine.detectGeneration(file)
+        val bytes = ByteArray(file.length().toInt())
+        FileInputStream(file).use { it.read(bytes) }
+        currentSaveBytes = bytes
+
+        val isRtcSupported = PkSaveEngine.isRtcCompatibleCartridge(currentSaveGen, entry.title, bytes)
+        btnSyncRtcClock.visibility = if (isRtcSupported) View.VISIBLE else View.GONE
+
+        currentGameBoxIndex = PkSaveEngine.getActiveBoxIndex(bytes, currentSaveGen)
+
+        if (entry.console == ConsoleType.GBA) {
+            PkLegalityAndDataEngine.ensureLoaded(context, entry.title) {
+                getCurrentSelectedMonster()?.let { inspectMonster(it) }
+            }
+        }
+
+        txtStatusFeedback.text = "Cargado: ${entry.displayName} [Gen: ${currentSaveGen.name}]"
+        loadGameBox(currentGameBoxIndex)
+        getCurrentSelectedMonster()?.let { inspectMonster(it) }
+    }
+
+    private fun loadGameBox(boxIndex: Int) {
+        val bytes = currentSaveBytes ?: return
+        currentGameBoxIndex = boxIndex
+
+        val customBoxName = PkSaveEngine.getBoxName(bytes, currentSaveGen, boxIndex)
+        txtGameBoxTitle.text = if (customBoxName.isNotBlank()) {
+            "JUEGO: CAJA ${boxIndex + 1} ($customBoxName)"
+        } else {
+            "JUEGO: CAJA ${boxIndex + 1}"
+        }
+
+        val monsters = when (currentSaveGen) {
+            PkSaveEngine.SaveGeneration.GEN1 -> PkSaveEngine.readGen1Box(bytes, boxIndex)
+            PkSaveEngine.SaveGeneration.GEN2 -> PkSaveEngine.readGen2Box(bytes, boxIndex)
+            PkSaveEngine.SaveGeneration.GEN3 -> PkSaveEngine.readGen3Box(bytes, boxIndex)
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS,
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> PkNdsSaveEngine.readNdsBox(bytes, currentSaveGen, boxIndex)
+            else -> emptyList()
+        }
+
+        var boxHealed = false
+        for (i in 0 until 30) {
+            val mon = monsters.getOrNull(i)
+            if (mon != null) {
+                val fallbackTrainer = resolveFallbackTrainerForMonster(mon)
+                if (PkSaveEngine.repairLegacyCorruptedMonster(mon, fallbackTrainer)) {
+                    boxHealed = true
+                }
+            }
+            currentGameMonsters[i] = mon
+        }
+
+        if (boxHealed) {
+            flushGameMonstersToBuffer()
+            isCartridgeDirty = true
+            persistSaveBytesToDiskOnly()
+        }
+
+        gameAdapter.notifyDataSetChanged()
+        gridGameSlots.post { adjustGridHeightForColumns(gridGameSlots) }
+    }
+
+    private fun loadVaultBox(boxIndex: Int) {
+        currentVaultBoxIndex = boxIndex.coerceIn(0, 9)
+        txtVaultBoxTitle.text = "BÓVEDA: CAJA ${currentVaultBoxIndex + 1}"
+
+        val map = db.getMonstersInBox(currentVaultBoxIndex)
+        for (i in 0 until 30) {
+            val mon = map[i]
+            if (mon != null) {
+                val fallbackTrainer = resolveFallbackTrainerForMonster(mon)
+                if (PkSaveEngine.repairLegacyCorruptedMonster(mon, fallbackTrainer)) {
+                    db.saveMonster(mon)
+                }
+            }
+            currentVaultMonsters[i] = mon
+        }
+        vaultAdapter.notifyDataSetChanged()
+        gridVaultSlots.post { adjustGridHeightForColumns(gridVaultSlots) }
+    }
+
+    private fun setupListeners(view: View) {
+        view.findViewById<View>(R.id.btnClosePkVault).setOnClickListener {
+            if (isCartridgeDirty) saveChangesToCartridge()
+            dialog?.dismiss()
+        }
+        view.findViewById<View>(R.id.btnExitVault).setOnClickListener {
+            if (isCartridgeDirty) saveChangesToCartridge()
+            dialog?.dismiss()
+        }
+
+        // Conmutador de Vista Adaptativa (Dual / Juego Grande / Bóveda Grande)
+        btnViewModeToggle.setOnClickListener {
+            viewMode = (viewMode + 1) % 3
+            updateViewModeLayout()
+        }
+
+        // Candado Vectorial para Desbloquear/Bloquear el Modo Editor
+        btnToggleEditLock.setOnClickListener {
+            isEditorUnlocked = !isEditorUnlocked
+            updateEditorLockUI()
+            val mon = getCurrentSelectedMonster()
+            if (isEditorUnlocked) {
+                txtStatusFeedback.text = if (mon != null) {
+                    "Modo Editor DESBLOQUEADO para ${mon.displayName}. Toca cualquier ataque o atributo."
+                } else {
+                    "Modo Editor DESBLOQUEADO. Selecciona un Pokémon para editar sus atributos o ataques."
+                }
+            } else {
+                txtStatusFeedback.text = "Modo Editor BLOQUEADO (Protección contra cambios accidentales)."
+            }
+        }
+
+        // Auto-Legalizar Criatura
+        btnAutoFixLegality.setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            PkLegalityAndDataEngine.autoFixMonsterToLegal(mon, getTargetGenNumber())
+            if (selectedIsGame) {
+                flushGameMonstersToBuffer()
+                isCartridgeDirty = true
+                persistSaveBytesToDiskOnly()
+                gameAdapter.notifyDataSetChanged()
+            } else {
+                db.saveMonster(mon)
+                vaultAdapter.notifyDataSetChanged()
+            }
+            inspectMonster(mon)
+            txtStatusFeedback.text = "${mon.displayName} auto-ajustado a parámetros 100% legales."
+        }
+
+        // 4 Slots de Ataques (Al tocar con el candado abierto abre el Selector de Ataques Ordenado con Semáforo)
+        for (slotIdx in 0..3) {
+            btnMoveSlots[slotIdx].setOnClickListener {
+                val mon = getCurrentSelectedMonster()
+                if (mon == null) {
+                    txtStatusFeedback.text = "Selecciona primero un Pokémon de una caja."
+                    return@setOnClickListener
+                }
+                if (!isEditorUnlocked) {
+                    txtStatusFeedback.text = "Toca el CANDADO [BLOQUEADO] arriba a la derecha para habilitar la edición de ataques."
+                    return@setOnClickListener
+                }
+                showMoveSelectorDialog(mon, slotIdx)
+            }
+        }
+
+        // Controles de Nivel en Modo Editor
+        view.findViewById<View>(R.id.btnLvlMinus10).setOnClickListener { adjustMonsterLevel(-10) }
+        view.findViewById<View>(R.id.btnLvlMinus1).setOnClickListener { adjustMonsterLevel(-1) }
+        view.findViewById<View>(R.id.btnLvlPlus1).setOnClickListener { adjustMonsterLevel(+1) }
+        view.findViewById<View>(R.id.btnLvlPlus10).setOnClickListener { adjustMonsterLevel(+10) }
+        view.findViewById<View>(R.id.btnLvlMax100).setOnClickListener { setMonsterExactLevel(100) }
+
+        // Toggle Shiny con Estrella Vectorial
+        view.findViewById<View>(R.id.btnToggleShiny).setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            mon.isShiny = !mon.isShiny
+            if (mon.isShiny && (selectedIsGame && currentSaveGen != PkSaveEngine.SaveGeneration.GEN3)) {
+                mon.ivAtk = 31
+                mon.ivDef = 21
+                mon.ivSpd = 21
+                mon.ivSpa = 21
+                mon.ivSpdDef = 21
+            }
+            persistCurrentSelectedMonsterModification(mon)
+            txtStatusFeedback.text = "${mon.displayName}: Estado Variocolor (Shiny) = ${if (mon.isShiny) "SÍ" else "NO"}."
+        }
+
+        // Selector de Naturaleza
+        view.findViewById<View>(R.id.btnEditNature).setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            showNatureSelectorDialog(mon)
+        }
+
+        // Selector de Objeto Equipado
+        view.findViewById<View>(R.id.btnEditHeldItem).setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            showHeldItemSelectorDialog(mon)
+        }
+
+        // Selector de Poké Ball
+        view.findViewById<View>(R.id.btnEditPokeBall).setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            showPokeBallSelectorDialog(mon)
+        }
+
+        // Botones de IVs / EVs
+        view.findViewById<View>(R.id.btnMaxIvs31).setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            mon.ivHp = 31
+            mon.ivAtk = 31
+            mon.ivDef = 31
+            mon.ivSpd = 31
+            mon.ivSpa = 31
+            mon.ivSpdDef = 31
+            persistCurrentSelectedMonsterModification(mon)
+            txtStatusFeedback.text = "${mon.displayName}: Todos los IVs ajustados a 31 (Máximo Legal)."
+        }
+
+        view.findViewById<View>(R.id.btnEditCustomIvs).setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            showCustomStatsEditorDialog(mon)
+        }
+
+        // Fila 4: Editor de Entrenador (OT / Apodo) y Sincronizador de Reloj (RTC)
+        btnEditTrainerOt.setOnClickListener {
+            val mon = getCurrentSelectedMonster() ?: return@setOnClickListener
+            if (!isEditorUnlocked) return@setOnClickListener
+            showTrainerOtEditorDialog(mon)
+        }
+
+        btnSyncRtcClock.setOnClickListener {
+            if (!isEditorUnlocked) return@setOnClickListener
+            showRtcSyncDialog()
+        }
+
+        // Navegación de Cajas de Juego (12 Gen 1, 14 Gen 2/3, 18 Gen 4, 24 Gen 5)
+        view.findViewById<View>(R.id.btnGameBoxPrev).setOnClickListener {
+            val maxBoxes = currentSaveGen.maxBoxes.coerceAtLeast(1)
+            if (currentGameBoxIndex > 0) {
+                loadGameBox(currentGameBoxIndex - 1)
+            } else {
+                loadGameBox(maxBoxes - 1)
+            }
+        }
+        view.findViewById<View>(R.id.btnGameBoxNext).setOnClickListener {
+            val maxBoxes = currentSaveGen.maxBoxes.coerceAtLeast(1)
+            if (currentGameBoxIndex < maxBoxes - 1) {
+                loadGameBox(currentGameBoxIndex + 1)
+            } else {
+                loadGameBox(0)
+            }
+        }
+
+        // Navegación de Cajas del Banco (10 cajas)
+        view.findViewById<View>(R.id.btnVaultBoxPrev).setOnClickListener {
+            if (currentVaultBoxIndex > 0) {
+                loadVaultBox(currentVaultBoxIndex - 1)
+            } else {
+                loadVaultBox(9)
+            }
+        }
+        view.findViewById<View>(R.id.btnVaultBoxNext).setOnClickListener {
+            if (currentVaultBoxIndex < 9) {
+                loadVaultBox(currentVaultBoxIndex + 1)
+            } else {
+                loadVaultBox(0)
+            }
+        }
+
+        btnSaveAndSync.setOnClickListener {
+            saveChangesToCartridge()
+        }
+
+        btnDepositToVault.setOnClickListener {
+            depositSelectedToVault()
+        }
+
+        btnWithdrawFromVault.setOnClickListener {
+            withdrawSelectedToGame()
+        }
+
+        btnCloneToVault.setOnClickListener {
+            cloneSelectedMonsterToVault()
+        }
+
+        btnCreateInVault.setOnClickListener {
+            showCreateMonsterInVaultDialog()
+        }
+
+        btnDeleteFromVault.setOnClickListener {
+            deleteSelectedMonsterFromVault()
+        }
+    }
+
+    private fun updateEditorLockUI() {
+        if (isEditorUnlocked) {
+            imgEditLockIcon.setImageResource(R.drawable.ic_pkvault_lock_open)
+            txtEditLockLabel.text = "EDITOR ON"
+            txtEditLockLabel.setTextColor(Color.parseColor("#00E676"))
+            btnToggleEditLock.setBackgroundColor(Color.parseColor("#183328"))
+            layoutVaultSpecialActions.visibility = View.VISIBLE
+            layoutEditorControls.visibility = View.VISIBLE
+        } else {
+            imgEditLockIcon.setImageResource(R.drawable.ic_pkvault_lock_closed)
+            txtEditLockLabel.text = "BLOQUEADO"
+            txtEditLockLabel.setTextColor(Color.parseColor("#B0BEC5"))
+            btnToggleEditLock.setBackgroundColor(Color.parseColor("#262634"))
+            layoutVaultSpecialActions.visibility = View.GONE
+            layoutEditorControls.visibility = View.GONE
+        }
+    }
+
+    private fun adjustMonsterLevel(delta: Int) {
+        val mon = getCurrentSelectedMonster() ?: return
+        if (!isEditorUnlocked) return
+        val newLvl = (mon.level + delta).coerceIn(1, 100)
+        setMonsterExactLevel(newLvl)
+    }
+
+    private fun setMonsterExactLevel(newLvl: Int) {
+        val mon = getCurrentSelectedMonster() ?: return
+        if (!isEditorUnlocked) return
+        mon.level = newLvl.coerceIn(1, 100)
+        mon.exp = PkSaveEngine.getExpForLevel(mon.nationalDex, mon.level)
+        persistCurrentSelectedMonsterModification(mon)
+        txtStatusFeedback.text = "${mon.displayName}: Nivel actualizado a Lv.${mon.level} (EXP: ${mon.exp})."
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // SELECTOR ORDENADO DE TODOS LOS ATAQUES CON BUSCADOR Y SEMÁFORO VECTORIAL
+    // -----------------------------------------------------------------------------------------
+
+    private fun buildSortedMoveCatalog(mon: UniversalMonster, targetGen: Int): List<MoveCatalogRow> {
+        val rawMoves = PkLegalityAndDataEngine.getAllMovesForGen(3)
+        val rows = ArrayList<MoveCatalogRow>(rawMoves.size)
+        for (info in rawMoves) {
+            val st = PkLegalityAndDataEngine.evaluateMoveForMonster(mon, info.id, targetGen)
+            val tName = PkLegalityAndDataEngine.getTypeName(info.typeId)
+            val desc = when (st) {
+                PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_NATURAL ->
+                    "Legal Natural (Aprendido por nivel o pre-evolución)"
+                PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_TM_HM ->
+                    "Legal por MT / MO / Tutor oficial"
+                PkLegalityAndDataEngine.MoveLegalityStatus.WARNING_HIGH_LEVEL ->
+                    "Advertencia: Lo aprende a un nivel superior a Lv.${mon.level}"
+                PkLegalityAndDataEngine.MoveLegalityStatus.WARNING_GEN_LOSS ->
+                    "Advertencia: No existe en Gen $targetGen (se borrará al transferir)"
+                PkLegalityAndDataEngine.MoveLegalityStatus.ILLEGAL ->
+                    "Ilegal: ${mon.speciesName} no puede aprender este movimiento"
+            }
+            rows.add(MoveCatalogRow(info, st, tName, desc))
+        }
+        // Ordenar primero por estado del semáforo (Legales arriba, Advertencias en medio, Ilegales abajo) y luego alfabéticamente
+        return rows.sortedWith(compareBy<MoveCatalogRow> { it.status.ordinal }.thenBy { it.info.name })
+    }
+
+    private fun showMoveSelectorDialog(mon: UniversalMonster, moveSlotIndex: Int) {
+        val targetGen = getTargetGenNumber()
+        val allCatalog = buildSortedMoveCatalog(mon, targetGen)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 24, 28, 20)
+            setBackgroundColor(Color.parseColor("#181820"))
+        }
+
+        val titleView = TextView(context).apply {
+            text = "ELEGIR ATAQUE #${moveSlotIndex + 1} • ${mon.displayName.uppercase()} (Lv.${mon.level})"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        root.addView(titleView)
+
+        val subTitle = TextView(context).apply {
+            text = "Verde = Legal Natural / MT • Amarillo = Advertencia de Nivel o Gen • Rojo = Ilegal"
+            setTextColor(Color.parseColor("#AAAAAA"))
+            textSize = 9.5f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 4, 0, 10)
+        }
+        root.addView(subTitle)
+
+        val searchRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val searchInput = EditText(context).apply {
+            hint = "Buscar ataque o tipo (ej. Rayo, Fuego, MT)..."
+            setHintTextColor(Color.parseColor("#777788"))
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setBackgroundColor(Color.parseColor("#242430"))
+            setPadding(16, 12, 16, 12)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        searchRow.addView(searchInput)
+
+        var onlyLegalFilter = false
+        val btnFilter = Button(context).apply {
+            text = "TODOS (${allCatalog.size})"
+            setTextColor(Color.parseColor("#00E5FF"))
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setBackgroundColor(Color.parseColor("#252538"))
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.marginStart = 10
+            layoutParams = lp
+        }
+        searchRow.addView(btnFilter)
+        root.addView(searchRow)
+
+        val filteredList = mutableListOf<MoveCatalogRow>()
+        filteredList.addAll(allCatalog)
+
+        val listView = ListView(context).apply {
+            divider = ColorDrawable(Color.parseColor("#282834"))
+            dividerHeight = 1
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            lp.topMargin = 10
+            layoutParams = lp
+        }
+        root.addView(listView)
+
+        val moveDlgBuilder = AlertDialog.Builder(context)
+        moveDlgBuilder.setView(root)
+        val moveDlg = moveDlgBuilder.create()
+
+        val listAdapter = object : BaseAdapter() {
+            override fun getCount(): Int = filteredList.size + (if (moveSlotIndex > 0) 1 else 0)
+            override fun getItem(position: Int): Any? {
+                if (moveSlotIndex > 0 && position == 0) return null
+                val idx = if (moveSlotIndex > 0) position - 1 else position
+                return filteredList.getOrNull(idx)
+            }
+            override fun getItemId(position: Int): Long = position.toLong()
+
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(12, 12, 12, 12)
+
+                    val semImg = ImageView(context).apply {
+                        id = android.R.id.icon
+                        layoutParams = LinearLayout.LayoutParams(36, 36)
+                    }
+                    addView(semImg)
+
+                    val textCol = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        lp.marginStart = 14
+                        layoutParams = lp
+
+                        val t1 = TextView(context).apply {
+                            id = android.R.id.text1
+                            setTextColor(Color.WHITE)
+                            textSize = 11.5f
+                            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                        }
+                        val t2 = TextView(context).apply {
+                            id = android.R.id.text2
+                            setTextColor(Color.parseColor("#AAAAAA"))
+                            textSize = 9.5f
+                            typeface = Typeface.MONOSPACE
+                        }
+                        addView(t1)
+                        addView(t2)
+                    }
+                    addView(textCol)
+                }
+
+                val semImg = row.findViewById<ImageView>(android.R.id.icon)
+                val t1 = row.findViewById<TextView>(android.R.id.text1)
+                val t2 = row.findViewById<TextView>(android.R.id.text2)
+
+                val item = getItem(position) as? MoveCatalogRow
+                if (item == null) {
+                    semImg.setImageResource(R.drawable.ic_pkvault_semaphore_blue)
+                    t1.text = "[VACIAR ESTE SLOT DE ATAQUE]"
+                    t1.setTextColor(Color.parseColor("#80D8FF"))
+                    t2.text = "Dejar esta ranura sin movimiento (0)"
+                    row.setOnClickListener {
+                        setMonsterMoveAtSlot(mon, moveSlotIndex, 0)
+                        moveDlg.dismiss()
+                    }
+                } else {
+                    when (item.status) {
+                        PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_NATURAL,
+                        PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_TM_HM -> {
+                            semImg.setImageResource(R.drawable.ic_pkvault_semaphore_green)
+                            t1.setTextColor(Color.parseColor("#E8F5E9"))
+                        }
+                        PkLegalityAndDataEngine.MoveLegalityStatus.WARNING_HIGH_LEVEL,
+                        PkLegalityAndDataEngine.MoveLegalityStatus.WARNING_GEN_LOSS -> {
+                            semImg.setImageResource(R.drawable.ic_pkvault_semaphore_yellow)
+                            t1.setTextColor(Color.parseColor("#FFF8E1"))
+                        }
+                        PkLegalityAndDataEngine.MoveLegalityStatus.ILLEGAL -> {
+                            semImg.setImageResource(R.drawable.ic_pkvault_semaphore_red)
+                            t1.setTextColor(Color.parseColor("#FFEBEE"))
+                        }
+                    }
+
+                    val pwrStr = if (item.info.power > 0) "Pwr:${item.info.power}" else "Estado"
+                    t1.text = "${item.info.name}  [#${item.info.id} • ${item.typeName} • $pwrStr • PP:${item.info.pp}]"
+                    t2.text = item.statusDescription
+
+                    row.setOnClickListener {
+                        setMonsterMoveAtSlot(mon, moveSlotIndex, item.info.id)
+                        moveDlg.dismiss()
+                    }
+                }
+                return row
+            }
+        }
+        listView.adapter = listAdapter
+
+        fun applyFilter() {
+            val q = searchInput.text.toString().trim().lowercase()
+            filteredList.clear()
+            for (ev in allCatalog) {
+                if (onlyLegalFilter) {
+                    val isLeg = ev.status == PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_NATURAL ||
+                            ev.status == PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_TM_HM
+                    if (!isLeg) continue
+                }
+                if (q.isNotEmpty()) {
+                    val matchName = ev.info.name.lowercase().contains(q)
+                    val matchType = ev.typeName.lowercase().contains(q)
+                    val matchReason = ev.statusDescription.lowercase().contains(q)
+                    val matchId = ev.info.id.toString() == q
+                    if (!matchName && !matchType && !matchReason && !matchId) continue
+                }
+                filteredList.add(ev)
+            }
+            listAdapter.notifyDataSetChanged()
+        }
+
+        btnFilter.setOnClickListener {
+            onlyLegalFilter = !onlyLegalFilter
+            btnFilter.text = if (onlyLegalFilter) "SOLO LEGALES" else "TODOS (${allCatalog.size})"
+            btnFilter.setTextColor(if (onlyLegalFilter) Color.parseColor("#00E676") else Color.parseColor("#00E5FF"))
+            applyFilter()
+        }
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                applyFilter()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        val btnCancel = Button(context).apply {
+            text = "CERRAR SELECTOR"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2E2E38"))
+            typeface = Typeface.MONOSPACE
+            setOnClickListener { moveDlg.dismiss() }
+        }
+        root.addView(btnCancel)
+
+        moveDlg.show()
+        val dm = context.resources.displayMetrics
+        moveDlg.window?.setLayout((dm.widthPixels * 0.94f).toInt(), (dm.heightPixels * 0.86f).toInt())
+    }
+
+    private fun setMonsterMoveAtSlot(mon: UniversalMonster, slotIdx: Int, newMoveId: Int) {
+        when (slotIdx) {
+            0 -> mon.move1 = if (newMoveId == 0) 33 else newMoveId
+            1 -> mon.move2 = newMoveId
+            2 -> mon.move3 = newMoveId
+            3 -> mon.move4 = newMoveId
+        }
+        persistCurrentSelectedMonsterModification(mon)
+        val moveName = if (newMoveId == 0) "Ninguno" else PkLegalityAndDataEngine.getMoveInfo(newMoveId).name
+        txtStatusFeedback.text = "${mon.displayName}: Ataque #${slotIdx + 1} cambiado a $moveName."
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // SELECTORES DE NATURALEZA, OBJETO EQUIPADO, POKÉ BALL E IVs/EVs
+    // -----------------------------------------------------------------------------------------
+
+    private fun showNatureSelectorDialog(mon: UniversalMonster) {
+        val natures = PkLegalityAndDataEngine.NATURE_NAMES.mapIndexed { idx, name ->
+            if (idx == mon.effectiveNature) "$name (ACTUAL)" else name
+        }.toTypedArray()
+
+        AlertDialog.Builder(context)
+            .setTitle("Seleccionar Naturaleza • ${mon.displayName}")
+            .setItems(natures) { _, which ->
+                mon.nature = which
+                persistCurrentSelectedMonsterModification(mon)
+                val chosenName = PkLegalityAndDataEngine.NATURE_NAMES.getOrElse(which) { "Fuerte" }
+                txtStatusFeedback.text = "${mon.displayName}: Naturaleza cambiada a $chosenName."
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showHeldItemSelectorDialog(mon: UniversalMonster) {
+        val isGen2 = selectedIsGame && currentSaveGen == PkSaveEngine.SaveGeneration.GEN2
+        val catalogMap = if (isGen2) PkLegalityAndDataEngine.HOLD_ITEMS_GEN2 else PkLegalityAndDataEngine.HOLD_ITEMS_GEN3
+        val entries = catalogMap.entries.toList()
+        val labels = entries.map { (id, name) ->
+            val currentTag = if (id == mon.heldItem) " [EQUIPADO]" else ""
+            "$name (ID $id)$currentTag"
+        }.toTypedArray()
+
+        AlertDialog.Builder(context)
+            .setTitle("Equipar Objeto • ${mon.displayName}")
+            .setItems(labels) { _, which ->
+                val chosen = entries[which]
+                mon.heldItem = chosen.key
+                persistCurrentSelectedMonsterModification(mon)
+                txtStatusFeedback.text = "${mon.displayName}: Objeto equipado = ${chosen.value}."
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showPokeBallSelectorDialog(mon: UniversalMonster) {
+        val entries = PkLegalityAndDataEngine.POKEBALL_NAMES.entries.toList()
+        val balls = entries.map { (id, name) ->
+            val tag = if (id == mon.pokeBall) " [ACTUAL]" else ""
+            "$name$tag"
+        }.toTypedArray()
+
+        AlertDialog.Builder(context)
+            .setTitle("Poké Ball de Captura • ${mon.displayName}")
+            .setItems(balls) { _, which ->
+                val chosen = entries[which]
+                mon.pokeBall = chosen.key
+                persistCurrentSelectedMonsterModification(mon)
+                txtStatusFeedback.text = "${mon.displayName}: Poké Ball = ${chosen.value}."
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showCustomStatsEditorDialog(mon: UniversalMonster) {
+        val scroll = ScrollView(context)
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 24, 32, 16)
+            setBackgroundColor(Color.parseColor("#1A1A24"))
+        }
+        scroll.addView(root)
+
+        val statNames = arrayOf("HP (PS)", "Ataque (ATK)", "Defensa (DEF)", "Velocidad (SPD)", "At. Esp (SPA)", "Def. Esp (SPD)")
+        val ivValues = intArrayOf(mon.ivHp, mon.ivAtk, mon.ivDef, mon.ivSpd, mon.ivSpa, mon.ivSpdDef)
+        val evValues = intArrayOf(mon.evHp, mon.evAtk, mon.evDef, mon.evSpd, mon.evSpa, mon.evSpdDef)
+
+        val txtTotalEvs = TextView(context).apply {
+            textSize = 11f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(Color.parseColor("#00E676"))
+            setPadding(0, 0, 0, 12)
+        }
+        root.addView(txtTotalEvs)
+
+        fun updateEvSumHeader() {
+            val sum = evValues.sum()
+            txtTotalEvs.text = "SUMA TOTAL DE EVs: $sum / 510 MÁXIMO LEGAL"
+            txtTotalEvs.setTextColor(if (sum <= 510) Color.parseColor("#00E676") else Color.parseColor("#FF5252"))
+        }
+        updateEvSumHeader()
+
+        for (i in 0..5) {
+            val label = TextView(context).apply {
+                text = "${statNames[i]} -> IV: ${ivValues[i]}/31 | EV: ${evValues[i]}/255"
+                setTextColor(Color.WHITE)
+                textSize = 10.5f
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                setPadding(0, 8, 0, 2)
+            }
+            root.addView(label)
+
+            val ivBar = SeekBar(context).apply {
+                max = 31
+                progress = ivValues[i].coerceIn(0, 31)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        ivValues[i] = progress
+                        label.text = "${statNames[i]} -> IV: ${ivValues[i]}/31 | EV: ${evValues[i]}/255"
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            root.addView(ivBar)
+
+            val evBar = SeekBar(context).apply {
+                max = 255
+                progress = evValues[i].coerceIn(0, 255)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        evValues[i] = progress
+                        label.text = "${statNames[i]} -> IV: ${ivValues[i]}/31 | EV: ${evValues[i]}/255"
+                        updateEvSumHeader()
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            root.addView(evBar)
+        }
+
+        AlertDialog.Builder(context)
+            .setTitle("Ajustar IVs (0..31) y EVs (0..255)")
+            .setView(scroll)
+            .setPositiveButton("Guardar Estadísticas") { _, _ ->
+                mon.ivHp = ivValues[0]
+                mon.ivAtk = ivValues[1]
+                mon.ivDef = ivValues[2]
+                mon.ivSpd = ivValues[3]
+                mon.ivSpa = ivValues[4]
+                mon.ivSpdDef = ivValues[5]
+                mon.evHp = evValues[0]
+                mon.evAtk = evValues[1]
+                mon.evDef = evValues[2]
+                mon.evSpd = evValues[3]
+                mon.evSpa = evValues[4]
+                mon.evSpdDef = evValues[5]
+                persistCurrentSelectedMonsterModification(mon)
+                txtStatusFeedback.text = "${mon.displayName}: IVs y EVs actualizados."
+            }
+            .setNeutralButton("Limpiar EVs a 0") { _, _ ->
+                mon.evHp = 0; mon.evAtk = 0; mon.evDef = 0; mon.evSpd = 0; mon.evSpa = 0; mon.evSpdDef = 0
+                persistCurrentSelectedMonsterModification(mon)
+                txtStatusFeedback.text = "${mon.displayName}: EVs reiniciados a 0."
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // TRANSFERENCIA CON BLINDAJE DE COMPATIBILIDAD Y ADVERTENCIAS CLARAS
+    // -----------------------------------------------------------------------------------------
+
+    private fun depositSelectedToVault() {
+        if (!selectedIsGame || selectedSlotIndex !in 0..29) {
+            txtStatusFeedback.text = "Selecciona una criatura del cartucho para depositarla."
+            return
+        }
+        val mon = currentGameMonsters[selectedSlotIndex]
+        if (mon == null) {
+            txtStatusFeedback.text = "El slot del cartucho seleccionado está vacío."
+            return
+        }
+
+        PkSaveEngine.repairLegacyCorruptedMonster(mon, resolveFallbackTrainerForMonster(mon))
+
+        val freeSlot = currentVaultMonsters.indexOfFirst { it == null }
+        if (freeSlot == -1) {
+            txtStatusFeedback.text = "La Caja ${currentVaultBoxIndex + 1} de la Bóveda está llena (máx 30)."
+            return
+        }
+
+        val success = db.depositMonster(currentVaultBoxIndex, freeSlot, mon)
+        if (success) {
+            currentGameMonsters[selectedSlotIndex] = null
+            flushGameMonstersToBuffer()
+            isCartridgeDirty = true
+            persistSaveBytesToDiskOnly()
+
+            loadVaultBox(currentVaultBoxIndex)
+            gameAdapter.notifyDataSetChanged()
+
+            selectedIsGame = false
+            selectedSlotIndex = freeSlot
+            vaultAdapter.notifyDataSetChanged()
+            inspectMonster(currentVaultMonsters[freeSlot])
+
+            txtStatusFeedback.text = "${mon.nickname} (#${mon.nationalDex}) depositado en Caja ${currentVaultBoxIndex + 1} de la Bóveda."
+        } else {
+            txtStatusFeedback.text = "Error al guardar criatura en la Bóveda."
+        }
+    }
+
+    private fun withdrawSelectedToGame() {
+        if (selectedIsGame || selectedSlotIndex !in 0..29) {
+            txtStatusFeedback.text = "Selecciona una criatura de la Bóveda para transferirla."
+            return
+        }
+        val mon = currentVaultMonsters[selectedSlotIndex]
+        if (mon == null) {
+            txtStatusFeedback.text = "El slot de la Bóveda seleccionado está vacío."
+            return
+        }
+
+        PkSaveEngine.repairLegacyCorruptedMonster(mon, resolveFallbackTrainerForMonster(mon))
+
+        val targetGen = getTargetGenNumber()
+
+        // 1. Verificar límite estricto de especies por Generación (151 en Gen 1, 251 en Gen 2, 386 en Gen 3)
+        val check = PkSaveEngine.canTransferToGen(mon, targetGen)
+        if (!check.success || check.monster == null) {
+            txtStatusFeedback.text = check.errorMessage ?: "Incompatible con la generación de este cartucho."
+            AlertDialog.Builder(context)
+                .setTitle("Transferencia Bloqueada (Incompatible)")
+                .setMessage(check.errorMessage ?: "Esta especie no existe en la generación del cartucho destino.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
+
+        // 2. Inspeccionar advertencias de pérdida de ataques/objetos o ilegalidad antes de escribir en el cartucho
+        val report = PkLegalityAndDataEngine.inspectMonsterLegality(mon, currentSaveGen, currentSaveBytes)
+        val warningsList = mutableListOf<String>()
+        warningsList.addAll(report.transferWarnings)
+        if (report.status == PkLegalityAndDataEngine.SemaphoreStatus.ILLEGAL) {
+            warningsList.addAll(report.details)
+        }
+
+        if (warningsList.isNotEmpty()) {
+            val msg = StringBuilder("Antes de enviar a ${mon.displayName} (#${mon.nationalDex}) a ${currentSaveGen.name}, ten en cuenta:\n\n")
+            for (w in warningsList.distinct()) {
+                msg.append("• ").append(w).append("\n")
+            }
+            msg.append("\n¿Cómo deseas proceder?")
+
+            AlertDialog.Builder(context)
+                .setTitle("Aviso de Compatibilidad y Legalidad")
+                .setMessage(msg.toString())
+                .setPositiveButton("Auto-Legalizar y Enviar") { _, _ ->
+                    PkLegalityAndDataEngine.autoFixMonsterToLegal(mon, targetGen)
+                    val fixedCheck = PkSaveEngine.canTransferToGen(mon, targetGen)
+                    if (fixedCheck.success && fixedCheck.monster != null) {
+                        executeWithdrawToGameSlot(fixedCheck.monster)
+                    }
+                }
+                .setNeutralButton("Enviar Así") { _, _ ->
+                    executeWithdrawToGameSlot(check.monster)
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            return
+        }
+
+        executeWithdrawToGameSlot(check.monster)
+    }
+
+    private fun executeWithdrawToGameSlot(transferredMon: UniversalMonster) {
+        val maxSlotsForGen = currentSaveGen.slotsPerBox
+        val freeGameSlot = (0 until maxSlotsForGen).firstOrNull { currentGameMonsters[it] == null }
+        if (freeGameSlot == null) {
+            txtStatusFeedback.text = "La Caja actual del Cartucho está llena (máx $maxSlotsForGen en ${currentSaveGen.name})."
+            return
+        }
+
+        currentGameMonsters[freeGameSlot] = transferredMon
+        flushGameMonstersToBuffer()
+        isCartridgeDirty = true
+        persistSaveBytesToDiskOnly()
+
+        db.deleteMonster(currentVaultBoxIndex, selectedSlotIndex)
+        loadVaultBox(currentVaultBoxIndex)
+        loadGameBox(currentGameBoxIndex)
+
+        selectedIsGame = true
+        selectedSlotIndex = freeGameSlot
+        gameAdapter.notifyDataSetChanged()
+        vaultAdapter.notifyDataSetChanged()
+
+        val boxLabel = txtGameBoxTitle.text.toString().removePrefix("JUEGO: ")
+        txtStatusFeedback.text = "${transferredMon.nickname} (#${transferredMon.nationalDex}) enviado a $boxLabel (Slot ${freeGameSlot + 1})."
+        inspectMonster(currentGameMonsters[freeGameSlot] ?: transferredMon)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // FUNCIONES AVANZADAS DE BÓVEDA (COPIAR/CLONAR, CREAR Y BORRAR - SOLO CON CANDADO ABIERTO)
+    // -----------------------------------------------------------------------------------------
+
+    private fun cloneSelectedMonsterToVault() {
+        if (!isEditorUnlocked) {
+            txtStatusFeedback.text = "Desbloquea el candado del Modo Editor para copiar Pokémon a la Bóveda."
+            return
+        }
+        val sourceMon = getCurrentSelectedMonster()
+        if (sourceMon == null) {
+            txtStatusFeedback.text = "Selecciona primero un Pokémon (del cartucho o de la Bóveda) para copiarlo."
+            return
+        }
+
+        PkSaveEngine.repairLegacyCorruptedMonster(sourceMon, resolveFallbackTrainerForMonster(sourceMon))
+
+        val freeSlot = currentVaultMonsters.indexOfFirst { it == null }
+        if (freeSlot == -1) {
+            txtStatusFeedback.text = "La Caja ${currentVaultBoxIndex + 1} de la Bóveda está llena (máx 30). Cambia de caja en la Bóveda."
+            return
+        }
+
+        val cloned = sourceMon.copy(
+            id = 0L,
+            vaultBox = currentVaultBoxIndex,
+            vaultSlot = freeSlot,
+            rawGen3Bytes = sourceMon.rawGen3Bytes?.clone()
+        )
+
+        val ok = db.depositMonster(currentVaultBoxIndex, freeSlot, cloned)
+        if (ok) {
+            loadVaultBox(currentVaultBoxIndex)
+            selectedIsGame = false
+            selectedSlotIndex = freeSlot
+            gameAdapter.notifyDataSetChanged()
+            vaultAdapter.notifyDataSetChanged()
+            inspectMonster(currentVaultMonsters[freeSlot])
+            txtStatusFeedback.text = "Copia de ${cloned.displayName} (#${cloned.nationalDex}) guardada en Bóveda (Caja ${currentVaultBoxIndex + 1}, Slot ${freeSlot + 1})."
+        } else {
+            txtStatusFeedback.text = "Error al guardar la copia en la Bóveda."
+        }
+    }
+
+    private fun showCreateMonsterInVaultDialog() {
+        if (!isEditorUnlocked) {
+            txtStatusFeedback.text = "Desbloquea el candado del Modo Editor para crear Pokémon en la Bóveda."
+            return
+        }
+
+        val targetSlot = if (!selectedIsGame && selectedSlotIndex in 0..29 && currentVaultMonsters[selectedSlotIndex] == null) {
+            selectedSlotIndex
+        } else {
+            currentVaultMonsters.indexOfFirst { it == null }
+        }
+
+        if (targetSlot == -1) {
+            txtStatusFeedback.text = "La Caja ${currentVaultBoxIndex + 1} de la Bóveda no tiene espacios vacíos. Cambia a otra caja de la Bóveda."
+            return
+        }
+
+        val maxGen = getTargetGenNumber()
+        val allDexIds = (1..386).toList()
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 24, 28, 20)
+            setBackgroundColor(Color.parseColor("#181820"))
+        }
+
+        val titleView = TextView(context).apply {
+            text = "CREAR POKÉMON EN BÓVEDA (CAJA ${currentVaultBoxIndex + 1} • SLOT ${targetSlot + 1})"
+            setTextColor(Color.parseColor("#00E676"))
+            textSize = 12.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        root.addView(titleView)
+
+        val subTitle = TextView(context).apply {
+            text = "Se creará con atributos y movimientos 100% legales en la Bóveda (sin alterar tu cartucho)."
+            setTextColor(Color.parseColor("#AAAAAA"))
+            textSize = 9.5f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 4, 0, 10)
+        }
+        root.addView(subTitle)
+
+        val searchInput = EditText(context).apply {
+            hint = "Buscar por nombre o # de Pokédex (ej. 25, Pikachu, Latias)..."
+            setHintTextColor(Color.parseColor("#777788"))
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setBackgroundColor(Color.parseColor("#242430"))
+            setPadding(16, 12, 16, 12)
+        }
+        root.addView(searchInput)
+
+        val filteredDex = mutableListOf<Int>()
+        filteredDex.addAll(allDexIds)
+
+        val listView = ListView(context).apply {
+            divider = ColorDrawable(Color.parseColor("#282834"))
+            dividerHeight = 1
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            lp.topMargin = 10
+            layoutParams = lp
+        }
+        root.addView(listView)
+
+        val createDlg = AlertDialog.Builder(context).setView(root).create()
+
+        val speciesAdapter = object : BaseAdapter() {
+            override fun getCount(): Int = filteredDex.size
+            override fun getItem(position: Int): Any = filteredDex[position]
+            override fun getItemId(position: Int): Long = filteredDex[position].toLong()
+
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(12, 10, 12, 10)
+
+                    val iconView = ImageView(context).apply {
+                        id = android.R.id.icon
+                        layoutParams = LinearLayout.LayoutParams(84, 84)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                    }
+                    addView(iconView)
+
+                    val col = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        lp.marginStart = 16
+                        layoutParams = lp
+
+                        val t1 = TextView(context).apply {
+                            id = android.R.id.text1
+                            setTextColor(Color.WHITE)
+                            textSize = 12f
+                            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                        }
+                        val t2 = TextView(context).apply {
+                            id = android.R.id.text2
+                            setTextColor(Color.parseColor("#90CAF9"))
+                            textSize = 9.5f
+                            typeface = Typeface.MONOSPACE
+                        }
+                        addView(t1)
+                        addView(t2)
+                    }
+                    addView(col)
+                }
+
+                val dex = filteredDex[position]
+                val spName = PkSaveEngine.getSpeciesName(dex)
+                val minLvl = PkLegalityAndDataEngine.getMinLegalLevelForSpecies(dex).coerceAtLeast(5)
+                val (t1Id, t2Id) = PkLegalityAndDataEngine.getSpeciesTypes(dex)
+                val typeStr = if (t1Id == t2Id) {
+                    PkLegalityAndDataEngine.getTypeName(t1Id)
+                } else {
+                    "${PkLegalityAndDataEngine.getTypeName(t1Id)} / ${PkLegalityAndDataEngine.getTypeName(t2Id)}"
+                }
+                val genOrigin = when {
+                    dex <= 151 -> "Gen 1 (Kanto)"
+                    dex <= 251 -> "Gen 2 (Johto)"
+                    else -> "Gen 3 (Hoenn)"
+                }
+
+                val previewMon = UniversalMonster(nationalDex = dex, nickname = spName.uppercase(), level = minLvl)
+                val iconView = row.findViewById<ImageView>(android.R.id.icon)
+                iconView.setImageBitmap(PkRomIconRenderer.getOrRenderBadge(context, previewMon, 48))
+
+                val txt1 = row.findViewById<TextView>(android.R.id.text1)
+                val txt2 = row.findViewById<TextView>(android.R.id.text2)
+                txt1.text = "#${dex.toString().padStart(3, '0')} • ${spName.uppercase()}"
+                txt2.text = "Tipo: $typeStr • Nivel Inicial Legal: Lv.$minLvl • $genOrigin"
+
+                row.setOnClickListener {
+                    createLegalMonsterInVaultSlot(dex, targetSlot, maxGen)
+                    createDlg.dismiss()
+                }
+                return row
+            }
+        }
+        listView.adapter = speciesAdapter
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val q = s?.toString()?.trim()?.lowercase().orEmpty()
+                filteredDex.clear()
+                for (dex in allDexIds) {
+                    if (q.isEmpty()) {
+                        filteredDex.add(dex)
+                    } else {
+                        val name = PkSaveEngine.getSpeciesName(dex).lowercase()
+                        val numStr = dex.toString()
+                        val padStr = numStr.padStart(3, '0')
+                        if (name.contains(q) || numStr == q || padStr == q) {
+                            filteredDex.add(dex)
+                        }
+                    }
+                }
+                speciesAdapter.notifyDataSetChanged()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        val btnCancel = Button(context).apply {
+            text = "CANCELAR"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2E2E38"))
+            typeface = Typeface.MONOSPACE
+            setOnClickListener { createDlg.dismiss() }
+        }
+        root.addView(btnCancel)
+
+        createDlg.show()
+        val dm = context.resources.displayMetrics
+        createDlg.window?.setLayout((dm.widthPixels * 0.94f).toInt(), (dm.heightPixels * 0.86f).toInt())
+    }
+
+    private fun createLegalMonsterInVaultSlot(nationalDex: Int, targetSlot: Int, targetGen: Int) {
+        val spName = PkSaveEngine.getSpeciesName(nationalDex).uppercase()
+        val minLvl = PkLegalityAndDataEngine.getMinLegalLevelForSpecies(nationalDex).coerceAtLeast(5)
+        val exp = PkSaveEngine.getExpForLevel(nationalDex, minLvl)
+        val moves = PkLegalityAndDataEngine.getRecommendedLegalMovesForSpecies(nationalDex, minLvl, targetGen)
+
+        // Determinar OT y ID del cartucho actual si existe para que sea obediente al jugador
+        val bytes = currentSaveBytes
+        val (otName, otId) = when {
+            bytes != null && currentSaveGen == PkSaveEngine.SaveGeneration.GEN1 ->
+                Pair(PkSaveEngine.getGen1PlayerName(bytes), PkSaveEngine.getGen1PlayerId(bytes))
+            bytes != null && currentSaveGen == PkSaveEngine.SaveGeneration.GEN3 ->
+                Pair(PkSaveEngine.getGen3PlayerName(bytes), PkSaveEngine.getGen3PlayerId(bytes))
+            knownTrainersById.isNotEmpty() -> {
+                val first = knownTrainersById.entries.first()
+                Pair(first.value, first.key)
+            }
+            else -> Pair("RED", 12345)
+        }
+
+        val sourceGen = when {
+            nationalDex <= 151 && targetGen == 1 -> 1
+            nationalDex <= 251 && targetGen == 2 -> 2
+            else -> 3
+        }
+
+        val created = UniversalMonster(
+            vaultBox = currentVaultBoxIndex,
+            vaultSlot = targetSlot,
+            nationalDex = nationalDex,
+            nickname = spName,
+            level = minLvl,
+            exp = exp,
+            move1 = moves.getOrElse(0) { 33 },
+            move2 = moves.getOrElse(1) { 0 },
+            move3 = moves.getOrElse(2) { 0 },
+            move4 = moves.getOrElse(3) { 0 },
+            ivHp = 25,
+            ivAtk = 25,
+            ivDef = 25,
+            ivSpd = 25,
+            ivSpa = 25,
+            ivSpdDef = 25,
+            isShiny = false,
+            otName = otName,
+            otId = otId,
+            sourceGen = sourceGen,
+            heldItem = 0,
+            pokeBall = 4,
+            nature = 0,
+            isEdited = true
+        )
+
+        if (db.depositMonster(currentVaultBoxIndex, targetSlot, created)) {
+            loadVaultBox(currentVaultBoxIndex)
+            selectedIsGame = false
+            selectedSlotIndex = targetSlot
+            gameAdapter.notifyDataSetChanged()
+            vaultAdapter.notifyDataSetChanged()
+            inspectMonster(currentVaultMonsters[targetSlot])
+            txtStatusFeedback.text = "$spName (#$nationalDex) Lv.$minLvl creado en Bóveda (Caja ${currentVaultBoxIndex + 1}, Slot ${targetSlot + 1})."
+        }
+    }
+
+    private fun deleteSelectedMonsterFromVault() {
+        if (!isEditorUnlocked) {
+            txtStatusFeedback.text = "Desbloquea el candado del Modo Editor para borrar Pokémon de la Bóveda."
+            return
+        }
+        if (selectedIsGame) {
+            txtStatusFeedback.text = "Por seguridad solo se permite borrar Pokémon dentro de la Bóveda (selecciona una casilla de la Bóveda)."
+            AlertDialog.Builder(context)
+                .setTitle("Protección de Cartucho")
+                .setMessage("Por seguridad de tu partida, el botón BORRAR solo elimina Pokémon alojados en la Bóveda (lado derecho).\n\nSelecciona un Pokémon de la Bóveda si deseas eliminarlo.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
+        if (selectedSlotIndex !in 0..29) {
+            txtStatusFeedback.text = "Selecciona un Pokémon de la Bóveda para borrarlo."
+            return
+        }
+        val mon = currentVaultMonsters[selectedSlotIndex]
+        if (mon == null) {
+            txtStatusFeedback.text = "La casilla seleccionada de la Bóveda ya está vacía."
+            return
+        }
+
+        val slotToRemove = selectedSlotIndex
+        AlertDialog.Builder(context)
+            .setTitle("¿Borrar de la Bóveda?")
+            .setMessage("¿Estás seguro de que deseas eliminar a ${mon.displayName} (#${mon.nationalDex} • Lv.${mon.level}) de la Caja ${currentVaultBoxIndex + 1} de la Bóveda?")
+            .setPositiveButton("Sí, Borrar") { _, _ ->
+                if (db.deleteMonster(currentVaultBoxIndex, slotToRemove)) {
+                    loadVaultBox(currentVaultBoxIndex)
+                    inspectMonster(null)
+                    txtStatusFeedback.text = "${mon.displayName} eliminado de la Bóveda."
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showTrainerOtEditorDialog(mon: UniversalMonster) {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 24, 40, 16)
+        }
+
+        val txtLabelNick = TextView(context).apply {
+            text = "Mote / Apodo del Pokémon (Máx 10 letras):"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+        }
+        root.addView(txtLabelNick)
+
+        val editNick = EditText(context).apply {
+            setText(mon.nickname)
+            setTextColor(Color.parseColor("#4DD0E1"))
+            textSize = 14f
+            typeface = Typeface.MONOSPACE
+            filters = arrayOf(InputFilter.LengthFilter(10))
+            isSingleLine = true
+        }
+        root.addView(editNick)
+
+        val txtLabelOt = TextView(context).apply {
+            text = "\nEntrenador Original (OT) (Máx 7 letras):"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+        }
+        root.addView(txtLabelOt)
+
+        val editOt = EditText(context).apply {
+            setText(mon.otName)
+            setTextColor(Color.parseColor("#CE93D8"))
+            textSize = 14f
+            typeface = Typeface.MONOSPACE
+            filters = arrayOf(InputFilter.LengthFilter(7))
+            isSingleLine = true
+        }
+        root.addView(editOt)
+
+        val checkSyncCartridge = CheckBox(context).apply {
+            text = "Actualizar también como Entrenador principal del Cartucho activo"
+            setTextColor(Color.parseColor("#FFE082"))
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            isChecked = selectedIsGame
+            visibility = if (currentSaveBytes != null) View.VISIBLE else View.GONE
+        }
+        root.addView(checkSyncCartridge)
+
+        AlertDialog.Builder(context)
+            .setTitle("Editar Entrenador (OT) y Apodo")
+            .setView(root)
+            .setPositiveButton("Aplicar") { _, _ ->
+                val newNick = editNick.text.toString().trim()
+                val newOt = editOt.text.toString().trim().uppercase().take(7)
+                val oldOt = mon.otName
+
+                if (newNick.isNotEmpty()) {
+                    mon.nickname = newNick
+                }
+                if (newOt.isNotEmpty()) {
+                    mon.otName = newOt
+                    mon.rawGen3Bytes = null
+                }
+
+                if (checkSyncCartridge.isChecked && currentSaveBytes != null && newOt.isNotEmpty()) {
+                    val bytes = currentSaveBytes!!
+                    val updatedCart = PkSaveEngine.updateCartridgeTrainerName(bytes, currentSaveGen, oldOt, newOt)
+                    if (updatedCart) {
+                        for (m in currentGameMonsters) {
+                            if (m != null && (m.otName.equals(oldOt, ignoreCase = true) || PkSaveEngine.isGenericPlaceholderTrainerName(m.otName))) {
+                                m.otName = newOt
+                                m.rawGen3Bytes = null
+                            }
+                        }
+                        isCartridgeDirty = true
+                    }
+                }
+
+                persistCurrentSelectedMonsterModification(mon)
+                inspectMonster(mon)
+                txtStatusFeedback.text = "${mon.displayName}: Apodo='$newNick', OT='$newOt' actualizados."
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showRtcSyncDialog() {
+        val bytes = currentSaveBytes
+        val cart = selectedCartridge
+        if (bytes == null || cart == null) {
+            txtStatusFeedback.text = "Selecciona un cartucho compatible para sincronizar el reloj RTC."
+            return
+        }
+
+        val cal = Calendar.getInstance()
+        val curDayOfWeek = cal.get(Calendar.DAY_OF_WEEK) // 1=Sun, 2=Mon...
+        // Mapeo retro estándar: 0=Domingo, 1=Lunes, 2=Martes, 3=Miércoles, 4=Jueves, 5=Viernes, 6=Sábado
+        val gbDayOfWeek = (curDayOfWeek - 1) % 7
+        val dayNames = arrayOf("Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado")
+        val curH = cal.get(Calendar.HOUR_OF_DAY)
+        val curM = cal.get(Calendar.MINUTE)
+        val curS = cal.get(Calendar.SECOND)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 24, 40, 16)
+        }
+
+        val txtInfo = TextView(context).apply {
+            text = "Juego detectado: ${cart.title} [${currentSaveGen.name}]\n" +
+                   "Hora actual del teléfono:\n${dayNames[gbDayOfWeek]} - ${String.format("%02d:%02d:%02d", curH, curM, curS)}\n\n" +
+                   "Esto inyectará la hora real y resolverá cualquier desfase por haber usado velocidad rápida (x2)."
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+        }
+        root.addView(txtInfo)
+
+        val checkPromptClock = CheckBox(context).apply {
+            text = "Activar confirmación de hora oficial dentro del juego (Gen 2)"
+            setTextColor(Color.parseColor("#FFE082"))
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            isChecked = (currentSaveGen == PkSaveEngine.SaveGeneration.GEN2)
+            visibility = if (currentSaveGen == PkSaveEngine.SaveGeneration.GEN2) View.VISIBLE else View.GONE
+        }
+        root.addView(checkPromptClock)
+
+        AlertDialog.Builder(context)
+            .setTitle("⌚ Sincronizar Reloj / Día (RTC)")
+            .setView(root)
+            .setPositiveButton("Sincronizar Hora Real") { _, _ ->
+                val savePath = cart.saveFile.absolutePath
+                var success = false
+
+                if (currentSaveGen == PkSaveEngine.SaveGeneration.GEN2) {
+                    NativeCoreBridge.syncGbRtcClock(gbDayOfWeek, curH, curM, curS, savePath)
+                    if (checkPromptClock.isChecked) {
+                        PkSaveEngine.enableGen2InGameClockResetPrompt(bytes)
+                    }
+                    PkSaveEngine.recalculateGen2Checksums(bytes)
+                    success = true
+                } else if (currentSaveGen == PkSaveEngine.SaveGeneration.GEN3) {
+                    success = PkSaveEngine.syncGen3RtcClock(bytes, curH, curM, curS)
+                }
+
+                if (success) {
+                    isCartridgeDirty = true
+                    persistSaveBytesToDiskOnly()
+                    txtStatusFeedback.text = "Reloj RTC sincronizado con éxito: ${dayNames[gbDayOfWeek]} ${String.format("%02d:%02d", curH, curM)}."
+                    AlertDialog.Builder(context)
+                        .setTitle("Reloj Sincronizado")
+                        .setMessage("El reloj interno del juego se sincronizó con éxito a:\n\n${dayNames[gbDayOfWeek]}, ${String.format("%02d:%02d:%02d", curH, curM, curS)}\n\n(Tu partida fue guardada y respaldada en .bak de forma segura).")
+                        .setPositiveButton("Genial", null)
+                        .show()
+                } else {
+                    txtStatusFeedback.text = "No se pudo actualizar el reloj RTC del cartucho."
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun flushGameMonstersToBuffer() {
+        val bytes = currentSaveBytes ?: return
+        when (currentSaveGen) {
+            PkSaveEngine.SaveGeneration.GEN1 -> {
+                PkSaveEngine.writeGen1Box(bytes, currentGameBoxIndex, currentGameMonsters)
+            }
+            PkSaveEngine.SaveGeneration.GEN2 -> {
+                PkSaveEngine.writeGen2Box(bytes, currentGameBoxIndex, currentGameMonsters)
+            }
+            PkSaveEngine.SaveGeneration.GEN3 -> {
+                PkSaveEngine.writeGen3Box(bytes, currentGameBoxIndex, currentGameMonsters)
+            }
+            PkSaveEngine.SaveGeneration.GEN4_DP,
+            PkSaveEngine.SaveGeneration.GEN4_PT,
+            PkSaveEngine.SaveGeneration.GEN4_HGSS,
+            PkSaveEngine.SaveGeneration.GEN5_BW,
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> {
+                PkNdsSaveEngine.writeNdsBox(bytes, currentSaveGen, currentGameBoxIndex, currentGameMonsters)
+            }
+            else -> {}
+        }
+    }
+
+    private fun persistSaveBytesToDiskOnly(): Boolean {
+        val cart = selectedCartridge ?: return false
+        val bytes = currentSaveBytes ?: return false
+        val file = cart.saveFile
+
+        return try {
+            if (!hasBackupCreatedForCurrentCart && file.exists()) {
+                val bakFile = File(file.parentFile, file.name + ".bak")
+                file.copyTo(bakFile, overwrite = true)
+                hasBackupCreatedForCurrentCart = true
+            }
+
+            FileOutputStream(file, false).use { out ->
+                out.write(bytes)
+                out.flush()
+                try { out.fd.sync() } catch (_: Exception) {}
+            }
+
+            CartridgeManager.syncSaveToExternalStorage(context, cart.console, cart.title, file)
+            true
+        } catch (e: Exception) {
+            txtStatusFeedback.text = "Error al escribir archivo .sav: ${e.message}"
+            false
+        }
+    }
+
+    private fun saveChangesToCartridge() {
+        val cart = selectedCartridge ?: return
+        val file = cart.saveFile
+
+        if (persistSaveBytesToDiskOnly()) {
+            isCartridgeDirty = false
+            txtStatusFeedback.text = "Partida guardada y sincronizada (.bak creado)."
+            onSaveModified?.invoke(file)
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // INSPECTOR DETALLADO CON SEMÁFORO DE LEGALIDAD Y LEGITIMIDAD
+    // -----------------------------------------------------------------------------------------
+
+    private fun inspectMonster(mon: UniversalMonster?) {
+        if (mon == null) {
+            imgInspectorBadge.setImageDrawable(null)
+            txtInspectorTitle.text = "SELECCIONA UNA CRIATURA"
+            txtInspectorTrainer.text = "OT: --- | ID: --- | Naturaleza: ---"
+            txtInspectorStats.text = "IVs: HP:-- ATK:-- DEF:-- SPD:-- SPA:-- SPD:--"
+            txtInspectorMoves.text = "Objeto: --- | Ball: ---"
+            imgLegalitySemaphore.setImageResource(R.drawable.ic_pkvault_semaphore_green)
+            txtLegalityStatus.text = "VEREDICTO: ---"
+            txtLegalityDetails.text = "Selecciona un Pokémon para analizar su legalidad y movimientos."
+            btnAutoFixLegality.visibility = View.GONE
+            for (i in 0..3) {
+                txtMoveSlots[i].text = "${i + 1}. ---"
+                imgMoveSems[i].setImageResource(R.drawable.ic_pkvault_semaphore_green)
+            }
+            return
+        }
+
+        val badge = PkRomIconRenderer.getOrRenderBadge(context, mon, 64)
+        imgInspectorBadge.setImageBitmap(badge)
+
+        val shinyTag = if (mon.isShiny) " [SHINY]" else ""
+        val speciesName = PkSaveEngine.getSpeciesName(mon.nationalDex).uppercase()
+        val titlePrefix = if (mon.nickname.equals(speciesName, ignoreCase = true)) {
+            mon.nickname
+        } else {
+            "${mon.nickname} ($speciesName)"
+        }
+        txtInspectorTitle.text = "$titlePrefix (#${mon.nationalDex})$shinyTag • Lv.${mon.level}"
+
+        val natureName = PkLegalityAndDataEngine.NATURE_NAMES.getOrElse(mon.effectiveNature) { "Fuerte (Neutra)" }
+        txtInspectorTrainer.text = "OT: ${mon.otName} (${mon.otId.toString().padStart(5, '0')}) | Nat: $natureName"
+
+        val evSum = mon.evHp + mon.evAtk + mon.evDef + mon.evSpd + mon.evSpa + mon.evSpdDef
+        txtInspectorStats.text = "IVs: ${mon.ivHp}/${mon.ivAtk}/${mon.ivDef}/${mon.ivSpd}/${mon.ivSpa}/${mon.ivSpdDef} | EVs Totales: $evSum/510"
+
+        val itemName = if (mon.heldItem == 0) {
+            "Ninguno"
+        } else {
+            PkLegalityAndDataEngine.HOLD_ITEMS_GEN3[mon.heldItem]
+                ?: PkLegalityAndDataEngine.HOLD_ITEMS_GEN2[mon.heldItem]
+                ?: "Objeto #${mon.heldItem}"
+        }
+        val ballName = PkLegalityAndDataEngine.POKEBALL_NAMES[mon.pokeBall] ?: "Poké Ball"
+        txtInspectorMoves.text = "Objeto: $itemName | Captura: $ballName | Origen: Gen ${mon.sourceGen}"
+
+        imgShinyVector.setImageResource(if (mon.isShiny) R.drawable.ic_pkvault_star_on else R.drawable.ic_pkvault_star_off)
+        txtShinyToggle.text = if (mon.isShiny) "SHINY: SÍ" else "SHINY: NO"
+
+        // Evaluar Legalidad y Legitimidad
+        val report = PkLegalityAndDataEngine.inspectMonsterLegality(mon, currentSaveGen, currentSaveBytes)
+
+        when (report.status) {
+            PkLegalityAndDataEngine.SemaphoreStatus.LEGITIMATE_ORIGINAL -> {
+                imgLegalitySemaphore.setImageResource(R.drawable.ic_pkvault_semaphore_green)
+                txtLegalityStatus.setTextColor(Color.parseColor("#00E676"))
+                btnAutoFixLegality.visibility = View.GONE
+            }
+            PkLegalityAndDataEngine.SemaphoreStatus.LEGAL_EDITED -> {
+                imgLegalitySemaphore.setImageResource(R.drawable.ic_pkvault_semaphore_blue)
+                txtLegalityStatus.setTextColor(Color.parseColor("#29B6F6"))
+                btnAutoFixLegality.visibility = View.GONE
+            }
+            PkLegalityAndDataEngine.SemaphoreStatus.WARNING -> {
+                imgLegalitySemaphore.setImageResource(R.drawable.ic_pkvault_semaphore_yellow)
+                txtLegalityStatus.setTextColor(Color.parseColor("#FFD600"))
+                btnAutoFixLegality.visibility = View.VISIBLE
+            }
+            PkLegalityAndDataEngine.SemaphoreStatus.ILLEGAL -> {
+                imgLegalitySemaphore.setImageResource(R.drawable.ic_pkvault_semaphore_red)
+                txtLegalityStatus.setTextColor(Color.parseColor("#FF5252"))
+                btnAutoFixLegality.visibility = View.VISIBLE
+            }
+        }
+
+        txtLegalityStatus.text = "SEMAFORO: ${report.title}"
+        val detailsList = mutableListOf<String>()
+        detailsList.addAll(report.details)
+        detailsList.addAll(report.transferWarnings)
+        txtLegalityDetails.text = detailsList.joinToString(" • ")
+
+        // Actualizar los 4 botones de Ataques y su Semáforo Vectorial individual
+        val moveIds = intArrayOf(mon.move1, mon.move2, mon.move3, mon.move4)
+        val statusValues = PkLegalityAndDataEngine.MoveLegalityStatus.values()
+        for (i in 0..3) {
+            val mId = moveIds[i]
+            if (mId <= 0) {
+                txtMoveSlots[i].text = "${i + 1}. (Vacío)"
+                txtMoveSlots[i].setTextColor(Color.parseColor("#888899"))
+                imgMoveSems[i].setImageResource(R.drawable.ic_pkvault_semaphore_blue)
+            } else {
+                val mInfo = PkLegalityAndDataEngine.getMoveInfo(mId)
+                txtMoveSlots[i].text = "${i + 1}. ${mInfo.name}"
+                val stOrdinal = report.moveStatuses.getOrElse(i) { 0 }
+                val st = statusValues.getOrElse(stOrdinal) { PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_NATURAL }
+                when (st) {
+                    PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_NATURAL,
+                    PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_TM_HM -> {
+                        imgMoveSems[i].setImageResource(R.drawable.ic_pkvault_semaphore_green)
+                        txtMoveSlots[i].setTextColor(Color.WHITE)
+                    }
+                    PkLegalityAndDataEngine.MoveLegalityStatus.WARNING_HIGH_LEVEL,
+                    PkLegalityAndDataEngine.MoveLegalityStatus.WARNING_GEN_LOSS -> {
+                        imgMoveSems[i].setImageResource(R.drawable.ic_pkvault_semaphore_yellow)
+                        txtMoveSlots[i].setTextColor(Color.parseColor("#FFE082"))
+                    }
+                    PkLegalityAndDataEngine.MoveLegalityStatus.ILLEGAL -> {
+                        imgMoveSems[i].setImageResource(R.drawable.ic_pkvault_semaphore_red)
+                        txtMoveSlots[i].setTextColor(Color.parseColor("#FF8A80"))
+                    }
+                }
+            }
+        }
+    }
+
+    // Adaptador de cuadrícula retro de 30 casillas
+    private inner class SlotAdapter(private val isGameGrid: Boolean) : BaseAdapter() {
+        override fun getCount(): Int = 30
+        override fun getItem(position: Int): Any? = if (isGameGrid) currentGameMonsters[position] else currentVaultMonsters[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val v = convertView ?: LayoutInflater.from(context).inflate(R.layout.item_pkvault_slot, parent, false)
+            val mon = if (isGameGrid) currentGameMonsters[position] else currentVaultMonsters[position]
+
+            val frame = v.findViewById<FrameLayout>(R.id.slotFrame)
+            val img = v.findViewById<ImageView>(R.id.imgSlotIcon)
+            val txtEmpty = v.findViewById<TextView>(R.id.txtSlotEmpty)
+            val txtBadge = v.findViewById<TextView>(R.id.txtSlotBadge)
+
+            val isSelected = (selectedIsGame == isGameGrid && selectedSlotIndex == position)
+            if (isSelected) {
+                frame.setBackgroundColor(Color.parseColor("#FF8A00"))
+            } else {
+                frame.setBackgroundColor(Color.parseColor("#1E1E24"))
+            }
+
+            val dm = context.resources.displayMetrics
+            val density = dm.density
+            val isLandscape = dm.widthPixels > dm.heightPixels
+            val spacingPx = (2 * density).toInt()
+            val parentW = if (parent != null && parent.width > 0) {
+                parent.width
+            } else {
+                val totalW = (dm.widthPixels * 0.96f).toInt() - (32 * density).toInt()
+                if (viewMode == 0) (totalW / 2) else totalW
+            }
+            val rawColWidth = (parentW - (spacingPx * 5)) / 6
+            val maxColPx = if (isLandscape) (34 * density).toInt() else (58 * density).toInt()
+            val minColPx = (22 * density).toInt()
+            val colWidth = rawColWidth.coerceIn(minColPx, maxColPx)
+            val lp = frame.layoutParams
+            if (lp != null && lp.height != colWidth) {
+                lp.width = colWidth
+                lp.height = colWidth
+                frame.layoutParams = lp
+            }
+
+            if (mon != null) {
+                txtEmpty.visibility = View.GONE
+                img.visibility = View.VISIBLE
+                val bmp = PkRomIconRenderer.getOrRenderBadge(context, mon, 64)
+                img.setImageBitmap(bmp)
+                txtBadge.visibility = View.GONE
+            } else {
+                txtEmpty.visibility = View.VISIBLE
+                img.visibility = View.GONE
+                txtBadge.visibility = View.GONE
+            }
+
+            v.setOnClickListener {
+                selectedIsGame = isGameGrid
+                selectedSlotIndex = position
+                inspectMonster(mon)
+                gameAdapter.notifyDataSetChanged()
+                vaultAdapter.notifyDataSetChanged()
+            }
+
+            return v
+        }
+    }
+}

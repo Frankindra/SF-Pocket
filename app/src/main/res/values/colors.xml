@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    
+    <!-- SNES Canon Colors -->
+    <color name="snes_red_a">#FFD82833</color>
+    <color name="snes_yellow_b">#FFF5C000</color>
+    <color name="snes_blue_x">#FF0082C8</color>
+    <color name="snes_green_y">#FF009A44</color>
+    
+    <!-- SNES Hardware Gray & Purple -->
+    <color name="snes_body_gray">#FFC8C8D0</color>
+    <color name="snes_dark_gray">#FF484850</color>
+    <color name="snes_dpad_dark">#FF28282C</color>
+    <color name="snes_purple_us">#FF5C498A</color>
+    <color name="snes_light_purple_us">#FF9C92BA</color>
+    
+    <!-- UI Accent -->
+    <color name="retro_accent">#FF00E5FF</color>
+    <color name="retro_surface">#CC181820</color>
+</resources>

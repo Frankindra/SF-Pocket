@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- Reloj Pixel Art -->
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M6,3 h8 v2 h-8 z M4,5 h2 v10 h-2 z M14,5 h2 v10 h-2 z M6,15 h8 v2 h-8 z" />
+    <!-- Agujas Pixel Art -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M9,6 h2 v5 h-2 z M11,9 h3 v2 h-3 z" />
+</vector>

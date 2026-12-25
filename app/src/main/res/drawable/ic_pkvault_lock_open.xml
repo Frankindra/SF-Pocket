@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Arco abierto del candado (elevado y girado a la derecha) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8,10V5.5A4,4 0,0 1,16 5.5V6.5"
+        android:strokeWidth="2.2"
+        android:strokeColor="#00E676"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Cuerpo del candado desbloqueado -->
+    <path
+        android:fillColor="#142C20"
+        android:pathData="M6,10H18A2,2 0,0 1,20 12V19A2,2 0,0 1,18 21H6A2,2 0,0 1,4 19V12A2,2 0,0 1,6 10Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#00E676" />
+    <!-- Ojo de cerradura activo -->
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M12,14.5m-1.4,0a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0" />
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M11.2,15.5h1.6v2.8h-1.6z" />
+</vector>
