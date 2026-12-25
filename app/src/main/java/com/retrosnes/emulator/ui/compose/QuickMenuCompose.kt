@@ -46,6 +46,7 @@ data class QuickMenuCallbacks(
     val onSaveStateSlot: (Int) -> Unit = { onSaveState() },
     val onLoadStateSlot: (Int) -> Unit = { onLoadState() },
     val onToggleFastForward: (Boolean) -> Unit = {},
+    val onCycleFastForward: () -> Unit = {},
     val onResetGame: () -> Unit,
     val onOpenLibrary: () -> Unit,
     val onExitApp: () -> Unit = {},
@@ -94,6 +95,7 @@ data class QuickMenuSnapshot(
     val formFactorLabel: String,
     val isRomLoaded: Boolean,
     val isFastForward: Boolean = false,
+    val fastForwardMultiplier: Int = 1,
     val isPkVaultCompatible: Boolean = false,
     val currentThemeId: String,
     val currentShader: ShaderType,
@@ -241,9 +243,19 @@ private fun GameTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
             QuickTileButton(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.FastForward,
-                label = stringResource(if (s.isFastForward) R.string.qm_ff_normal else R.string.qm_ff_fast),
-                accent = if (s.isFastForward) SFPocketColors.AccentSuccess else SFPocketColors.AccentCyan,
-                onClick = { cb.onToggleFastForward(!s.isFastForward) }
+                label = stringResource(
+                    when (s.fastForwardMultiplier) {
+                        4 -> R.string.qm_ff_4x
+                        2 -> R.string.qm_ff_2x
+                        else -> R.string.qm_ff_1x
+                    }
+                ),
+                accent = when (s.fastForwardMultiplier) {
+                    4 -> SFPocketColors.AccentGold
+                    2 -> SFPocketColors.AccentSuccess
+                    else -> SFPocketColors.AccentCyan
+                },
+                onClick = cb.onCycleFastForward
             )
             QuickTileButton(
                 modifier = Modifier.weight(1f),

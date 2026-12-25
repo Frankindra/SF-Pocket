@@ -265,6 +265,9 @@ static int16_t s_audioRingBufferP2[AUDIO_BUFFER_SIZE];
 static std::atomic<size_t> s_audioWriteHeadP2{0};
 static std::atomic<size_t> s_audioReadHeadP2{0};
 static std::atomic<bool> s_audioMuted{false};
+static std::atomic<bool> s_skipVideoFrame{false};
+static std::atomic<bool> s_skipAudioFrame{false};
+static std::atomic<bool> s_fastForwardActive{false};
 
 // Concurrency mutex
 static std::mutex s_coreMutex;
@@ -2456,12 +2459,75 @@ static inline void swizzle_xrgb_to_rgba_fast(const uint8_t* src, size_t pitch, u
         }
     } else {
         for (unsigned y = 0; y < height; ++y) {
-            const auto* row = reinterpret_cast<const uint32_t*>(src + y * pitch);
+            const uint8_t* s = src + y * pitch;
             uint32_t* dstRow = dst + (y * width);
-            for (unsigned x = 0; x < width; ++x) {
+            unsigned x = 0;
+#if defined(__aarch64__)
+            static const uint8_t tbl[16] = {
+                2, 1, 0, 0x80,
+                6, 5, 4, 0x80,
+                10, 9, 8, 0x80,
+                14, 13, 12, 0x80
+            };
+            uint8x16_t mask = vld1q_u8(tbl);
+            uint32x4_t alpha = vdupq_n_u32(0xFF000000u);
+            uint8_t* d = reinterpret_cast<uint8_t*>(dstRow);
+
+            for (; x + 16 <= width; x += 16) {
+                uint8x16_t v0 = vqtbl1q_u8(vld1q_u8(s), mask);
+                uint8x16_t v1 = vqtbl1q_u8(vld1q_u8(s + 16), mask);
+                uint8x16_t v2 = vqtbl1q_u8(vld1q_u8(s + 32), mask);
+                uint8x16_t v3 = vqtbl1q_u8(vld1q_u8(s + 48), mask);
+
+                vst1q_u32(reinterpret_cast<uint32_t*>(d),      vorrq_u32(vreinterpretq_u32_u8(v0), alpha));
+                vst1q_u32(reinterpret_cast<uint32_t*>(d + 16), vorrq_u32(vreinterpretq_u32_u8(v1), alpha));
+                vst1q_u32(reinterpret_cast<uint32_t*>(d + 32), vorrq_u32(vreinterpretq_u32_u8(v2), alpha));
+                vst1q_u32(reinterpret_cast<uint32_t*>(d + 48), vorrq_u32(vreinterpretq_u32_u8(v3), alpha));
+
+                s += 64;
+                d += 64;
+            }
+#endif
+            const auto* row = reinterpret_cast<const uint32_t*>(src + y * pitch);
+            for (; x < width; ++x) {
                 uint32_t p = row[x];
                 dstRow[x] = 0xFF000000u | ((p & 0xFFu) << 16) | (p & 0xFF00u) | ((p >> 16) & 0xFFu);
             }
+        }
+    }
+}
+
+static inline void convert_rgb565_to_rgba_fast(const uint8_t* src, size_t pitch, uint32_t* dst, unsigned width, unsigned height) {
+#if defined(__aarch64__)
+    const uint16x8_t mask6 = vdupq_n_u16(0x3Fu);
+    const uint16x8_t mask5 = vdupq_n_u16(0x1Fu);
+    const uint8x8_t alpha = vdup_n_u8(0xFFu);
+#endif
+    for (unsigned y = 0; y < height; ++y) {
+        const auto* row = reinterpret_cast<const uint16_t*>(src + y * pitch);
+        uint32_t* dstRow = dst + (y * width);
+        unsigned x = 0;
+#if defined(__aarch64__)
+        for (; x + 8 <= width; x += 8) {
+            uint16x8_t p = vld1q_u16(row + x);
+            uint8x8_t r5 = vmovn_u16(vshrq_n_u16(p, 11));
+            uint8x8_t g6 = vmovn_u16(vandq_u16(vshrq_n_u16(p, 5), mask6));
+            uint8x8_t b5 = vmovn_u16(vandq_u16(p, mask5));
+
+            uint8x8x4_t rgba;
+            rgba.val[0] = vorr_u8(vshl_n_u8(r5, 3), vshr_n_u8(r5, 2));
+            rgba.val[1] = vorr_u8(vshl_n_u8(g6, 2), vshr_n_u8(g6, 4));
+            rgba.val[2] = vorr_u8(vshl_n_u8(b5, 3), vshr_n_u8(b5, 2));
+            rgba.val[3] = alpha;
+            vst4_u8(reinterpret_cast<uint8_t*>(dstRow + x), rgba);
+        }
+#endif
+        for (; x < width; ++x) {
+            uint16_t p = row[x];
+            uint8_t r = (p >> 11) & 0x1F; r = (r << 3) | (r >> 2);
+            uint8_t g = (p >> 5)  & 0x3F; g = (g << 2) | (g >> 4);
+            uint8_t b =  p        & 0x1F; b = (b << 3) | (b >> 2);
+            dstRow[x] = 0xFF000000u | (b << 16) | (g << 8) | r;
         }
     }
 }
@@ -2480,6 +2546,10 @@ static void cb_video_refresh(const void *data, unsigned width, unsigned height, 
     int tf = s_lightgunTriggerFrames.load(std::memory_order_relaxed);
     if (tf > 0) {
         s_lightgunTriggerFrames.store(tf - 1, std::memory_order_relaxed);
+    }
+
+    if (s_skipVideoFrame.load(std::memory_order_relaxed)) {
+        return;
     }
 
     // Descartar fotogramas del menú inicial de selección de 4 jugadores de mgba_splitscreen
@@ -2735,17 +2805,7 @@ static void cb_video_refresh(const void *data, unsigned width, unsigned height, 
     s_videoHeight = (height > MAX_CORE_HEIGHT) ? MAX_CORE_HEIGHT : height;
 
     if (s_pixelFormat == RETRO_PIXEL_FORMAT_RGB565) {
-        for (unsigned y = 0; y < s_videoHeight; ++y) {
-            const auto *row = reinterpret_cast<const uint16_t*>(srcBytes + y * pitch);
-            uint32_t *dstRow = s_videoBuffer + (y * s_videoWidth);
-            for (unsigned x = 0; x < s_videoWidth; ++x) {
-                uint16_t p = row[x];
-                uint8_t r = (p >> 11) & 0x1F; r = (r << 3) | (r >> 2);
-                uint8_t g = (p >> 5)  & 0x3F; g = (g << 2) | (g >> 4);
-                uint8_t b =  p        & 0x1F; b = (b << 3) | (b >> 2);
-                dstRow[x] = 0xFF000000 | (b << 16) | (g << 8) | r;
-            }
-        }
+        convert_rgb565_to_rgba_fast(srcBytes, pitch, s_videoBuffer, s_videoWidth, s_videoHeight);
     } else if (s_pixelFormat == RETRO_PIXEL_FORMAT_0RGB1555) {
         for (unsigned y = 0; y < s_videoHeight; ++y) {
             const auto *row = reinterpret_cast<const uint16_t*>(srcBytes + y * pitch);
@@ -2764,8 +2824,13 @@ static void cb_video_refresh(const void *data, unsigned width, unsigned height, 
 }
 
 static void cb_audio_sample(int16_t left, int16_t right) {
-    if (s_audioMuted.load(std::memory_order_relaxed)) return;
+    if (s_audioMuted.load(std::memory_order_relaxed) || s_skipAudioFrame.load(std::memory_order_relaxed)) return;
     if (s_loadedSystem != "gba" && s_isLinkActive.load(std::memory_order_relaxed) && s_activeScreen.load(std::memory_order_relaxed) == 1) return;
+    if (s_fastForwardActive.load(std::memory_order_relaxed)) {
+        size_t r = s_audioReadHead.load(std::memory_order_acquire);
+        size_t w = s_audioWriteHead.load(std::memory_order_relaxed);
+        if ((w - r) >= 4096) return;
+    }
     size_t w = s_audioWriteHead.load(std::memory_order_relaxed);
     s_audioRingBuffer[w & (AUDIO_BUFFER_SIZE - 1)] = left;
     s_audioRingBuffer[(w + 1) & (AUDIO_BUFFER_SIZE - 1)] = right;
@@ -2773,9 +2838,13 @@ static void cb_audio_sample(int16_t left, int16_t right) {
 }
 
 static size_t cb_audio_sample_batch(const int16_t *data, size_t frames) {
-
-    if (s_audioMuted.load(std::memory_order_relaxed)) return frames;
+    if (s_audioMuted.load(std::memory_order_relaxed) || s_skipAudioFrame.load(std::memory_order_relaxed)) return frames;
     if (s_loadedSystem != "gba" && s_isLinkActive.load(std::memory_order_relaxed) && s_activeScreen.load(std::memory_order_relaxed) == 1) return frames;
+    if (s_fastForwardActive.load(std::memory_order_relaxed)) {
+        size_t r = s_audioReadHead.load(std::memory_order_acquire);
+        size_t w = s_audioWriteHead.load(std::memory_order_relaxed);
+        if ((w - r) >= 4096) return frames;
+    }
     size_t samples = frames * 2;
     size_t w = s_audioWriteHead.load(std::memory_order_relaxed);
     for (size_t i = 0; i < samples; ++i) {
@@ -3211,17 +3280,7 @@ static void cb_video_refresh_p2(const void *data, unsigned width, unsigned heigh
     const auto *srcBytes = static_cast<const uint8_t*>(data);
 
     if (s_pixelFormat == RETRO_PIXEL_FORMAT_RGB565) {
-        for (unsigned y = 0; y < s_videoHeightP2; ++y) {
-            const auto *row = reinterpret_cast<const uint16_t*>(srcBytes + y * pitch);
-            uint32_t *dstRow = s_videoBufferP2 + (y * s_videoWidthP2);
-            for (unsigned x = 0; x < s_videoWidthP2; ++x) {
-                uint16_t p = row[x];
-                uint8_t r = (p >> 11) & 0x1F; r = (r << 3) | (r >> 2);
-                uint8_t g = (p >> 5)  & 0x3F; g = (g << 2) | (g >> 4);
-                uint8_t b =  p        & 0x1F; b = (b << 3) | (b >> 2);
-                dstRow[x] = 0xFF000000 | (b << 16) | (g << 8) | r;
-            }
-        }
+        convert_rgb565_to_rgba_fast(srcBytes, pitch, s_videoBufferP2, s_videoWidthP2, s_videoHeightP2);
     } else if (s_pixelFormat == RETRO_PIXEL_FORMAT_0RGB1555) {
         for (unsigned y = 0; y < s_videoHeightP2; ++y) {
             const auto *row = reinterpret_cast<const uint16_t*>(srcBytes + y * pitch);
@@ -4591,6 +4650,46 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_getQuadScreenFocusedPlayer(JNI
 }
 
 JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_setFastForwardActive(JNIEnv *env, jobject thiz, jboolean active) {
+    s_fastForwardActive.store(active, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_stepFrameSkipVideo(JNIEnv *env, jobject thiz, jboolean skipAudio) {
+    std::lock_guard<std::mutex> lock(s_coreMutex);
+    if (!s_isRomLoaded) return;
+    if (s_isLinkActive.load(std::memory_order_relaxed) ||
+        s_isWirelessMode.load(std::memory_order_relaxed) ||
+        s_gbWirelessRole.load(std::memory_order_relaxed) != 0) {
+        return;
+    }
+
+    const bool hw = s_hwRenderEnabled.load(std::memory_order_relaxed);
+    if (hw && !hwEnsureContext()) return;
+
+    s_skipVideoFrame.store(true, std::memory_order_relaxed);
+    s_skipAudioFrame.store(skipAudio, std::memory_order_relaxed);
+    SAFE_NATIVE_EXEC({
+        if (s_activeCore.handle && s_activeCore.run) {
+            s_activeCore.run();
+        } else {
+            ::retro_run();
+        }
+    }, {
+        if (s_activeCore.handle && s_activeCore.reset) s_activeCore.reset();
+        else ::retro_reset();
+    });
+    s_skipVideoFrame.store(false, std::memory_order_relaxed);
+    s_skipAudioFrame.store(false, std::memory_order_relaxed);
+
+    s_globalEmulationFrames++;
+    checkGbPrinterAutoFlush();
+    if (hw) {
+        hwRestoreFrontendState();
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_getVideoFrame(JNIEnv *env, jobject thiz, jobject direct_buffer) {
     void* bufferAddress = env->GetDirectBufferAddress(direct_buffer);
     if (!bufferAddress) return;
@@ -5421,7 +5520,7 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_startLinkSession(
                               void (*)(int, bool, uint16_t, bool), bool (*)(int, uint16_t), bool (*)(int), bool (*)());
             auto setBridge = (set_bridge_fn)dlsym(s_linkCore.handle, "melonds_set_mp_bridge");
             if (setBridge) {
-                        setBridge(sf_mp_send, sf_mp_recv, sf_mp_sync_slice, sf_mp_update_wifi_state, sf_mp_can_peer_reply, sf_mp_has_pending_packets, sf_mp_is_link_active);
+                setBridge(sf_mp_send, sf_mp_recv, sf_mp_sync_slice, sf_mp_update_wifi_state, sf_mp_can_peer_reply, sf_mp_has_pending_packets, sf_mp_is_link_active);
                 LOGI("Connected mp_shared_bridge to P2 core");
             }
             sf_mp_reset_queues();

@@ -17,9 +17,9 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.zip.Deflater
 import java.util.zip.Inflater
 
 /**
@@ -122,25 +122,41 @@ object NetplayManager {
     var onHostInfoReceived: ((hostConsole: String, romTitle: String) -> Unit)? = null
     var onClientHandshakeReceived: ((mode: String, clientConsole: String, romTitle: String) -> Unit)? = null
 
-    // Fase C: Compresión sin pérdida (LZ77 nivel rápido sobre búfer ARGB_8888 reutilizable, cero artefactos JPEG y cero basura GC)
+    private class ExposedByteArrayOutputStream(size: Int) : ByteArrayOutputStream(size) {
+        fun internalBuffer(): ByteArray = buf
+    }
+
+    // Streaming de video/audio Zero-GC con hilo independiente para inputs de baja latencia
     private val videoSendLock = Any()
     private val videoDecodeLock = Any()
     private val socketSendLock = Any()
     private val isVideoSending = AtomicBoolean(false)
 
-    private val frameDeflater = Deflater(Deflater.BEST_SPEED, true)
     private val frameInflater = Inflater(true)
-    private var hostRawPixelBytes = ByteArray(0)
-    private var hostCompressedBytes = ByteArray(0)
+    private val reusableJpegStream = ExposedByteArrayOutputStream(32768)
+    private var adaptiveJpegQuality = 72
     private var clientRawPixelBytes = ByteArray(0)
     private var clientDecodedBitmaps = arrayOfNulls<Bitmap>(2)
     private var clientBitmapToggle = 0
+    private var clientAudioBuf = ShortArray(0)
+    private val jpegDecodeOpts = BitmapFactory.Options().apply {
+        inMutable = true
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
 
     private val networkSendExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "SFEMU-NetplaySendThread").apply {
             priority = Thread.NORM_PRIORITY + 2
         }
     }
+
+    private val inputSendExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "SFEMU-NetplayInputThread").apply {
+            priority = Thread.NORM_PRIORITY + 3
+        }
+    }
+
+    fun canAcceptVideoFrame(): Boolean = isSessionActive && isRunning.get() && !isVideoSending.get()
 
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
@@ -498,25 +514,33 @@ object NetplayManager {
 
             val inStream = dataIn ?: return@Thread
             val headerBytes = ByteArray(9)
+            val headerBuf = ByteBuffer.wrap(headerBytes).order(ByteOrder.BIG_ENDIAN)
+            var rxPayloadBuf = ByteArray(32768)
 
             try {
                 while (isRunning.get() && isSessionActive) {
                     inStream.readFully(headerBytes, 0, 9)
-                    val buffer = ByteBuffer.wrap(headerBytes).order(ByteOrder.BIG_ENDIAN)
-                    val magic = buffer.int
+                    headerBuf.clear()
+                    val magic = headerBuf.int
                     if (magic != MAGIC_HEADER) {
                         Log.e(TAG, "Invalid packet magic header: $magic")
                         break
                     }
-                    val type = buffer.get()
-                    val length = buffer.int
-
-                    val payload = ByteArray(length)
-                    if (length > 0) {
-                        inStream.readFully(payload, 0, length)
+                    val type = headerBuf.get()
+                    val length = headerBuf.int
+                    if (length < 0 || length > 16 * 1024 * 1024) {
+                        Log.e(TAG, "Invalid packet length: $length")
+                        break
                     }
 
-                    handleIncomingPacket(type, payload, 2)
+                    if (length > rxPayloadBuf.size) {
+                        rxPayloadBuf = ByteArray(length)
+                    }
+                    if (length > 0) {
+                        inStream.readFully(rxPayloadBuf, 0, length)
+                    }
+
+                    handleIncomingPacket(type, rxPayloadBuf, length, 2)
                 }
             } catch (e: Exception) {
                 if (isRunning.get()) {
@@ -538,24 +562,32 @@ object NetplayManager {
 
             val inStream = channel.dataIn
             val headerBytes = ByteArray(9)
+            val headerBuf = ByteBuffer.wrap(headerBytes).order(ByteOrder.BIG_ENDIAN)
+            var rxPayloadBuf = ByteArray(32768)
             try {
                 while (isRunning.get() && isSessionActive) {
                     inStream.readFully(headerBytes, 0, 9)
-                    val buffer = ByteBuffer.wrap(headerBytes).order(ByteOrder.BIG_ENDIAN)
-                    val magic = buffer.int
+                    headerBuf.clear()
+                    val magic = headerBuf.int
                     if (magic != MAGIC_HEADER) {
                         Log.e(TAG, "Invalid packet magic header from P${channel.slot}: $magic")
                         break
                     }
-                    val type = buffer.get()
-                    val length = buffer.int
-
-                    val payload = ByteArray(length)
-                    if (length > 0) {
-                        inStream.readFully(payload, 0, length)
+                    val type = headerBuf.get()
+                    val length = headerBuf.int
+                    if (length < 0 || length > 16 * 1024 * 1024) {
+                        Log.e(TAG, "Invalid packet length from P${channel.slot}: $length")
+                        break
                     }
 
-                    handleIncomingPacket(type, payload, channel.slot)
+                    if (length > rxPayloadBuf.size) {
+                        rxPayloadBuf = ByteArray(length)
+                    }
+                    if (length > 0) {
+                        inStream.readFully(rxPayloadBuf, 0, length)
+                    }
+
+                    handleIncomingPacket(type, rxPayloadBuf, length, channel.slot)
                 }
             } catch (e: Exception) {
                 if (isRunning.get()) {
@@ -577,16 +609,19 @@ object NetplayManager {
         }.start()
     }
 
-    private fun handleIncomingPacket(type: Byte, payload: ByteArray, sourceSlot: Int = 2) {
+    private fun handleIncomingPacket(type: Byte, payload: ByteArray, payloadLen: Int, sourceSlot: Int = 2) {
         when (type) {
             MSG_GBA_LINK_PACKET -> {
-                if (payload.isNotEmpty()) {
-                    onGbaLinkPacketReceived?.invoke(payload)
+                if (payloadLen > 0) {
+                    onGbaLinkPacketReceived?.invoke(payload.copyOf(payloadLen))
                 }
             }
             MSG_INPUT -> {
-                if (payload.size >= 4) {
-                    val mask = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN).int
+                if (payloadLen >= 4) {
+                    val mask = ((payload[0].toInt() and 0xFF) shl 24) or
+                        ((payload[1].toInt() and 0xFF) shl 16) or
+                        ((payload[2].toInt() and 0xFF) shl 8) or
+                        (payload[3].toInt() and 0xFF)
                     onRemoteInputReceivedWithSlot?.invoke(sourceSlot, mask)
                     if (sourceSlot == 2) {
                         onRemoteInputReceived?.invoke(mask)
@@ -594,21 +629,35 @@ object NetplayManager {
                 }
             }
             MSG_VIDEO -> {
-                if (payload.size > 9) {
-                    val buf = ByteBuffer.wrap(payload, 0, 9).order(ByteOrder.BIG_ENDIAN)
-                    val w = buf.short.toInt() and 0xFFFF
-                    val h = buf.short.toInt() and 0xFFFF
-                    val frameIdx = buf.int
-                    val codec = buf.get()
+                if (payloadLen > 9) {
+                    val w = ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF)
+                    val h = ((payload[2].toInt() and 0xFF) shl 8) or (payload[3].toInt() and 0xFF)
+                    val frameIdx = ((payload[4].toInt() and 0xFF) shl 24) or
+                        ((payload[5].toInt() and 0xFF) shl 16) or
+                        ((payload[6].toInt() and 0xFF) shl 8) or
+                        (payload[7].toInt() and 0xFF)
+                    val codec = payload[8]
 
                     if (codec == VIDEO_CODEC_JPEG) {
-                        try {
-                            val bmp = BitmapFactory.decodeByteArray(payload, 9, payload.size - 9)
-                            if (bmp != null) {
-                                onRemoteFrameReceived?.invoke(bmp)
+                        synchronized(videoDecodeLock) {
+                            try {
+                                val idx = clientBitmapToggle and 1
+                                clientBitmapToggle = (clientBitmapToggle + 1) and 1
+                                val candidate = clientDecodedBitmaps[idx]
+                                jpegDecodeOpts.inBitmap = if (candidate != null && !candidate.isRecycled && candidate.width == w && candidate.height == h) candidate else null
+                                val bmp = try {
+                                    BitmapFactory.decodeByteArray(payload, 9, payloadLen - 9, jpegDecodeOpts)
+                                } catch (_: IllegalArgumentException) {
+                                    jpegDecodeOpts.inBitmap = null
+                                    BitmapFactory.decodeByteArray(payload, 9, payloadLen - 9, jpegDecodeOpts)
+                                }
+                                if (bmp != null) {
+                                    clientDecodedBitmaps[idx] = bmp
+                                    onRemoteFrameReceived?.invoke(bmp)
+                                }
+                            } catch (e: Throwable) {
+                                Log.d(TAG, "Error decodificando fotograma JPEG: ${e.message}")
                             }
-                        } catch (e: Throwable) {
-                            Log.d(TAG, "Error decodificando fotograma JPEG: ${e.message}")
                         }
                     } else if (codec == VIDEO_CODEC_LOSSLESS_LZ77_ARGB8888 && w in 1..1024 && h in 1..1024) {
                         val expectedBytes = w * h * 4
@@ -618,7 +667,7 @@ object NetplayManager {
                                     clientRawPixelBytes = ByteArray(expectedBytes)
                                 }
                                 frameInflater.reset()
-                                frameInflater.setInput(payload, 9, payload.size - 9)
+                                frameInflater.setInput(payload, 9, payloadLen - 9)
                                 var offset = 0
                                 while (!frameInflater.finished() && offset < expectedBytes) {
                                     val count = frameInflater.inflate(clientRawPixelBytes, offset, expectedBytes - offset)
@@ -642,8 +691,7 @@ object NetplayManager {
                         }
                     } else {
                         // Fallback por si se recibe un paquete legado
-                        val imgBytes = payload.copyOfRange(8, payload.size)
-                        val bmp = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size)
+                        val bmp = BitmapFactory.decodeByteArray(payload, 8, payloadLen - 8)
                         if (bmp != null) {
                             onRemoteFrameReceived?.invoke(bmp)
                         }
@@ -651,24 +699,34 @@ object NetplayManager {
                 }
             }
             MSG_AUDIO -> {
-                if (payload.size >= 2) {
-                    val sampleCount = ByteBuffer.wrap(payload, 0, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
-                    val shorts = ShortArray(sampleCount)
-                    val shortBuf = ByteBuffer.wrap(payload, 2, sampleCount * 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                    shortBuf.get(shorts)
-                    onRemoteAudioReceived?.invoke(shorts)
+                if (payloadLen >= 2) {
+                    val sampleCount = ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF)
+                    if (sampleCount > 0 && payloadLen >= 2 + sampleCount * 2) {
+                        if (clientAudioBuf.size != sampleCount) {
+                            clientAudioBuf = ShortArray(sampleCount)
+                        }
+                        var off = 2
+                        for (i in 0 until sampleCount) {
+                            val lo = payload[off].toInt() and 0xFF
+                            val hi = payload[off + 1].toInt()
+                            clientAudioBuf[i] = ((hi shl 8) or lo).toShort()
+                            off += 2
+                        }
+                        onRemoteAudioReceived?.invoke(clientAudioBuf)
+                    }
                 }
             }
             MSG_SAVE_DATA -> {
-                if (payload.isNotEmpty()) {
+                if (payloadLen > 0) {
+                    val saveCopy = payload.copyOf(payloadLen)
                     mainHandler.post {
-                        onSaveDataReceived?.invoke(payload)
+                        onSaveDataReceived?.invoke(saveCopy)
                     }
                 }
             }
             MSG_HANDSHAKE -> {
                 try {
-                    val jsonStr = String(payload, Charsets.UTF_8)
+                    val jsonStr = String(payload, 0, payloadLen, Charsets.UTF_8)
                     val json = JSONObject(jsonStr)
                     Log.i(TAG, "Handshake received: $json")
                     val role = json.optString("role")
@@ -692,21 +750,20 @@ object NetplayManager {
             }
             MSG_ROM_DATA -> {
                 // Obsoleto: en la arquitectura P2P nativa jamás se transfieren ROMs completas por red
-                Log.w(TAG, "Ignorando paquete MSG_ROM_DATA legado (${payload.size} bytes)")
+                Log.w(TAG, "Ignorando paquete MSG_ROM_DATA legado ($payloadLen bytes)")
             }
             MSG_GB_READY -> {
-                val ip = String(payload, Charsets.UTF_8)
+                val ip = String(payload, 0, payloadLen, Charsets.UTF_8)
                 lastGbServerIp = ip
                 mainHandler.post {
                     onGbServerReady?.invoke(ip)
                 }
             }
             MSG_POINTER -> {
-                if (payload.size >= 5) {
-                    val buf = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
-                    val x = buf.short.toInt()
-                    val y = buf.short.toInt()
-                    val pressed = buf.get() != 0.toByte()
+                if (payloadLen >= 5) {
+                    val x = (((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF)).toShort().toInt()
+                    val y = (((payload[2].toInt() and 0xFF) shl 8) or (payload[3].toInt() and 0xFF)).toShort().toInt()
+                    val pressed = payload[4] != 0.toByte()
                     mainHandler.post {
                         onRemotePointerReceived?.invoke(x, y, pressed)
                     }
@@ -766,21 +823,63 @@ object NetplayManager {
     }
 
     fun sendInputMask(padMask: Int) {
-        val bytes = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(padMask).array()
-        sendPacket(MSG_INPUT, bytes)
+        if (!isSessionActive || !isRunning.get()) return
+        inputSendExecutor.execute {
+            if (!isSessionActive || !isRunning.get()) return@execute
+            val targetStreams = if (currentRole == Role.HOST) {
+                connectedClients.values.map { it.dataOut }
+            } else {
+                dataOut?.let { listOf(it) } ?: emptyList()
+            }
+            if (targetStreams.isEmpty()) return@execute
+
+            synchronized(socketSendLock) {
+                for (out in targetStreams) {
+                    try {
+                        out.writeInt(MAGIC_HEADER)
+                        out.writeByte(MSG_INPUT.toInt())
+                        out.writeInt(4)
+                        out.writeInt(padMask)
+                        out.flush()
+                    } catch (e: Throwable) {
+                        Log.d(TAG, "Error sending input packet: ${e.message}")
+                    }
+                }
+            }
+        }
     }
 
     fun sendPointer(x: Int, y: Int, pressed: Boolean) {
-        val buf = ByteBuffer.allocate(5).order(ByteOrder.BIG_ENDIAN)
-        buf.putShort(x.toShort())
-        buf.putShort(y.toShort())
-        buf.put(if (pressed) 1.toByte() else 0.toByte())
-        sendPacket(MSG_POINTER, buf.array())
+        if (!isSessionActive || !isRunning.get()) return
+        inputSendExecutor.execute {
+            if (!isSessionActive || !isRunning.get()) return@execute
+            val targetStreams = if (currentRole == Role.HOST) {
+                connectedClients.values.map { it.dataOut }
+            } else {
+                dataOut?.let { listOf(it) } ?: emptyList()
+            }
+            if (targetStreams.isEmpty()) return@execute
+
+            synchronized(socketSendLock) {
+                for (out in targetStreams) {
+                    try {
+                        out.writeInt(MAGIC_HEADER)
+                        out.writeByte(MSG_POINTER.toInt())
+                        out.writeInt(5)
+                        out.writeShort(x)
+                        out.writeShort(y)
+                        out.writeByte(if (pressed) 1 else 0)
+                        out.flush()
+                    } catch (e: Throwable) {
+                        Log.d(TAG, "Error sending pointer packet: ${e.message}")
+                    }
+                }
+            }
+        }
     }
 
     /**
-     * Transmisión de fotogramas en Modo Descarga con compresión nativa JPEG ultra-rápida (calidad segura 72).
-     * Garantiza 60 FPS estables, latencia mínima (~2ms por fotograma) y cero saturación de red o CPU.
+     * Transmisión de fotogramas en Modo Descarga con buffer JPEG reutilizable y calidad adaptativa (52..75).
      */
     fun sendVideoFrame(bitmap: Bitmap, frameIndex: Int) {
         if (!isSessionActive || !isRunning.get()) return
@@ -800,27 +899,36 @@ object NetplayManager {
                 if (targetStreams.isEmpty()) return@execute
 
                 synchronized(videoSendLock) {
+                    val tStartNs = System.nanoTime()
                     val w = bitmap.width
                     val h = bitmap.height
-                    val baos = java.io.ByteArrayOutputStream(24576)
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 72, baos)
-                    val jpegBytes = baos.toByteArray()
-                    if (jpegBytes.isEmpty()) return@execute
+                    reusableJpegStream.reset()
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, adaptiveJpegQuality, reusableJpegStream)
+                    val jpegLen = reusableJpegStream.size()
+                    if (jpegLen <= 0) return@execute
+                    val jpegBuf = reusableJpegStream.internalBuffer()
 
                     synchronized(socketSendLock) {
                         for (out in targetStreams) {
                             try {
                                 out.writeInt(MAGIC_HEADER)
                                 out.writeByte(MSG_VIDEO.toInt())
-                                out.writeInt(9 + jpegBytes.size)
+                                out.writeInt(9 + jpegLen)
                                 out.writeShort(w)
                                 out.writeShort(h)
                                 out.writeInt(frameIndex)
                                 out.writeByte(VIDEO_CODEC_JPEG.toInt())
-                                out.write(jpegBytes, 0, jpegBytes.size)
+                                out.write(jpegBuf, 0, jpegLen)
                                 out.flush()
                             } catch (_: Exception) {}
                         }
+                    }
+
+                    val elapsedMs = (System.nanoTime() - tStartNs) / 1_000_000L
+                    adaptiveJpegQuality = when {
+                        elapsedMs > 14L -> (adaptiveJpegQuality - 4).coerceAtLeast(52)
+                        elapsedMs < 7L -> (adaptiveJpegQuality + 2).coerceAtMost(75)
+                        else -> adaptiveJpegQuality
                     }
                 }
             } catch (e: Throwable) {
@@ -887,6 +995,7 @@ object NetplayManager {
         isRunning.set(false)
         isSessionActive = false
         isVideoSending.set(false)
+        adaptiveJpegQuality = 72
         currentRole = Role.NONE
         currentPin = null
         discoveredHostIp = null

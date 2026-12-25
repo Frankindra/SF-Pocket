@@ -88,6 +88,9 @@
     <string name="qm_profile_label">Perfil de pantalla: %1$s</string>
     <string name="qm_ff_normal">Normal (1x)</string>
     <string name="qm_ff_fast">Rápido</string>
+    <string name="qm_ff_1x">Velocidad: 1x</string>
+    <string name="qm_ff_2x">Velocidad: 2x</string>
+    <string name="qm_ff_4x">Velocidad: 4x</string>
     <string name="qm_slots_title">Ranuras rápidas (Save States)</string>
     <string name="qm_slot_n">Ranura %1$d</string>
     <string name="qm_tools_title">Herramientas del juego</string>

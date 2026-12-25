@@ -2416,11 +2416,10 @@ class MainActivity : AppCompatActivity() {
         updatePlayerSwitchBadgeAppearance()
 
         binding.btnFastForward.setOnClickListener {
-            val ff = !binding.glSurface.renderer.isFastForward
-            binding.glSurface.renderer.isFastForward = ff
-            binding.btnFastForward.setColorFilter(if (ff) Color.parseColor("#00E5FF") else Color.WHITE)
-            binding.touchOverlay.tamagotchiWidget.engine.notifyFastForward(ff)
-            binding.touchOverlay.invalidate()
+            cycleFastForwardMultiplier()
+        }
+        binding.txtSpeedBadge.setOnClickListener {
+            cycleFastForwardMultiplier()
         }
 
         binding.btnQuickSave.setOnClickListener {
@@ -2660,34 +2659,6 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun showNdsMpProfileDialog(onSelected: () -> Unit) {
-        val prefs = getAppPreferences()
-        val currentProfile = prefs.getInt("nds_mp_profile", 1)
-        val options = arrayOf(
-            "1. Sincronización + ACK Éxito (Recomendado)",
-            "2. Ventana Ampliada (4000µs, ACK Éxito)",
-            "3. Fast-Path (Respuesta Directa, ACK Éxito)",
-            "4. Test A/B (Forzar clientfail=0x0002)"
-        )
-        var selectedIdx = (currentProfile - 1).coerceIn(0, 3)
-
-        AlertDialog.Builder(this)
-            .setTitle("Seleccionar Modo de Red NDS")
-            .setSingleChoiceItems(options, selectedIdx) { _, which ->
-                selectedIdx = which
-            }
-            .setPositiveButton("Iniciar") { d, _ ->
-                d.dismiss()
-                val profileId = selectedIdx + 1
-                prefs.edit().putInt("nds_mp_profile", profileId).apply()
-                NativeCoreBridge.setMpProfile(profileId)
-                showToast("Perfil $profileId activado")
-                onSelected()
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
     private fun startLinkSameGame() {
         val uri = currentRomUri ?: return
         startLinkWithUri(uri, isSameGameClone = true)
@@ -2821,6 +2792,7 @@ class MainActivity : AppCompatActivity() {
 
                 runOnUiThread {
                     if (success) {
+                        applyFastForwardMultiplier(1)
                         this.isP2SameGameClone = isLiterallySameGame
                         this.p2RomUri = uri
                         if (isLiterallySameGame) {
@@ -3328,7 +3300,7 @@ class MainActivity : AppCompatActivity() {
         NativeCoreBridge.setWirelessMode(true)
 
         binding.glSurface.renderer.onWirelessFrameReady = { directBuf, w, h ->
-            if (NetplayManager.isSessionActive && NetplayManager.currentRole == NetplayManager.Role.HOST) {
+            if (NetplayManager.canAcceptVideoFrame() && NetplayManager.currentRole == NetplayManager.Role.HOST) {
                 var bmp = hostSendBitmap
                 if (bmp == null || bmp.width != w || bmp.height != h) {
                     bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -3522,6 +3494,7 @@ class MainActivity : AppCompatActivity() {
 
                 runOnUiThread {
                     if (success) {
+                        applyFastForwardMultiplier(1)
                         this.isP2SameGameClone = (keepWirelessFlags || isWirelessMultiplayer)
                         this.p2RomTitle = p2Title
                         this.p2RomFileName = p2RomBaseName
@@ -3821,8 +3794,11 @@ class MainActivity : AppCompatActivity() {
                 closeComposeOverlay(resumeGame = true)
             },
             onToggleFastForward = { enabled ->
-                binding.glSurface.renderer.isFastForward = enabled
-                binding.touchOverlay.tamagotchiWidget.engine.notifyFastForward(enabled)
+                applyFastForwardMultiplier(if (enabled) 2 else 1)
+                composeState.menuSnapshot = buildQuickMenuSnapshot()
+            },
+            onCycleFastForward = {
+                cycleFastForwardMultiplier()
                 composeState.menuSnapshot = buildQuickMenuSnapshot()
             },
             onResetGame = {
@@ -4394,6 +4370,7 @@ class MainActivity : AppCompatActivity() {
             formFactorLabel = ff.label,
             isRomLoaded = NativeCoreBridge.isRomLoaded(),
             isFastForward = binding.glSurface.renderer.isFastForward,
+            fastForwardMultiplier = binding.glSurface.renderer.fastForwardMultiplier,
             isPkVaultCompatible = isPkVaultCompat,
             currentThemeId = binding.touchOverlay.currentTheme.id,
             currentShader = shader,
@@ -5445,8 +5422,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyFastForwardMultiplier(multiplier: Int) {
+        val linkOrNet = NativeCoreBridge.isLinkActive() ||
+            binding.glSurface.renderer.isWirelessLinkMode ||
+            binding.glSurface.renderer.isRemoteClientMode
+        val effective = if (linkOrNet) {
+            1
+        } else {
+            when {
+                multiplier >= 4 -> 4
+                multiplier >= 2 -> 2
+                else -> 1
+            }
+        }
+        binding.glSurface.renderer.fastForwardMultiplier = effective
+        val tint = when (effective) {
+            4 -> 0xFFFFD600.toInt()
+            2 -> 0xFF00E5FF.toInt()
+            else -> Color.WHITE
+        }
+        binding.btnFastForward.setColorFilter(tint)
+        if (effective > 1) {
+            binding.txtSpeedBadge.visibility = View.VISIBLE
+            binding.txtSpeedBadge.text = "${effective}x"
+            binding.txtSpeedBadge.setTextColor(tint)
+        } else {
+            binding.txtSpeedBadge.visibility = View.GONE
+        }
+        binding.touchOverlay.tamagotchiWidget.engine.notifyFastForward(effective > 1)
+        binding.touchOverlay.invalidate()
+    }
+
+    private fun cycleFastForwardMultiplier() {
+        val next = when (binding.glSurface.renderer.fastForwardMultiplier) {
+            1 -> 2
+            2 -> 4
+            else -> 1
+        }
+        applyFastForwardMultiplier(next)
+    }
+
     private fun loadRomFromUri(uri: Uri, preferredTitle: String? = null, preferredConsole: ConsoleType? = null, preferredCrc: Long = 0L) {
         pauseEmulation()
+        applyFastForwardMultiplier(1)
         if (isWirelessMultiplayer) {
             stopWirelessSession(reason = null)
         }
@@ -5815,7 +5833,8 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (!isActivityResumed || isFinishing || isDestroyed) return
             val fps = binding.glSurface.renderer.currentFps
-            binding.txtFps.text = "$fps FPS"
+            val mult = binding.glSurface.renderer.fastForwardMultiplier
+            binding.txtFps.text = if (mult > 1) "$fps FPS (${mult}x)" else "$fps FPS"
             binding.txtFps.postDelayed(this, 1000)
         }
     }

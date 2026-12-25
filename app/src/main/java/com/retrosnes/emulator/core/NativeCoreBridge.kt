@@ -16,6 +16,8 @@ object NativeCoreBridge {
     external fun setAnalogStick(port: Int, x: Float, y: Float)
     external fun setRightAnalogStick(port: Int, x: Float, y: Float)
     external fun getVideoFrame(directBuffer: ByteBuffer)
+    external fun stepFrameSkipVideo(skipAudio: Boolean)
+    external fun setFastForwardActive(active: Boolean)
     /** HW render (N64 GLideN64): out = [texId, w, h, fboW, fboH, bottomLeftOrigin]. False si el core es por software. */
     external fun getHwFrameInfo(outInfo: IntArray): Boolean
     external fun notifyGlContextCreated()

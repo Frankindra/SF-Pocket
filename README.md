@@ -1,13 +1,13 @@
 # SF-Pocket
 
-> **v0.0.2 (Alpha)** — Second public alpha release. Very playable across supported systems, published as Alpha while community testing and polish continue.
+> **v0.0.3 (Alpha)** — Third public alpha release. **40% smaller APK (~20.2 MB)**, genuine `1x / 2x / 4x` Fast-Forward, ARM64 NEON SIMD video conversion, and full `1:1` multi-aspect alignment.
 
 Independent multi-system retro handheld emulator for Android, built with **Jetpack Compose (Obsidian & Crystal)** UI, tactile skins with **Crystal** color palettes, and responsive layouts for **portrait, square (1:1), and landscape** screens.
 
 ## Download
 
 Get the latest APK from **[Releases](https://github.com/Frankindra/SF-Pocket/releases)**:
-- File: `SF-Pocket-v0.0.2-alpha.apk`
+- File: `SF-Pocket-v0.0.3-alpha.apk` (`~20.2 MB`)
 - Requirements: **Android 7.0+ (API 24)**, **64-bit (`arm64-v8a`)**
 
 ## Supported Systems
@@ -31,6 +31,7 @@ Powered by open-source Libretro cores:
 - **PK-Vault:** Local Pokémon bank & legality lab supporting **Gen 1–5** (GB / GBC / GBA / NDS).
 - **RetroAchievements:** On-demand local cache with optional RA account login.
 - **Pocket Buddy (`:pocketbuddy`):** Independent silent virtual companion module with 20 original species, progression, monochrome accessories, and two touch mini-games.
+- **Genuine Fast-Forward (`1x / 2x / 4x`) & Performance:** Multi-step frame pacing across all 8 consoles (60/90/120 Hz) with skipped video/audio copy on intermediate frames, ARM64 NEON SIMD `RGB565`/`XRGB8888` conversion, Zero-GC touch overlay, R8 minification, resource shrinking, lossless/high-quality WebP assets, and low-latency Wi-Fi Netplay.
 - **Cheats:** Built-in offline cheats vault support plus custom cheats.
 - **Localization:** English base (`values/strings.xml`) + Spanish (`values-es/strings.xml`), switchable in-app (`Auto`, `English`, `Español`).
 

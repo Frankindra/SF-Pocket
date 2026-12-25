@@ -50,7 +50,23 @@ class GLRenderer : GLSurfaceView.Renderer {
 
     var brightness: Float = 0.0f
     var contrast: Float = 1.0f
-    var isFastForward: Boolean = false
+    @Volatile
+    var fastForwardMultiplier: Int = 1
+        set(value) {
+            field = when {
+                value >= 4 -> 4
+                value >= 2 -> 2
+                else -> 1
+            }
+        }
+
+    var isFastForward: Boolean
+        get() = fastForwardMultiplier > 1
+        set(value) {
+            fastForwardMultiplier = if (value) 2 else 1
+        }
+
+    private var lastNativeFastForwardActive: Boolean = false
     var isGamepadConnected: Boolean = false
         set(value) {
             if (field != value) {
@@ -490,10 +506,34 @@ class GLRenderer : GLSurfaceView.Renderer {
         lastFrameTimeNs = nowNs
 
         var shouldStepCore = false
+        val linkOrNet = com.retrosnes.emulator.core.NativeCoreBridge.isLinkActive() || isWirelessLinkMode || isRemoteClientMode
+        val effectiveMult = if (linkOrNet) 1 else fastForwardMultiplier
+        val ffActive = effectiveMult > 1
+        if (ffActive != lastNativeFastForwardActive) {
+            lastNativeFastForwardActive = ffActive
+            NativeCoreBridge.setFastForwardActive(ffActive)
+        }
+
         if (!isEmulationPaused) {
-            if (isFastForward) {
-                shouldStepCore = true
-                timeAccumulatorNs = 0L
+            if (effectiveMult > 1) {
+                val targetFrameNs = frameDurationNs / effectiveMult
+                timeAccumulatorNs += deltaNs
+                val stepsDue = (timeAccumulatorNs / targetFrameNs).toInt().coerceAtMost(effectiveMult)
+                if (stepsDue > 0) {
+                    timeAccumulatorNs -= stepsDue * targetFrameNs
+                    if (timeAccumulatorNs > frameDurationNs) {
+                        timeAccumulatorNs = 0L
+                    }
+                    val skipCount = stepsDue - 1
+                    for (s in 0 until skipCount) {
+                        if (System.nanoTime() - nowNs >= 13_000_000L) break
+                        NativeCoreBridge.stepFrameSkipVideo(true)
+                        emulatedFrames++
+                    }
+                    shouldStepCore = true
+                } else if (timeAccumulatorNs > frameDurationNs) {
+                    timeAccumulatorNs = 0L
+                }
             } else {
                 timeAccumulatorNs += deltaNs
                 if (com.retrosnes.emulator.core.NativeCoreBridge.isLinkActive()) {
@@ -515,9 +555,9 @@ class GLRenderer : GLSurfaceView.Renderer {
                         timeAccumulatorNs -= frameDurationNs
                         steps++
                         if (steps > 1) {
-                            // Compensar micro-retraso para que el buffer de audio nunca se vacíe
-                            frameBuffer.position(0)
-                            NativeCoreBridge.getVideoFrame(frameBuffer)
+                            // Compensar micro-retraso sin copiar video intermedio para mantener el audio continuo
+                            NativeCoreBridge.stepFrameSkipVideo(false)
+                            emulatedFrames++
                         }
                     }
                     if (timeAccumulatorNs > frameDurationNs) {

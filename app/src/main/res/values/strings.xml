@@ -88,6 +88,9 @@
     <string name="qm_profile_label">Screen profile: %1$s</string>
     <string name="qm_ff_normal">Normal (1x)</string>
     <string name="qm_ff_fast">Fast Forward</string>
+    <string name="qm_ff_1x">Speed: 1x</string>
+    <string name="qm_ff_2x">Speed: 2x</string>
+    <string name="qm_ff_4x">Speed: 4x</string>
     <string name="qm_slots_title">Quick Save Slots</string>
     <string name="qm_slot_n">Slot %1$d</string>
     <string name="qm_tools_title">Game Tools</string>

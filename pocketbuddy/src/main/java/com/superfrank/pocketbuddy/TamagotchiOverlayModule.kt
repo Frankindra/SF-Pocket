@@ -2609,146 +2609,6 @@ object TamaSpriteCatalog {
 class TamagotchiEngine(val context: Context) {
 
     companion object {
-        val SPEECH_PHRASES: Map<LiveReactionState, List<String>> = mapOf(
-            LiveReactionState.ACHIEVEMENT_CHEST_TADA to listOf(
-                "¡MIRA NADA MÁS!", "¡QUÉ BÁRBARO!", "¡ORO PURO CARNAL!", "¡TE LA RIFASTE!", "¡VÁMONOS!",
-                "¡QUÉ ELEGANCIA!", "¡ESTÁS PICUDO!", "¡CHULADA DE LOGRO!", "¡ROMPIENDO RÉCORDS!", "¡PEAK RETRO!",
-                "¡MEDALLA DE ORO!", "¡PURO CRACK!", "¡ASÍ SE JUEGA!", "¡VÁLGAME DIOS!", "¡QUÉ NIVELAZO!",
-                "¡SOPAS!", "¡OTRO PA' LA COLECCIÓN!", "¡DE PELÍCULA!", "¡BOTÍN PESADO!", "¡CON TODO!",
-                "¡CORONA BIEN GANADA!", "¡QUÉ PROEZA VIEJO!", "¡ERES UNA LEYENDA!", "¡TESORO DESBLOQUEADO!", "¡FUEGO PURO!",
-                "¡ASÍ MERO SE HACE!", "¡REVIENTA EL MARCADOR!", "¡CERO DUDAS CRACK!", "¡QUÉ CHULADA!", "¡MÁQUINA TOTAL!"
-            ),
-            LiveReactionState.VICTORY_DANCE to listOf(
-                "¡A QUE CHANGO!", "¡LES DIMOS EN LA TORRE!", "¡QUÉ PALIZA VIEJO!", "¡FÁCIL Y SENCILLITO!", "¡A CELEBRAR CON TACOS!",
-                "¡QUÉ PASEO LES DIMOS!", "¡CHAO PESCAO!", "¡SIN DESPEINARNOS!", "¡MIRA MI BAILECITO!", "¡PURO TALENTO BRUTO!",
-                "¡LOS MANDAMOS AL LOBBY!", "¡VENGAN POR OTRA!", "¡INVENCIBLES CARNAL!", "¡QUÉ JUGADÓN!", "¡ASÍ MERO SE HACE!",
-                "¡BAILE DE CAMPEÓN!", "¡NO AGUANTARON NADA!", "¡A CASA TEMPRANO!", "¡RITMO PICUDO!", "¡NI ME ROZARON!",
-                "¡CONFETI Y SALSA!", "¡TRIUNFO REDONDO!", "¡GG BIEN JUGADO!", "¡SOMOS LOS REYES!", "¡A VOLAR MONOS!"
-            ),
-            LiveReactionState.GAME_OVER_CRY to listOf(
-                "¡NO MANCHES!", "¡FUE EL LAG TE DIGO!", "¡ESE MONO HIZO TRAMPA!", "¡EL BOTÓN SE TRABÓ!", "¡AY MI MADRE!",
-                "¡CASI LO TENÍAMOS!", "¡ME ROBARON EL TIRO!", "¡DAME LA REVANCHA!", "¡ESA CAÍDA NO VALIÓ!", "¡QUÉ MALA PATA!",
-                "¡NO VI ESE PIXEL!", "¡AUXILIO SAN PEDRO!", "¡PÁSAME EL CONTROL!", "¡VA LA BUENA AHORA SÍ!", "¡AQUÍ NO PASÓ NADA!",
-                "¡MALDITO HITBOX CHUECO!", "¡ME DISTRAJO UNA MOSCA!", "¡NO SE VALE EMPUJAR!", "¡AY MI CORAZONCITO!", "¡ESE PISO ERA FALSO!",
-                "¡SOPLA EL CARTUCHO!", "¡F EN EL CHAT VIEJO!", "¡CERO Y VAN DOS!", "¡NO ME MIRES CON ESA CARA!", "¡DAME OTRA CHANCE!"
-            ),
-            LiveReactionState.SAVE_STATE_SNAPSHOT to listOf(
-                "¡FOTO PAL RECUERDO!", "¡AQUÍ NO ME MATAN!", "¡POR SI LAS MOSCAS!", "¡GUARDADITO SE VE MEJOR!", "¡SEGURO CONTRA MANCOS!",
-                "¡CONGELA EL TIEMPO!", "¡ANTES DEL PELIGRO!", "¡SMILE PAL FLASH!", "¡CLON LISTO CARNAL!", "¡CERO RIESGOS HOY!",
-                "¡SALVAVIDAS DE 16 BITS!", "¡MEMORIA DE ACERO!", "¡AQUÍ NO PASA NADA!", "¡RESPALDO TÁCTICO!", "¡FOTITO FAMILIAR!",
-                "¡SEGURO DE VIDA RETRO!", "¡PUNTO FIJO AMIGO!", "¡NI UN PASO ATRÁS!", "¡ANTI DESASTRES!", "¡LISTO EL CHECKPOINT!"
-            ),
-            LiveReactionState.LOAD_STATE_TELEPORT to listOf(
-                "¡AQUÍ NO PASÓ NADA!", "¡DEJA VU MÁGICO!", "¡REVIVÍ DE MILAGRO!", "¡BORRA ESE CHOPAZO!", "¡VIAJE EN EL TIEMPO!",
-                "¡SEGUNDA OPORTUNIDAD!", "¡ZAS EN EL ESPACIO!", "¡FUE PURA ILUSIÓN!", "¡AHORA SÍ SALE BIEN!", "¡YA ME SÉ LA MAÑA!",
-                "¡TELETRANSPORTE PRO!", "¡REGRESO DE LA TUMBA!", "¡COMO NUEVECITO!", "¡DESHACER LA REGADA!", "¡BORRÓN Y CUENTA NUEVA!",
-                "¡SALTO CUÁNTICO CHINGÓN!", "¡MAGIA PURA CARNAL!", "¡FINGE QUE NO VISTE!", "¡OTRA VEZ AL RUEDO!", "¡AQUÍ NO HA NACIDO EL QUE ME GANE!"
-            ),
-            LiveReactionState.GAME_RESET_COMFORT to listOf(
-                "¡DESDE CERITO VIEJO!", "¡REINICIO TÁCTICO!", "¡SOPLA EL CARTUCHO Y ARRANCA OTRA VEZ!", "¡AHORA SÍ VA LA BUENA!",
-                "¡BORRÓN Y CUENTA NUEVA!", "¡CALENTAMIENTO APENAS!", "¡MENTE FRÍA Y PULGARES FIRMES!", "¡PÁGINA NUEVA, CERO MIEDO!",
-                "¡RESET MÁGICO PAL SISTEMA!", "¡VÁMONOS RECIO DESDE EL INICIO!", "¡ESTA ES LA BUENA CARNAL!"
-            ),
-            LiveReactionState.CARTRIDGE_SNACK to listOf(
-                "¡NUEVO CARTUCHO, NUEVA AVENTURA!", "¡A VER QUÉ TAL ESTÁ ESTA JOYA!", "¡SOPLA EL CARTUCHO Y VÁMONOS!",
-                "¡AQUÍ SÍ SE VIENE LO CHIDO!", "¡CAMBIO DE JUEGO, CAMBIO DE SUERTE!", "¡A VER SI EN ESTE NO PIERDES TANTO!",
-                "¡INSERTASTE OTRA CHULADA CARNAL!", "¡MIRA NADA MÁS QUÉ BUEN GUSTO!", "¡VÁMONOS RECIO CON ESTE CLÁSICO!",
-                "¡SABE A GLORIA Y A PÍXELES NUEVOS!", "¡AQUÍ SÍ VAMOS A DARLE CON TODO!", "¡NUEVO JUEGO EN LA BANDEJA!",
-                "¡QUÉ BUEN CARTUCHO TRAJISTE HOY!", "¡A JUGAR SE HA DICHO VIEJO!", "¡DESEMPOLVANDO LA NOSTALGIA PURA!"
-            ),
-            LiveReactionState.REWIND_MOONWALK to listOf(
-                "¡REVERSA REVERSA!", "¡NO VISTE NADA VIEJO!", "¡MOONWALK TÁCTICO!", "¡REGRESA ESA METIDA DE PATA!", "¡VHS EN REVERSA!",
-                "¡ESO NO CONTÓ CARNAL!", "¡FINGE DEMENCIA!", "¡TIEMPO PARA ATRÁS!", "¡QUITA ESA CAÍDA!", "¡AQUÍ NO CAÍ!",
-                "¡CINTA REBOBINADA!", "¡MATRIX CALLEJERO!", "¡DESLIZA SIN PENA!", "¡BORRA EL GOLPAZO!", "¡NADIE VIO NINGÚN RESBALÓN!"
-            ),
-            LiveReactionState.WAKE_SHOCK to listOf(
-                "¡AY NANITA QUÉ SUSTO!", "¡YA DESPERTÉ NO ME PEGUES!", "¡QUIÉN ANDA AHÍ!", "¡SOLO PESTAÑEÉ UN RATITO!", "¡SE ME SALIÓ EL CORAZÓN!",
-                "¡QUÉ FUE ESE RUIDAZO!", "¡MEDITABA CON LOS OJOS CERRADOS!", "¡LISTO PAL COMBATE!", "¡BRINCO DE GATO!", "¡AUCH MI ESPALDA!",
-                "¡CASI TIRO EL REFRESCO!", "¡ALERTA ROJA EN EL CUARTO!", "¡OJOS BIEN PELONES!", "¡FIN DE LA SIESTITA!", "¡GUARDIA ARRIBA CARNAL!"
-            ),
-            LiveReactionState.DIZZY_SHAKE to listOf(
-                "¡AY ME MAREO!", "¡NO SOY LICUADORA CARNAL!", "¡SUELTA EL TELÉFONO!", "¡VEO TRES PANTALLAS!", "¡SE ME MUEVE EL PISO!",
-                "¡TERREMOTO 9.0!", "¡NO ME AGITES ASÍ!", "¡VOY A ECHAR EL TACO!", "¡TODO DA VUELTAS!", "¡PISO FIRME POR FAVOR!",
-                "¡SE ME REVUELVE EL SISTEMA!", "¡MIS PÍXELES ANDAN CHUECOS!", "¡PARÁLE AL ZAPATEADO!", "¡TORBELLINO DE FRUSTACIÓN!", "¡AY MI CABECITA!"
-            ),
-            LiveReactionState.CHARGING_SURGE to listOf(
-                "¡LUZ BENDITA!", "¡CHISPAZO SABROSO!", "¡PICA PERO RICO!", "¡MODO SUPER SAIYAJIN!", "¡JUGO ELÉCTRICO PURO!",
-                "¡1000 VOLTIOS AL CUERPO!", "¡PELOS DE PUNTA CARNAL!", "¡GRACIAS POR EL ENCHUFE!", "¡BATERÍA A TOPE!", "¡RECARGANDO EL KI!",
-                "¡RAYO PODEROSO!", "¡ENERGÍA LIMPIA DE LA BUENA!", "¡REVIVO DE GOLPE!", "¡FUSIÓN ATÓMICA!", "¡VOLTAJE PICUDO!"
-            ),
-            LiveReactionState.TOUCH_PETTING_LOVE to listOf(
-                "¡Oye, no me despeines las orejas!", "¿Qué onda, me confundes con pantalla táctil de cajero?",
-                "Si me tocas tanto cóbrame entrada, carnal.", "Menos caricias y más reflejos en el juego.",
-                "Tranquilo, no soy un peluche virtual.", "¿Buscabas el botón secreto o qué?",
-                "A ver si juegas con la misma pasión con la que me picas la panza.",
-                "No me distraigas que ando en modo competitivo.", "Cuidado con los píxeles, son de colección.",
-                "Concentración en la pantalla, mi estimado."
-            ),
-            LiveReactionState.BUTTON_MASH_PANIC to listOf(
-                "¡No aprietes tan duro!", "¡No es carne machaca!", "¡Calma esos dedos locos!", "¡Vas a romper el cristal!",
-                "¡Sale humo del pad!", "¡Piedad a los botones!", "¡Despacito que llevo prisa!", "¡Respira hondo!",
-                "¡No mates el touch!", "¡Suave compadre!"
-            ),
-            LiveReactionState.FAST_FORWARD_TURBO to listOf(
-                "¡Turbo descontrolado!", "¡A 300 por hora!", "¡Agárrate que volamos!", "¡Sin frenos por la pista!",
-                "¡Hiperespacio activado!", "¡Píxeles en llamas!", "¡Salto a la velocidad de la luz!", "¡Vámonos recio!"
-            ),
-            LiveReactionState.SPRINTING to listOf(
-                "¡Pies pa' qué los quiero!", "¡Córrele que te alcanzan!", "¡Cardio obligatorio!",
-                "¡A toda máquina!", "¡No me paro hasta la meta!", "¡Patitas de fuego!"
-            ),
-            LiveReactionState.EAR_COVER_LOUD to listOf(
-                "¡Baja el volumen!", "¡Retumba el vecindario!", "¡Mis orejitas retro!", "¡Suena como cañón!",
-                "¡Explota la bocina!", "¡Bájale dos rayitas!"
-            ),
-            LiveReactionState.SHIVER_LOW_BAT to listOf(
-                "¡Batería en las últimas, saca el cargador!", "Nos vamos a apagar a medio nivel.",
-                "Alerta roja, un cable por piedad.", "Los píxeles se me están desvaneciendo.",
-                "Conéctame antes de que pierdas la partida."
-            ),
-            LiveReactionState.GAME_PAUSED_POPCORN to listOf(
-                "Pausa táctica... o el jefe te dio miedo.", "Voy por agua en lo que planeas la estrategia.",
-                "El tiempo se detuvo, pero la vergüenza sigue ahí.", "Aprovecha para secarte el sudor de las manos.",
-                "¿Fuiste al baño o estás buscando la guía en internet?", "Pausa técnica de la vieja escuela.",
-                "Respira hondo, ese salto no estaba tan difícil.", "Aquí te espero, no te tardes un siglo."
-            ),
-            LiveReactionState.LINK_CABLE_WAVE to listOf(
-                "¡Quiúbole Player 2!", "¡Llegó el reto del día!", "¡Duelo en el barrio!",
-                "¡A ver de cuál cuero sale más correa!", "¡Bienvenido a la retita!", "¡Sincronizado y listo!"
-            ),
-            LiveReactionState.LIGHT_NAP_AFK to listOf(
-                "Zzz... pantalla en pausa...", "Mimi time...", "Cabezadita estratégica...",
-                "Despiértame si hay jefe...", "Almohada virtual...", "Zzz... hasta que muevas el control..."
-            ),
-            LiveReactionState.HEADBOB_MUSIC to emptyList()
-        )
-        val NEED_HUNGER_PHRASES = listOf(
-            "La panza me ruge como motor desvielado.", "¿Y si nos comemos un emparedado antes del jefe?",
-            "Con hambre no se puede apuntar bien.", "La glucosa en cero, compadre.",
-            "Una botanita táctica no nos caería mal.", "Hasta los píxeles me huelen a pizza."
-        )
-        val NEED_DIRTY_PHRASES = listOf(
-            "Tírame un baldazo de agua, por higiene.", "Hay cochinada en el piso, saca la escoba.",
-            "Desinfecta este humilde cuarto virtual.", "Limpieza general o me voy a huelga.",
-            "Un trapito con agua tibia no le hace daño a nadie."
-        )
-        val NEED_SICK_PHRASES = listOf(
-            "Me dio el patatús retro, pásame la medicina.", "Salud vital en peligro, necesito un jarabe.",
-            "Fiebre de 8 bits, saca el termómetro.", "Cuidado con los virus de la memoria RAM."
-        )
-        val NEED_BORED_PHRASES = listOf(
-            "¡ESTOY MÁS ABURRIDO QUE UNA OSTRA!", "¡DALE AL BOTÓN QUE ME DORMÍ!", "¡SACA LA ACCIÓN NO TE DUERMAS!",
-            "¡CUÉNTAME UN CHISTE O ALGO!", "¿A POCO VAMOS A ESTAR AQUÍ PARADOS?", "¡VAMOS A BUSCAR UN JEFE PA' DARLE!",
-            "¡MENOS PLÁTICA Y MÁS DIVERSIÓN!", "¡HAZME CASO NO SEAS CHINVERGÜENZON!", "¡DESPIERTA ESE STICK VIRTUAL!",
-            "¡DALE PLAY QUE ME DA LA PEREZA!", "¡UN MINIJUEGO O ME PONGO A RONCAR!", "¡QUÉ CALMA TAN SOSPECHOSA!",
-            "¡AVIENTA UN COMBO AUNQUE SEA AL AIRE!", "¿Y LA AVENTURA DÓNDE QUEDÓ?", "¡MÁS ACCIÓN QUE PAREZCO ESTATUA!",
-            "¡TÓCAME LA PANTALLA PA' SENTIR ALGO!", "¡ME ESTOY OXIDANDO AQUÍ SENTADO!", "¡MUCHO SILENCIO ME DA ANSIEDAD!",
-            "¡DALE GAS AL MANDO CARNAL!", "¡SÁCATE UN RETO DE LOS BUENOS!", "¿TE ASUSTÓ EL ENEMIGO O POR QUÉ TAN QUIETO?",
-            "¡HAZ ALGO PICUDO VIEJO!", "¡ME VOY A ECHAR UNA PESTAÑITA SI NO JUEGAS!", "¡DALE BRILLO AL D-PAD!",
-            "¡LA PANTALLA NO SE VA A MOVER SOLA!", "¡MUÉVETE QUE TE HACES PALO!", "¡SACA LAS RETAS NO TE ME ACHIQUES!",
-            "¡ABURRIMIENTO NIVEL EXTREMO!", "¡DAME EMOCIÓN QUE SOY DE BARRIO!", "¡AQUÍ HACE FALTA PUNCH Y DIVERSIÓN!"
-        )
-
         @Volatile
         private var sharedInstance: TamagotchiEngine? = null
 
@@ -3028,20 +2888,12 @@ class TamagotchiEngine(val context: Context) {
     val achievementTotalDurationMs: Long = 10_000L
 
     // ------------------------------------------------------------------------
-    // SISTEMA DE HABLA INTELIGENTE (MAZOS BARAJADOS DE 30 FRASES + COOLDOWNS ORGÁNICOS)
+    // INTERFAZ SILENCIOSA DE HABLA (Pocket Buddy v3: solo animaciones pixel-art)
     // ------------------------------------------------------------------------
-    private var lastObservedReaction: LiveReactionState = LiveReactionState.NORMAL_IDLE
-    private var lastSpokenPhrase: String? = null
-    private val phraseBags = HashMap<String, MutableList<String>>()
-    private val sessionSpokenPhrases = HashSet<String>()
-
     fun resetSessionSpokenHistory() {
-        sessionSpokenPhrases.clear()
-        phraseBags.clear()
+        // Sin historial de frases: Pocket Buddy v3 es 100% silencioso durante el juego.
     }
-    private val reactionSpeechCooldownUntilMs = HashMap<LiveReactionState, Long>()
-    private var nextPetSpeechAllowedMs: Long = 0L
-    private var nextGlobalAmbientSpeechAllowedMs: Long = 0L
+
     var nextGlobalSpeechAllowedMs: Long = 0L
         private set
 
@@ -3053,11 +2905,6 @@ class TamagotchiEngine(val context: Context) {
         private set
     var isPreSpeechAlertActive: Boolean = false
         private set
-    private var preSpeechAlertRemainingMs: Long = 0L
-    private var pendingSpontaneousSpeech: String? = null
-    private var periodicNeedSpeechTimerMs: Long = 0L
-    private var nextAmbientIntervalTargetMs: Long = 65_000L
-    private var continuousReactionSpeechTimerMs: Long = 0L
 
     fun updateSpeechDuration(durationMs: Long) {
         speechDurationMs = durationMs
@@ -3072,43 +2919,21 @@ class TamagotchiEngine(val context: Context) {
     }
 
     fun prepareSpontaneousSpeech(text: String) {
-        // Pocket Buddy v3: 100% silencioso durante el juego (solo reacciones visuales y banner de logros).
         isPreSpeechAlertActive = false
-        pendingSpontaneousSpeech = null
     }
 
     var onRequestInvalidate: (() -> Unit)? = null
 
     fun isSpeechActive(): Boolean = false
 
-    /**
-     * Extrae una frase de una baraja mezclada (shuffled bag) de 30 frases por categoría,
-     * garantizando que recorra las 30 opciones distintas antes de repetir cualquiera.
-     */
-    private fun drawFromPhraseBag(bagKey: String, sourceList: List<String>): String? {
-        if (sourceList.isEmpty()) return null
-        val available = sourceList.filter { !sessionSpokenPhrases.contains(it) }
-        if (available.isEmpty()) {
-            return null // No repetir frases ya dichas en la misma sesión
-        }
-        val chosen = available.random()
-        sessionSpokenPhrases.add(chosen)
-        lastSpokenPhrase = chosen
-        return chosen
-    }
-
     fun triggerSpeech(text: String) {
-        // Pocket Buddy v3: sin globos de texto espontáneos.
         currentSpeechText = null
         speechAnimElapsedMs = 0L
         isPreSpeechAlertActive = false
-        pendingSpontaneousSpeech = null
     }
 
     fun triggerReactionSpeech(reaction: LiveReactionState, forceImmediate: Boolean = false) {
         // Solo animaciones pixel-art contextuales, cero frases repetitivas.
-        lastObservedReaction = reaction
-        continuousReactionSpeechTimerMs = 0L
     }
 
     fun triggerNeedSpeechFromList(needKey: String, phrases: List<String>, forceImmediate: Boolean = false) {
@@ -3314,32 +3139,6 @@ class TamagotchiEngine(val context: Context) {
     fun update(nowMs: Long = System.currentTimeMillis()) {
         val dt = (nowMs - lastTickTimestampMs).coerceIn(0L, 5_000L)
         lastTickTimestampMs = nowMs
-
-        // 0. Actualizar habla con ritmo natural e impredecible según reacción activa o necesidades
-        val currentRx = currentLiveReaction
-        if (currentRx != lastObservedReaction) {
-            lastObservedReaction = currentRx
-            continuousReactionSpeechTimerMs = 0L
-            if (currentRx != LiveReactionState.NORMAL_IDLE && currentRx != LiveReactionState.ACHIEVEMENT_CHEST_TADA) {
-                // No hablar forzosamente con cada animación: 15% de probabilidad (o 60% en derrota)
-                val speakChance = if (currentRx == LiveReactionState.GAME_OVER_CRY) 60 else 15
-                if (Random.nextInt(100) < speakChance) {
-                    triggerReactionSpeech(currentRx, forceImmediate = false)
-                }
-            }
-        }
-
-        if (isPreSpeechAlertActive) {
-            preSpeechAlertRemainingMs -= dt
-            if (preSpeechAlertRemainingMs <= 0L) {
-                isPreSpeechAlertActive = false
-                val text = pendingSpontaneousSpeech
-                pendingSpontaneousSpeech = null
-                if (text != null) {
-                    triggerSpeech(text)
-                }
-            }
-        }
 
         // Actualización de energía y recarga progresiva de sueño (5 minutos)
         val isHibernating = (isSleeping && isPetHidden)
@@ -3907,9 +3706,6 @@ class TamagotchiEngine(val context: Context) {
         touchLoveRemainingMs = if (isSwipe) 1_900L else 1_450L
         if (isSwipe && happiness < 4 && Random.nextInt(100) < 35) {
             happiness = min(4, happiness + 1)
-        }
-        if (now >= nextPetSpeechAllowedMs) {
-            triggerReactionSpeech(LiveReactionState.TOUCH_PETTING_LOVE, forceImmediate = false)
         }
     }
 

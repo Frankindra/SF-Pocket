@@ -1,1 +1,2 @@
-# Consumer ProGuard rules for :tamagotchi module
+# Consumer ProGuard rules for :pocketbuddy module
+-keep class com.superfrank.pocketbuddy.** { *; }

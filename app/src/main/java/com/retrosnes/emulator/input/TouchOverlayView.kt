@@ -125,6 +125,11 @@ class TouchOverlayView @JvmOverloads constructor(
             invalidate()
         }
     private val miniVmuBounds = RectF()
+    private val drawVmuRect = RectF()
+    private val drawCtrlRect = RectF()
+    private val drawLayerRect = RectF()
+    private val drawClipRectF = RectF()
+    private val monoBoldTypeface: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
 
     private val layoutDb = LayoutDB(context)
     private var currentChecksum = LayoutDB.GLOBAL_CHECKSUM
@@ -278,15 +283,13 @@ class TouchOverlayView @JvmOverloads constructor(
 
     fun updateNdsMicControl(active: Boolean) {
         if (currentConsole == ConsoleType.NDS) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val isPortrait = h > w
+            val ff = ScreenFormFactor.fromDimensions(width, height)
             if (active) {
                 if (!controls.containsKey("btn_mic")) {
-                    if (isPortrait) {
-                        controls["btn_mic"] = ControlBounds("btn_mic", 0.04f, 0.645f, 0.16f, 0.048f, 1.0f)
-                    } else {
-                        controls["btn_mic"] = ControlBounds("btn_mic", 0.03f, 0.28f, 0.12f, 0.09f, 0.80f)
+                    controls["btn_mic"] = when {
+                        ff.isSquare -> ControlBounds("btn_mic", 0.64f, 0.56f, 0.15f, 0.056f, 0.90f)
+                        ff.isPortraitLike -> ControlBounds("btn_mic", 0.04f, 0.645f, 0.16f, 0.048f, 1.0f)
+                        else -> ControlBounds("btn_mic", 0.03f, 0.28f, 0.12f, 0.09f, 0.80f)
                     }
                 }
             } else {
@@ -397,19 +400,32 @@ class TouchOverlayView @JvmOverloads constructor(
                 )
             )
         }
-        ensureVmuControl(if (ff.isPortraitLike) Configuration.ORIENTATION_PORTRAIT else Configuration.ORIENTATION_LANDSCAPE)
+        ensureVmuControl(ff)
         if (currentConsole == ConsoleType.NDS) {
             val isPortrait = ff.isPortraitLike
+            val isSquare = ff.isSquare
             val w = if (width > 0) width.toFloat() else 1080f
             val h = if (height > 0) height.toFloat() else 1920f
-            val hideSize = if (isPortrait) 0.075f else 0.06f
+            val hideSize = when {
+                isSquare -> 0.065f
+                isPortrait -> 0.075f
+                else -> 0.06f
+            }
             val hideW = hideSize
             val hideH = (hideW * w) / h
-            val defaultHideX = if (isPortrait) 0.04f else 0.16f
-            val defaultHideY = if (isPortrait) 0.915f else 0.85f
+            val defaultHideX = when {
+                isSquare -> 0.21f
+                isPortrait -> 0.04f
+                else -> 0.16f
+            }
+            val defaultHideY = when {
+                isSquare -> 0.56f
+                isPortrait -> 0.915f
+                else -> 0.85f
+            }
             val existingHide = controls["btn_hide_controls"]
             if (existingHide == null) {
-                controls["btn_hide_controls"] = ControlBounds("btn_hide_controls", defaultHideX, defaultHideY, hideW, hideH, if (isPortrait) 0.95f else 0.80f)
+                controls["btn_hide_controls"] = ControlBounds("btn_hide_controls", defaultHideX, defaultHideY, hideW, hideH, if (isPortrait || isSquare) 0.95f else 0.80f)
             } else {
                 val vmu = controls["vmu_screen"]
                 val overlapsVmu = vmu != null &&
@@ -424,10 +440,10 @@ class TouchOverlayView @JvmOverloads constructor(
                 }
             }
             if (isNdsMicActive && !controls.containsKey("btn_mic")) {
-                controls["btn_mic"] = if (isPortrait) {
-                    ControlBounds("btn_mic", 0.04f, 0.645f, 0.16f, 0.048f, 1.0f)
-                } else {
-                    ControlBounds("btn_mic", 0.03f, 0.28f, 0.12f, 0.09f, 0.80f)
+                controls["btn_mic"] = when {
+                    isSquare -> ControlBounds("btn_mic", 0.64f, 0.56f, 0.15f, 0.056f, 0.90f)
+                    isPortrait -> ControlBounds("btn_mic", 0.04f, 0.645f, 0.16f, 0.048f, 1.0f)
+                    else -> ControlBounds("btn_mic", 0.03f, 0.28f, 0.12f, 0.09f, 0.80f)
                 }
             } else if (!isNdsMicActive) {
                 controls.remove("btn_mic")
@@ -454,7 +470,7 @@ class TouchOverlayView @JvmOverloads constructor(
                 isPsxDualAnalog = isPsxDualAnalogActive
             )
         )
-        ensureVmuControl(if (ff.isPortraitLike) Configuration.ORIENTATION_PORTRAIT else Configuration.ORIENTATION_LANDSCAPE)
+        ensureVmuControl(ff)
         selectedControl = null
         onControlSelectionChanged?.invoke(null, 100, 85)
         invalidateChassisCache()
@@ -470,12 +486,11 @@ class TouchOverlayView @JvmOverloads constructor(
         invalidateChassisCache()
     }
 
-    private fun ensureVmuControl(orientation: Int) {
+    private fun ensureVmuControl(formFactor: ScreenFormFactor) {
         if (!controls.containsKey("vmu_screen")) {
-            val isPortrait = orientation == Configuration.ORIENTATION_PORTRAIT
             val w = if (width > 0) width.toFloat() else 1080f
             val h = if (height > 0) height.toFloat() else 1920f
-            val bounds = calculateVmuBounds(w, h, isPortrait)
+            val bounds = calculateVmuBounds(w, h, formFactor)
             val xPct = bounds.left / w
             val yPct = bounds.top / h
             val widthPct = bounds.width() / w
@@ -546,11 +561,23 @@ class TouchOverlayView @JvmOverloads constructor(
         }
     }
 
-    private fun calculateVmuBounds(w: Float, h: Float, isPortrait: Boolean): RectF {
+    private fun calculateVmuBounds(w: Float, h: Float, formFactor: ScreenFormFactor): RectF {
         val wPct: Float
         val xPct: Float
         val yPct: Float
-        if (isPortrait) {
+        when {
+            formFactor.isSquare -> {
+                if (currentConsole == ConsoleType.PSX) {
+                    wPct = 0.15f
+                    xPct = 0.425f
+                    yPct = 0.625f
+                } else {
+                    wPct = 0.18f
+                    xPct = 0.41f
+                    yPct = 0.66f
+                }
+            }
+            formFactor.isPortraitLike -> {
             when (currentConsole) {
                 ConsoleType.SNES -> {
                     wPct = 0.22f
@@ -593,7 +620,8 @@ class TouchOverlayView @JvmOverloads constructor(
                     yPct = 0.895f
                 }
             }
-        } else {
+        }
+            else -> {
             // Modo Horizontal: Ubicación despejada en el lateral derecho superior/medio
             // para no estorbar la pantalla de juego ni amontonarse en el centro
             when (currentConsole) {
@@ -619,6 +647,7 @@ class TouchOverlayView @JvmOverloads constructor(
                 }
             }
         }
+        }
         val vw = w * wPct
         val vh = vw * 0.84f
         val vx = w * xPct
@@ -641,9 +670,19 @@ class TouchOverlayView @JvmOverloads constructor(
         paint.xfermode = null
         paint.colorFilter = null
 
-        val isPortrait = h > w
+        val formFactor = ScreenFormFactor.fromDimensions(width, height)
+        currentFormFactor = formFactor
+        val isPortrait = formFactor.isPortraitLike || formFactor.isSquare
 
         val hasClip = canvas.getClipBounds(clipBoundsRect)
+        if (hasClip) {
+            drawClipRectF.set(
+                clipBoundsRect.left.toFloat(),
+                clipBoundsRect.top.toFloat(),
+                clipBoundsRect.right.toFloat(),
+                clipBoundsRect.bottom.toFloat()
+            )
+        }
 
         // 1. Chasis de la consola actual
         drawConsoleChassis(canvas, w, h, isPortrait)
@@ -658,21 +697,21 @@ class TouchOverlayView @JvmOverloads constructor(
         val is4PLinkVmu = NativeCoreBridge.isLinkActive() && !isWirelessLinkMode && currentConsole == ConsoleType.GBA && NativeCoreBridge.getLinkPlayerCount() == 4
         val shouldDrawVmu = (!isPetHidden || isEditMode) && !is4PLinkVmu
         if (isTamagotchiVisible && shouldDrawVmu && vmuCtrl != null && ((!isGamepadActive && !isManualHidden) || isEditMode)) {
-            val vmuRect = RectF(
+            drawVmuRect.set(
                 vmuCtrl.xPercent * w,
                 vmuCtrl.yPercent * h,
                 (vmuCtrl.xPercent + vmuCtrl.widthPercent) * w,
                 (vmuCtrl.yPercent + vmuCtrl.heightPercent) * h
             )
-            tamagotchiWidget.drawMiniVmu(canvas, vmuRect, vmuCtrl.alpha)
+            tamagotchiWidget.drawMiniVmu(canvas, drawVmuRect, vmuCtrl.alpha)
             if (isMonitoringActive && windowVisibility == View.VISIBLE && isShown) {
                 val delayMs = if (isSpeechActive || isAlertActive || tamagotchiWidget.engine.isPreSpeechAlertActive) 60L else maxOf(tamagotchiWidget.engine.recommendedFrameDelayMs, 140L)
                 postInvalidateDelayed(
                     delayMs,
-                    (vmuRect.left - 4f).toInt(),
-                    (vmuRect.top - 4f).toInt().coerceAtLeast(0),
-                    (vmuRect.right + 4f).toInt(),
-                    (vmuRect.bottom + 4f).toInt()
+                    (drawVmuRect.left - 4f).toInt(),
+                    (drawVmuRect.top - 4f).toInt().coerceAtLeast(0),
+                    (drawVmuRect.right + 4f).toInt(),
+                    (drawVmuRect.bottom + 4f).toInt()
                 )
             }
         }
@@ -682,19 +721,19 @@ class TouchOverlayView @JvmOverloads constructor(
             if (!isMouseMode || isEditMode) {
                 for ((name, c) in controls) {
                     if (!name.startsWith("sticker_")) continue
-                    val rect = RectF(
+                    drawCtrlRect.set(
                         c.xPercent * w,
                         c.yPercent * h,
                         (c.xPercent + c.widthPercent) * w,
                         (c.yPercent + c.heightPercent) * h
                     )
-                    drawCustomSticker(canvas, rect, name, c.alpha)
+                    drawCustomSticker(canvas, drawCtrlRect, name, c.alpha)
                     if (isEditMode) {
-                        canvas.drawRoundRect(rect, 16f, 16f, editSelectionPaint)
+                        canvas.drawRoundRect(drawCtrlRect, 16f, 16f, editSelectionPaint)
                         if (selectedControl == c) {
                             paint.style = Paint.Style.FILL
                             paint.color = 0x4400E5FF
-                            canvas.drawRoundRect(rect, 16f, 16f, paint)
+                            canvas.drawRoundRect(drawCtrlRect, 16f, 16f, paint)
                         }
                     }
                 }
@@ -702,70 +741,61 @@ class TouchOverlayView @JvmOverloads constructor(
                 for ((name, c) in controls) {
                     if (name == "vmu_screen" && !isEditMode) continue
                     if (name.startsWith("sticker_")) continue
-                    val rect = RectF(
+                    drawCtrlRect.set(
                         c.xPercent * w,
                         c.yPercent * h,
                         (c.xPercent + c.widthPercent) * w,
                         (c.yPercent + c.heightPercent) * h
                     )
 
-                    val layerRect = RectF(rect.left - 25f, rect.top - 25f, rect.right + 25f, rect.bottom + 25f)
-                    if (hasClip && !RectF.intersects(
-                            layerRect,
-                            RectF(
-                                clipBoundsRect.left.toFloat(),
-                                clipBoundsRect.top.toFloat(),
-                                clipBoundsRect.right.toFloat(),
-                                clipBoundsRect.bottom.toFloat()
-                            )
-                        )
-                    ) {
+                    drawLayerRect.set(drawCtrlRect.left - 25f, drawCtrlRect.top - 25f, drawCtrlRect.right + 25f, drawCtrlRect.bottom + 25f)
+                    if (hasClip && !RectF.intersects(drawLayerRect, drawClipRectF)) {
                         continue
                     }
 
                     val alphaInt = (c.alpha * 255).toInt().coerceIn(30, 255)
                     val needsLayer = alphaInt < 255
-                    val count = if (needsLayer) canvas.saveLayerAlpha(layerRect, alphaInt) else 0
+                    val count = if (needsLayer) canvas.saveLayerAlpha(drawLayerRect, alphaInt) else 0
 
                     when (name) {
                         "stick" -> {
                             if (currentConsole == ConsoleType.N64 && isN64DpadActive) {
-                                drawRealisticDpad(canvas, rect, isPortrait)
+                                drawRealisticDpad(canvas, drawCtrlRect, isPortrait)
                             } else {
-                                drawRealisticStick(canvas, rect, isPortrait, stickNormalizedX, stickNormalizedY)
+                                drawRealisticStick(canvas, drawCtrlRect, isPortrait, stickNormalizedX, stickNormalizedY)
                             }
                         }
-                        "stick_r" -> drawRealisticStick(canvas, rect, isPortrait, rightStickNormalizedX, rightStickNormalizedY)
-                        "btn_analog" -> drawPsxAnalogButton(canvas, rect, false)
-                        "btn_toggle" -> drawN64ToggleButton(canvas, rect, false)
-                        "dpad" -> drawRealisticDpad(canvas, rect, isPortrait)
+                        "stick_r" -> drawRealisticStick(canvas, drawCtrlRect, isPortrait, rightStickNormalizedX, rightStickNormalizedY)
+                        "btn_analog" -> drawPsxAnalogButton(canvas, drawCtrlRect, false)
+                        "btn_toggle" -> drawN64ToggleButton(canvas, drawCtrlRect, false)
+                        "dpad" -> drawRealisticDpad(canvas, drawCtrlRect, isPortrait)
                         "abxy" -> {
                             when (currentConsole) {
-                                ConsoleType.GENESIS -> drawRealisticGenesisABC(canvas, rect, isPortrait)
-                                ConsoleType.PSX -> drawRealisticPSX(canvas, rect, isPortrait)
-                                ConsoleType.N64 -> drawRealisticN64(canvas, rect, isPortrait)
-                                else -> drawRealisticABXY(canvas, rect, isPortrait)
+                                ConsoleType.GENESIS -> drawRealisticGenesisABC(canvas, drawCtrlRect, isPortrait)
+                                ConsoleType.PSX -> drawRealisticPSX(canvas, drawCtrlRect, isPortrait)
+                                ConsoleType.N64 -> drawRealisticN64(canvas, drawCtrlRect, isPortrait)
+                                else -> drawRealisticABXY(canvas, drawCtrlRect, isPortrait)
                             }
                         }
-                        "ab" -> drawRealisticAB(canvas, rect, isPortrait)
-                        "btn_l" -> drawRealisticShoulder(canvas, rect, if (currentConsole == ConsoleType.PSX) "L1" else "L", (currentPadMask and SNESButton.L) != 0)
-                        "btn_r" -> drawRealisticShoulder(canvas, rect, if (currentConsole == ConsoleType.PSX) "R1" else "R", (currentPadMask and SNESButton.R) != 0)
-                        "btn_l2" -> drawRealisticShoulder(canvas, rect, "L2", (currentPadMask and SNESButton.L2) != 0)
-                        "btn_z" -> drawRealisticShoulder(canvas, rect, "Z", (currentPadMask and SNESButton.L2) != 0)
-                        "btn_r2" -> drawRealisticShoulder(canvas, rect, "R2", (currentPadMask and SNESButton.R2) != 0)
-                        "select" -> drawRubberPill(canvas, rect, "SELECT", (currentPadMask and SNESButton.SELECT) != 0)
-                        "start" -> drawRubberPill(canvas, rect, "START", (currentPadMask and SNESButton.START) != 0)
-                        "btn_mic" -> drawMicButton(canvas, rect, (currentPadMask and SNESButton.L2) != 0)
-                        "btn_hide_controls" -> drawHideControlsButton(canvas, rect, isManualHidden)
+                        "ab" -> drawRealisticAB(canvas, drawCtrlRect, isPortrait)
+                        "btn_l" -> drawRealisticShoulder(canvas, drawCtrlRect, if (currentConsole == ConsoleType.PSX) "L1" else "L", (currentPadMask and SNESButton.L) != 0)
+                        "btn_r" -> drawRealisticShoulder(canvas, drawCtrlRect, if (currentConsole == ConsoleType.PSX) "R1" else "R", (currentPadMask and SNESButton.R) != 0)
+                        "btn_l2" -> drawRealisticShoulder(canvas, drawCtrlRect, "L2", (currentPadMask and SNESButton.L2) != 0)
+                        "btn_z" -> drawRealisticShoulder(canvas, drawCtrlRect, "Z", (currentPadMask and SNESButton.L2) != 0)
+                        "btn_r2" -> drawRealisticShoulder(canvas, drawCtrlRect, "R2", (currentPadMask and SNESButton.R2) != 0)
+                        "select" -> drawRubberPill(canvas, drawCtrlRect, "SELECT", (currentPadMask and SNESButton.SELECT) != 0)
+                        "start" -> drawRubberPill(canvas, drawCtrlRect, "START", (currentPadMask and SNESButton.START) != 0)
+                        "btn_mic" -> drawMicButton(canvas, drawCtrlRect, (currentPadMask and SNESButton.L2) != 0)
+                        "btn_hide_controls" -> drawHideControlsButton(canvas, drawCtrlRect, isManualHidden)
                     }
 
                     if (needsLayer) canvas.restoreToCount(count)
 
                     // Resaltado visual en modo edición
                     if (isEditMode) {
-                        val size = min(rect.width(), rect.height())
-                        val cx = rect.centerX()
-                        val cy = rect.centerY()
+                        val size = min(drawCtrlRect.width(), drawCtrlRect.height())
+                        val cx = drawCtrlRect.centerX()
+                        val cy = drawCtrlRect.centerY()
 
                         if (name == "stick" || name == "stick_r" || name == "dpad" || name == "abxy" || (name == "ab" && (currentConsole == ConsoleType.GB || currentConsole == ConsoleType.GBA))) {
                             val r = if (name == "stick" || name == "stick_r") {
@@ -778,11 +808,11 @@ class TouchOverlayView @JvmOverloads constructor(
                                 canvas.drawCircle(cx, cy, r, paint)
                             }
                         } else {
-                            canvas.drawRoundRect(rect, 16f, 16f, editSelectionPaint)
+                            canvas.drawRoundRect(drawCtrlRect, 16f, 16f, editSelectionPaint)
                             if (selectedControl == c) {
                                 paint.style = Paint.Style.FILL
                                 paint.color = 0x4400E5FF
-                                canvas.drawRoundRect(rect, 16f, 16f, paint)
+                                canvas.drawRoundRect(drawCtrlRect, 16f, 16f, paint)
                             }
                         }
                     }
@@ -793,13 +823,13 @@ class TouchOverlayView @JvmOverloads constructor(
         // Si los controles táctiles están ocultos por el usuario, mantener visible el botón para restaurarlos
         if (isManualHidden && !isEditMode) {
             controls["btn_hide_controls"]?.let { c ->
-                val rect = RectF(
+                drawCtrlRect.set(
                     c.xPercent * w,
                     c.yPercent * h,
                     (c.xPercent + c.widthPercent) * w,
                     (c.yPercent + c.heightPercent) * h
                 )
-                drawHideControlsButton(canvas, rect, true)
+                drawHideControlsButton(canvas, drawCtrlRect, true)
             }
         }
 
@@ -2471,7 +2501,7 @@ class TouchOverlayView @JvmOverloads constructor(
                 RectF(w * 0.035f, h * 0.06f, w * 0.965f, defaultBottom)
             }
 
-            val bezelMargin = 6f * density
+            val bezelMargin = if (currentFormFactor.isSquare) 4f * density else 6f * density
 
             // 2. Bisel / Marco exterior de pantalla retro (CRT / LCD Bezel)
             val outerBezel = RectF(
@@ -2557,7 +2587,7 @@ class TouchOverlayView @JvmOverloads constructor(
 
                 paint.color = Color.WHITE
                 paint.textSize = 9.5f * density
-                paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                paint.typeface = monoBoldTypeface
                 paint.textAlign = Paint.Align.CENTER
                 canvas.drawText(mainTag, badgeRect.centerX(), badgeRect.centerY() + 3.2f * density, paint)
             }
@@ -2619,7 +2649,7 @@ class TouchOverlayView @JvmOverloads constructor(
 
                     textPaint.color = Color.WHITE
                     textPaint.textSize = 8.5f * density
-                    textPaint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    textPaint.typeface = monoBoldTypeface
                     textPaint.textAlign = Paint.Align.CENTER
                     canvas.drawText("P$pNum", miniBadgeRect.centerX(), miniBadgeRect.centerY() + 2.8f * density, textPaint)
 
@@ -2649,7 +2679,7 @@ class TouchOverlayView @JvmOverloads constructor(
                 }
 
                 if (effectiveSecRect != null && effectiveSecRect.width() > 0 && effectiveSecRect.height() > 0) {
-                    val secBezelMargin = 5f * density
+                    val secBezelMargin = if (currentFormFactor.isSquare) 3.5f * density else 5f * density
                     val secBezel = RectF(
                         effectiveSecRect.left - secBezelMargin,
                         effectiveSecRect.top - secBezelMargin,
@@ -2677,7 +2707,15 @@ class TouchOverlayView @JvmOverloads constructor(
                     paint.textSize = 9f * density
                     paint.typeface = Typeface.MONOSPACE
                     paint.textAlign = Paint.Align.CENTER
-                    val secBadgeText = if (isSync) "● P2 (TOCA PARA ENFOCAR)" else if (secIsP2) "● P2 EN VIVO (TOCA PARA CAMBIAR)" else "● P1 EN VIVO (TOCA PARA CAMBIAR)"
+                    val secBadgeText = if (currentFormFactor.isSquare) {
+                        "● $secTag"
+                    } else if (isSync) {
+                        "● P2 (TOCA PARA ENFOCAR)"
+                    } else if (secIsP2) {
+                        "● P2 EN VIVO (TOCA PARA CAMBIAR)"
+                    } else {
+                        "● P1 EN VIVO (TOCA PARA CAMBIAR)"
+                    }
                     canvas.drawText(secBadgeText, secBezel.centerX(), secBezel.top - 3.5f * density, paint)
 
                     paint.style = Paint.Style.FILL
@@ -2702,7 +2740,7 @@ class TouchOverlayView @JvmOverloads constructor(
 
                     paint.color = Color.WHITE
                     paint.textSize = 8.5f * density
-                    paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                    paint.typeface = monoBoldTypeface
                     paint.textAlign = Paint.Align.CENTER
                     canvas.drawText(secTag, secBadgeRect.centerX(), secBadgeRect.centerY() + 3f * density, paint)
                 } else {
@@ -2711,21 +2749,24 @@ class TouchOverlayView @JvmOverloads constructor(
             }
 
             // 5. Líneas de relieve y detalles de hardware según modo Clásico o Cristal
-            val reliefY = outerBezel.bottom + 8f * density
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            paint.color = Color.argb(50, 255, 255, 255)
-            canvas.drawLine(0f, reliefY, w, reliefY, paint)
-            paint.color = Color.argb(50, 0, 0, 0)
-            canvas.drawLine(0f, reliefY + 2f, w, reliefY + 2f, paint)
-            paint.style = Paint.Style.FILL
+            val hasSpaceBelowBezel = !currentFormFactor.isSquare || outerBezel.bottom < h * 0.88f
+            if (hasSpaceBelowBezel) {
+                val reliefY = outerBezel.bottom + 8f * density
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2f
+                paint.color = Color.argb(50, 255, 255, 255)
+                canvas.drawLine(0f, reliefY, w, reliefY, paint)
+                paint.color = Color.argb(50, 0, 0, 0)
+                canvas.drawLine(0f, reliefY + 2f, w, reliefY + 2f, paint)
+                paint.style = Paint.Style.FILL
 
-            if (!isCrystal) {
-                drawClassicHardwareDetails(canvas, w, h, outerBezel, true, density)
+                if (!isCrystal) {
+                    drawClassicHardwareDetails(canvas, w, h, outerBezel, true, density)
+                }
+
+                // 6. Chapita distintiva SF-EMU en primer plano absoluto
+                drawConsoleBrandBadge(canvas, outerBezel, density)
             }
-
-            // 6. Chapita distintiva SF-EMU en primer plano absoluto
-            drawConsoleBrandBadge(canvas, outerBezel, density)
         } else {
             // Modo Horizontal
             val isLink = NativeCoreBridge.isLinkActive() && !isWirelessLinkMode && (currentConsole == ConsoleType.GB || currentConsole == ConsoleType.GBA || currentConsole == ConsoleType.NDS)
@@ -4877,12 +4918,11 @@ class TouchOverlayView @JvmOverloads constructor(
         if (currentConsole == ConsoleType.NDS) {
             val pid = pointerId
             val isLink = NativeCoreBridge.isLinkActive() && !isWirelessLinkMode
-            val isPortrait = height > width
 
             when (action) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     // Si toca las insignias P1 o P2 en horizontal, cambiar jugador de botones
-                    if (isLink && !isPortrait) {
+                    if (isLink && currentFormFactor.isLandscape) {
                         if (p1BadgeRect.width() > 0 && p1BadgeRect.contains(tx, ty)) {
                             onPlayerBadgeClicked?.invoke(1)
                             if (isHapticsOn) triggerHaptic()
@@ -4972,7 +5012,7 @@ class TouchOverlayView @JvmOverloads constructor(
                 } else {
                     primaryTapStartTime = 0L
                 }
-                val isPortraitNow = height > width
+                val isPortraitNow = currentFormFactor.isPortraitLike
                 val isLinkTouch = NativeCoreBridge.isLinkActive() && !isWirelessLinkMode && (currentConsole == ConsoleType.GB || currentConsole == ConsoleType.GBA)
                 if (isLinkTouch) {
                     val is4P = (currentConsole == ConsoleType.GBA && NativeCoreBridge.getLinkPlayerCount() == 4)
@@ -5210,7 +5250,7 @@ class TouchOverlayView @JvmOverloads constructor(
                     primaryTapStartTime = 0L
                 }
             }
-            val isPortraitNow2 = height > width
+            val isPortraitNow2 = currentFormFactor.isPortraitLike
             val isLinkTouch = NativeCoreBridge.isLinkActive() && !isWirelessLinkMode && (currentConsole == ConsoleType.GB || currentConsole == ConsoleType.GBA)
             if (isLinkTouch && !isTouchOnAnyButton(tx, ty)) {
                 val is4P = (currentConsole == ConsoleType.GBA && NativeCoreBridge.getLinkPlayerCount() == 4)
@@ -6227,7 +6267,7 @@ class TouchOverlayView @JvmOverloads constructor(
                     val defaultBottom = min(h * 0.44f, w * (1.0f / currentConsole.defaultAspect) + (h * 0.06f))
                     RectF(w * 0.035f, h * 0.06f, w * 0.965f, defaultBottom)
                 }
-                val bezelMargin = 6f * density
+                val bezelMargin = if (currentFormFactor.isSquare) 4f * density else 6f * density
                 val outerBezelBottom = screenRect.bottom + bezelMargin
                 val badgeTop = outerBezelBottom + 3.0f * density
                 val badgeH = 17f * density
