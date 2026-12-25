@@ -48,6 +48,7 @@ data class QuickMenuCallbacks(
     val onToggleFastForward: (Boolean) -> Unit = {},
     val onResetGame: () -> Unit,
     val onOpenLibrary: () -> Unit,
+    val onExitApp: () -> Unit = {},
     val onOpenCheats: () -> Unit,
     val onOpenAchievements: () -> Unit,
     val onOpenPkVault: () -> Unit,
@@ -381,6 +382,14 @@ private fun GameTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
             subtitle = stringResource(R.string.qm_back_library_sub),
             onClick = cb.onOpenLibrary
         )
+        PocketDivider()
+        PocketActionRow(
+            icon = Icons.Rounded.PowerSettingsNew,
+            title = stringResource(R.string.qm_exit_app),
+            subtitle = stringResource(R.string.qm_exit_app_sub),
+            iconTint = SFPocketColors.AccentDanger,
+            onClick = cb.onExitApp
+        )
     }
 }
 
@@ -601,6 +610,13 @@ private fun ControlsTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
                             )
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.qm_n64_exp_pak_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SFPocketColors.TextMuted,
+                        lineHeight = 14.sp
+                    )
                 }
                 PocketDivider()
                 val linkedTitle = s.n64TransferPakTitle
@@ -672,9 +688,21 @@ private fun VideoTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
         ShaderType.entries.forEachIndexed { idx, shader ->
             if (idx > 0) PocketDivider()
             val selected = shader == s.currentShader
+            val shaderLabel = stringResource(
+                when (shader) {
+                    ShaderType.DEFAULT -> R.string.shader_original
+                    ShaderType.DIORAMA_25D -> R.string.shader_diorama
+                    ShaderType.SHARP_BILINEAR -> R.string.shader_sharp
+                    ShaderType.CRT_SCANLINES -> R.string.shader_crt_scanlines
+                    ShaderType.CRT_TRINITRON -> R.string.shader_crt_trinitron
+                    ShaderType.HQ2X -> R.string.shader_hq2x
+                    ShaderType.LCD_GRID -> R.string.shader_lcd_grid
+                    ShaderType.LCD_DMG_GREEN -> R.string.shader_lcd_dmg
+                }
+            )
             PocketActionRow(
                 icon = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.AutoAwesome,
-                title = shader.displayName,
+                title = shaderLabel,
                 iconTint = if (selected) SFPocketColors.AccentCyan else SFPocketColors.TextSecondary,
                 badge = if (selected) stringResource(R.string.common_active) else null,
                 onClick = { cb.onSelectShader(shader) }
@@ -687,9 +715,16 @@ private fun VideoTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
         AspectRatio.entries.forEachIndexed { idx, ratio ->
             if (idx > 0) PocketDivider()
             val selected = ratio == s.currentAspect
+            val ratioLabel = stringResource(
+                when (ratio) {
+                    AspectRatio.ASPECT_4_3 -> R.string.aspect_native
+                    AspectRatio.PIXEL_PERFECT -> R.string.aspect_pixel_perfect
+                    AspectRatio.STRETCHED -> R.string.aspect_stretched
+                }
+            )
             PocketActionRow(
                 icon = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.AspectRatio,
-                title = ratio.displayName,
+                title = ratioLabel,
                 iconTint = if (selected) SFPocketColors.AccentCyan else SFPocketColors.TextSecondary,
                 badge = if (selected) stringResource(R.string.common_active) else null,
                 onClick = { cb.onSelectAspect(ratio) }

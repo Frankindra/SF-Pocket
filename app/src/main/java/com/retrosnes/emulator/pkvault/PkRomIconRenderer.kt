@@ -26,7 +26,7 @@ import java.util.zip.ZipInputStream
 object PkRomIconRenderer {
 
     private const val TAG = "PkRomIconRenderer"
-    private const val CLEAN_CACHE_FLAG = "pkvault_clean_v6.flag"
+    private const val CLEAN_CACHE_FLAG = "pkvault_clean_v7.flag"
     private const val POKE_ICON_BASE_PAL_TAG = 0xDAC0
 
     private val memoryCache = object : LruCache<String, Bitmap>(250) {
@@ -37,6 +37,13 @@ object PkRomIconRenderer {
 
     @Volatile
     private var isExtractionRunning = false
+
+    @Volatile
+    private var hasAttemptedExtractionThisSession = false
+
+    fun resetExtractionSession() {
+        hasAttemptedExtractionThisSession = false
+    }
 
     @Volatile
     private var onSpritesExtractedListener: (() -> Unit)? = null
@@ -136,6 +143,7 @@ object PkRomIconRenderer {
                 }
                 flagFile.createNewFile()
                 memoryCache.evictAll()
+                hasAttemptedExtractionThisSession = false
             } catch (_: Exception) {}
         }
     }
@@ -235,78 +243,470 @@ object PkRomIconRenderer {
 
     fun triggerBackgroundExtraction(context: Context) {
         ensureCleanCache(context)
-        if (isExtractionRunning) return
+        if (isExtractionRunning || hasAttemptedExtractionThisSession) return
         val spritesDir = File(context.cacheDir, "pkvault_sprites").apply { if (!exists()) mkdirs() }
-        if (File(spritesDir, "mon_1.png").exists() &&
+        val hasGbaSprites = File(spritesDir, "mon_1.png").exists() &&
             File(spritesDir, "mon_10.png").exists() &&
             File(spritesDir, "mon_237.png").exists() &&
             File(spritesDir, "mon_386.png").exists()
-        ) {
+        val hasGen4Sprites = File(spritesDir, "mon_387.png").exists() && File(spritesDir, "mon_493.png").exists()
+        val hasGen5Sprites = File(spritesDir, "mon_494.png").exists() && File(spritesDir, "mon_649.png").exists()
+
+        if (hasGbaSprites && hasGen4Sprites && hasGen5Sprites) {
             return
         }
 
+        hasAttemptedExtractionThisSession = true
         isExtractionRunning = true
         val appContext = context.applicationContext
         Thread({
             try {
-                var extractedTotal = 0
-
-                // 1. Buscar en CartridgeManager (primero juegos GBA, luego cualquier entrada con ROM GBA)
+                var extractedAny = false
                 val games = CartridgeManager.getSavedGames(appContext)
-                val prioritizedGames = games.sortedByDescending { it.console == ConsoleType.GBA }
 
-                for (g in prioritizedGames) {
-                    val uri = try { Uri.parse(g.uriString) } catch (_: Exception) { continue }
-                    val bytes = readBytesFromUriOrFile(appContext, uri) ?: continue
-                    val (romBytes, _) = extractRomBytes(bytes, g.title)
-                    if (romBytes.size >= 0x400000 && isLikelyGbaRom(romBytes)) {
-                        val count = extractSpritesFromGbaRom(appContext, romBytes)
+                // 1. Extract NDS icons on-the-fly via random-access FileChannel (Gen 5 #1..649 first, then Gen 4 #1..493)
+                if (!hasGen5Sprites || !hasGen4Sprites) {
+                    val ndsGames = games.filter { it.console == ConsoleType.NDS }
+                        .sortedByDescending { g ->
+                            val t = g.title.lowercase()
+                            when {
+                                t.contains("black") || t.contains("white") || t.contains("negro") || t.contains("blanco") -> 3
+                                t.contains("heart") || t.contains("soul") || t.contains("platinum") || t.contains("platino") -> 2
+                                t.contains("diamond") || t.contains("pearl") || t.contains("diamante") || t.contains("perla") -> 1
+                                else -> 0
+                            }
+                        }
+                    var ndsMaxDone = if (hasGen5Sprites) 649 else if (hasGen4Sprites) 493 else 0
+                    for (g in ndsGames) {
+                        if (ndsMaxDone >= 649) break
+                        val uri = try { Uri.parse(g.uriString) } catch (_: Exception) { continue }
+                        val res = runCatching { extractSpritesFromNdsUri(appContext, uri, spritesDir) }.getOrNull() ?: continue
+                        val (count, maxDex) = res
                         if (count > 0) {
-                            extractedTotal = count
-                            Log.i(TAG, "Extraídos $count sprites oficiales desde ROM: ${g.title}")
-                            break
+                            extractedAny = true
+                            val hasTargetCap = File(spritesDir, "mon_$maxDex.png").exists() &&
+                                (maxDex < 493 || File(spritesDir, "mon_493.png").exists())
+                            if (hasTargetCap && maxDex > ndsMaxDone) {
+                                ndsMaxDone = maxDex
+                            }
+                            Log.i(TAG, "Extracted $count NDS icons (1..$maxDex, capOk=$hasTargetCap) from ${g.title}")
                         }
                     }
                 }
 
-                // 2. Respaldo: escanear directorios locales de la app por si la ROM está en filesDir / externalFilesDir
-                if (extractedTotal == 0) {
-                    val candidateDirs = listOfNotNull(
-                        appContext.filesDir,
-                        appContext.getExternalFilesDir(null),
-                        CartridgeManager.getSavesDir(appContext).parentFile
-                    )
-                    for (dir in candidateDirs) {
-                        if (extractedTotal > 0) break
-                        val romFiles = findRomFilesRecursive(dir, maxDepth = 2)
-                        for (f in romFiles) {
-                            val raw = try { f.readBytes() } catch (_: Exception) { continue }
-                            val (romBytes, _) = extractRomBytes(raw, f.name)
-                            if (romBytes.size >= 0x400000 && isLikelyGbaRom(romBytes)) {
-                                val count = extractSpritesFromGbaRom(appContext, romBytes)
-                                if (count > 0) {
-                                    extractedTotal = count
-                                    Log.i(TAG, "Extraídos $count sprites oficiales desde archivo local: ${f.name}")
-                                    break
+                // 2. Fallback / supplement GBA icons (#1..386) from user GBA ROMs
+                if (!File(spritesDir, "mon_386.png").exists()) {
+                    var extractedGba = 0
+                    for (g in games) {
+                        if (g.console != ConsoleType.GBA) continue
+                        val uri = try { Uri.parse(g.uriString) } catch (_: Exception) { continue }
+                        val bytes = readBytesFromUriOrFile(appContext, uri) ?: continue
+                        val (romBytes, _) = extractRomBytes(bytes, g.title)
+                        if (romBytes.size >= 0x400000 && isLikelyGbaRom(romBytes)) {
+                            val count = extractSpritesFromGbaRom(appContext, romBytes)
+                            if (count > 0) {
+                                extractedGba = count
+                                extractedAny = true
+                                Log.i(TAG, "Extracted $count official GBA icons from ROM: ${g.title}")
+                                break
+                            }
+                        }
+                    }
+
+                    if (extractedGba == 0) {
+                        val candidateDirs = listOfNotNull(
+                            appContext.filesDir,
+                            appContext.getExternalFilesDir(null),
+                            CartridgeManager.getSavesDir(appContext).parentFile
+                        )
+                        for (dir in candidateDirs) {
+                            if (extractedGba > 0) break
+                            val romFiles = findRomFilesRecursive(dir, maxDepth = 2)
+                            for (f in romFiles) {
+                                val raw = try { f.readBytes() } catch (_: Exception) { continue }
+                                val (romBytes, _) = extractRomBytes(raw, f.name)
+                                if (romBytes.size >= 0x400000 && isLikelyGbaRom(romBytes)) {
+                                    val count = extractSpritesFromGbaRom(appContext, romBytes)
+                                    if (count > 0) {
+                                        extractedGba = count
+                                        extractedAny = true
+                                        Log.i(TAG, "Extracted $count official GBA icons from local file: ${f.name}")
+                                        break
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                if (extractedTotal > 0) {
+                if (extractedAny) {
                     memoryCache.evictAll()
                     Handler(Looper.getMainLooper()).post {
                         onSpritesExtractedListener?.invoke()
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error durante extracción de sprites GBA: ${e.message}")
+                Log.e(TAG, "Error during PK-Vault sprite extraction: ${e.message}")
             } finally {
                 isExtractionRunning = false
             }
         }, "PKVault-SpriteExtractor").start()
     }
+
+    // -----------------------------------------------------------------------------------------
+    // ON-THE-FLY NDS NITROFS / NARC / NCLR / NCGR ICON EXTRACTOR (Gen 4 #1..493 & Gen 5 #1..649)
+    // -----------------------------------------------------------------------------------------
+
+    private data class NdsIconTarget(val narcPath: String, val maxDex: Int)
+
+    private fun resolveNdsIconTarget(gameCode: String): NdsIconTarget? {
+        if (gameCode.length < 3) return null
+        return when (gameCode.substring(0, 3)) {
+            "ADA", "APA" -> NdsIconTarget("poketool/icongra/poke_icon.narc", 493)
+            "CPU" -> NdsIconTarget("poketool/icongra/pl_poke_icon.narc", 493)
+            "IPK", "IPG" -> NdsIconTarget("a/0/2/0", 493)
+            "IRB", "IRA", "IRE", "IRD" -> NdsIconTarget("a/0/0/7", 649)
+            else -> null
+        }
+    }
+
+    private fun extractSpritesFromNdsUri(context: Context, uri: Uri, spritesDir: File): Pair<Int, Int>? {
+        val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
+        pfd.use { fd ->
+            java.io.FileInputStream(fd.fileDescriptor).use { fis ->
+                val ch = fis.channel
+                val header = readChannelSlice(ch, 0L, 0x60) ?: return null
+                val gameCode = String(header, 0x0C, 4, Charsets.US_ASCII).trim { it <= ' ' }
+                val target = resolveNdsIconTarget(gameCode) ?: return null
+
+                val fntOff = readLe32Int(header, 0x40)
+                val fntSize = readLe32Int(header, 0x44)
+                val fatOff = readLe32Int(header, 0x48)
+                val fatSize = readLe32Int(header, 0x4C)
+                if (fntOff <= 0 || fntSize <= 0 || fntSize > 4 * 1024 * 1024 ||
+                    fatOff <= 0 || fatSize <= 0 || fatSize > 4 * 1024 * 1024
+                ) return null
+
+                val fnt = readChannelSlice(ch, fntOff.toLong(), fntSize) ?: return null
+                val fileId = findNitroFsFileId(fnt, target.narcPath) ?: return null
+                val fatEntryOff = fatOff.toLong() + (fileId.toLong() * 8L)
+                val fatEntry = readChannelSlice(ch, fatEntryOff, 8) ?: return null
+                val narcStart = readLe32Int(fatEntry, 0)
+                val narcEnd = readLe32Int(fatEntry, 4)
+                val narcLen = narcEnd - narcStart
+                if (narcStart <= 0 || narcLen <= 32 || narcLen > 12 * 1024 * 1024) return null
+
+                val narcBytes = readChannelSlice(ch, narcStart.toLong(), narcLen) ?: return null
+                val count = extractSpritesFromNarcBytes(narcBytes, target.maxDex, spritesDir)
+                return Pair(count, target.maxDex)
+            }
+        }
+    }
+
+    private fun readChannelSlice(ch: java.nio.channels.FileChannel, offset: Long, length: Int): ByteArray? {
+        if (offset < 0 || length <= 0 || offset + length > ch.size()) return null
+        val buf = java.nio.ByteBuffer.allocate(length)
+        var total = 0
+        while (total < length) {
+            val n = ch.read(buf, offset + total)
+            if (n <= 0) return null
+            total += n
+        }
+        return buf.array()
+    }
+
+    internal fun findNitroFsFileId(fnt: ByteArray, targetPath: String): Int? {
+        val parts = targetPath.trim('/').split('/').filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+
+        var dirId = 0xF000
+        for (depth in parts.indices) {
+            val targetName = parts[depth]
+            val isFinalFile = (depth == parts.lastIndex)
+            val dirIdx = dirId - 0xF000
+            val mainOff = dirIdx * 8
+            if (mainOff < 0 || mainOff + 8 > fnt.size) return null
+
+            var subOff = readLe32Int(fnt, mainOff)
+            var fileId = readLe16Int(fnt, mainOff + 4)
+            var matched = false
+
+            while (subOff in 0 until fnt.size) {
+                val typeLen = fnt[subOff].toInt() and 0xFF
+                subOff++
+                if (typeLen == 0) break
+                val isSubDir = (typeLen and 0x80) != 0
+                val nameLen = typeLen and 0x7F
+                if (subOff + nameLen > fnt.size) return null
+                val entryName = String(fnt, subOff, nameLen, Charsets.UTF_8)
+                subOff += nameLen
+
+                if (isSubDir) {
+                    if (subOff + 2 > fnt.size) return null
+                    val childDirId = readLe16Int(fnt, subOff)
+                    subOff += 2
+                    if (!isFinalFile && entryName.equals(targetName, ignoreCase = true)) {
+                        dirId = childDirId
+                        matched = true
+                        break
+                    }
+                } else {
+                    if (isFinalFile && entryName.equals(targetName, ignoreCase = true)) {
+                        return fileId
+                    }
+                    fileId++
+                }
+            }
+            if (!matched) return null
+        }
+        return null
+    }
+
+    internal fun extractSpritesFromNarcBytes(narc: ByteArray, maxDex: Int, spritesDir: File): Int {
+        if (narc.size < 0x1C) return 0
+        if (narc[0] != 'N'.code.toByte() || narc[1] != 'A'.code.toByte() ||
+            narc[2] != 'R'.code.toByte() || narc[3] != 'C'.code.toByte()
+        ) return 0
+
+        val btafOff = readLe16Int(narc, 0x0C)
+        if (btafOff + 12 > narc.size) return 0
+        val btafSize = readLe32Int(narc, btafOff + 4)
+        val numFiles = readLe32Int(narc, btafOff + 8)
+        if (numFiles <= 10 || btafOff + 12 + numFiles * 8 > narc.size) return 0
+
+        val btnfOff = btafOff + btafSize
+        if (btnfOff + 8 > narc.size) return 0
+        val btnfSize = readLe32Int(narc, btnfOff + 4)
+        val gmifOff = btnfOff + btnfSize
+        val dataBase = gmifOff + 8
+        if (dataBase >= narc.size) return 0
+
+        fun getEntry(index: Int): ByteArray? {
+            if (index !in 0 until numFiles) return null
+            val relStart = readLe32Int(narc, btafOff + 12 + index * 8)
+            val relEnd = readLe32Int(narc, btafOff + 12 + index * 8 + 4)
+            val absStart = dataBase + relStart
+            val absEnd = dataBase + relEnd
+            if (absStart < dataBase || absEnd <= absStart || absEnd > narc.size) return null
+            return narc.copyOfRange(absStart, absEnd)
+        }
+
+        val rawPal = getEntry(0)?.let { maybeDecompressLz(it) }
+        val palettes = parseNclrPalettes(rawPal) ?: FALLBACK_ICON_PALETTES
+
+        val isGen5Paired = (maxDex >= 649 && numFiles >= 1300)
+        val baseOffset = if (isGen5Paired) {
+            calibrateGen5NarcBaseOffset(narc, btafOff, numFiles, dataBase)
+        } else {
+            calibrateGen4NarcBaseOffset(narc, btafOff, numFiles, dataBase)
+        }
+
+        var newlySaved = 0
+        var totalPresent = 0
+
+        for (natDex in 1..maxDex) {
+            val outFile = File(spritesDir, "mon_$natDex.png")
+            if (outFile.exists() && outFile.length() > 80) {
+                totalPresent++
+                continue
+            }
+            val rawEntry = if (isGen5Paired) {
+                val entryIdx = baseOffset + natDex * 2
+                readNarcEntrySlice(narc, btafOff, numFiles, dataBase, entryIdx)
+                    ?: readNarcEntrySlice(narc, btafOff, numFiles, dataBase, entryIdx + 1)
+            } else {
+                readNarcEntrySlice(narc, btafOff, numFiles, dataBase, baseOffset + natDex)
+            } ?: continue
+            val ncgr = maybeDecompressLz(rawEntry) ?: continue
+            val palIdx = estimateNdsPaletteIndex(natDex)
+            val bmp = decodeNcgrIconToBitmap(ncgr, palettes[palIdx]) ?: continue
+            try {
+                FileOutputStream(outFile).use { fos ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                }
+                newlySaved++
+                totalPresent++
+            } catch (_: Exception) {
+            } finally {
+                bmp.recycle()
+            }
+        }
+        Log.i(TAG, "NARC parsed: numFiles=$numFiles paired=$isGen5Paired base=$baseOffset newlySaved=$newlySaved totalPresent=$totalPresent/$maxDex")
+        return totalPresent
+    }
+
+    internal fun parseNclrPalettes(nclr: ByteArray?): Array<IntArray>? {
+        if (nclr == null || nclr.size < 0x28) return null
+        val magic = String(nclr, 0, 4, Charsets.US_ASCII)
+        if (magic != "RLCN") return null
+        var off = readLe16Int(nclr, 0x0C)
+        val sections = readLe16Int(nclr, 0x0E)
+        repeat(sections.coerceIn(1, 8)) {
+            if (off + 8 > nclr.size) return null
+            val secId = String(nclr, off, 4, Charsets.US_ASCII)
+            val secSize = readLe32Int(nclr, off + 4)
+            if (secId == "TTLP" && off + 0x18 <= nclr.size) {
+                val palDataLen = readLe32Int(nclr, off + 0x10)
+                val palDataOffRel = readLe32Int(nclr, off + 0x14)
+                val palStart = off + 0x08 + palDataOffRel
+                if (palStart + 32 <= nclr.size && palDataLen >= 32) {
+                    val palCount = (palDataLen / 32).coerceIn(1, 3)
+                    return Array(3) { p ->
+                        if (p >= palCount) {
+                            FALLBACK_ICON_PALETTES[p]
+                        } else {
+                            IntArray(16) { c ->
+                                if (c == 0) {
+                                    Color.TRANSPARENT
+                                } else {
+                                    val bgr = readLe16Int(nclr, palStart + p * 32 + c * 2)
+                                    val r = ((bgr and 0x1F) * 255) / 31
+                                    val g = (((bgr ushr 5) and 0x1F) * 255) / 31
+                                    val b = (((bgr ushr 10) and 0x1F) * 255) / 31
+                                    Color.rgb(r, g, b)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (secSize <= 0) return null
+            off += secSize
+        }
+        return null
+    }
+
+    internal fun decodeNcgrIconToBitmap(ncgr: ByteArray, palette: IntArray): Bitmap? {
+        if (ncgr.size < 0x30) return null
+        val magic = String(ncgr, 0, 4, Charsets.US_ASCII)
+        if (magic != "RGCN") return null
+
+        var off = readLe16Int(ncgr, 0x0C)
+        val sections = readLe16Int(ncgr, 0x0E)
+        var pixelStart = -1
+        var pixelLen = 0
+
+        repeat(sections.coerceIn(1, 8)) {
+            if (off + 8 > ncgr.size) return@repeat
+            val secId = String(ncgr, off, 4, Charsets.US_ASCII)
+            val secSize = readLe32Int(ncgr, off + 4)
+            if (secId == "RAHC" && off + 0x20 <= ncgr.size) {
+                pixelLen = readLe32Int(ncgr, off + 0x18)
+                val dataOffRel = readLe32Int(ncgr, off + 0x1C)
+                pixelStart = off + 0x08 + dataOffRel
+                return@repeat
+            }
+            if (secSize <= 0) return@repeat
+            off += secSize
+        }
+
+        if (pixelStart < 0 || pixelLen < 512 || pixelStart + 512 > ncgr.size) return null
+        val bmp = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        for (ty in 0 until 4) {
+            for (tx in 0 until 4) {
+                val tileBase = pixelStart + (ty * 4 + tx) * 32
+                for (py in 0 until 8) {
+                    val rowBase = tileBase + py * 4
+                    for (pxPair in 0 until 4) {
+                        val byte = ncgr[rowBase + pxPair].toInt() and 0xFF
+                        val c0 = byte and 0x0F
+                        val c1 = (byte ushr 4) and 0x0F
+                        val x0 = tx * 8 + pxPair * 2
+                        val y = ty * 8 + py
+                        bmp.setPixel(x0, y, palette[c0])
+                        bmp.setPixel(x0 + 1, y, palette[c1])
+                    }
+                }
+            }
+        }
+        return bmp
+    }
+
+    private fun maybeDecompressLz(data: ByteArray): ByteArray? {
+        if (data.size < 4) return data
+        val magic = data[0].toInt() and 0xFF
+        if (magic != 0x10 && magic != 0x11) return data
+        val outLen = (data[1].toInt() and 0xFF) or
+            ((data[2].toInt() and 0xFF) shl 8) or
+            ((data[3].toInt() and 0xFF) shl 16)
+        if (outLen <= 0 || outLen > 2 * 1024 * 1024) return data
+        val out = ByteArray(outLen)
+        var src = 4
+        var dst = 0
+        while (dst < outLen && src < data.size) {
+            val flags = data[src++].toInt() and 0xFF
+            for (bit in 7 downTo 0) {
+                if (dst >= outLen) break
+                val compressed = ((flags ushr bit) and 1) != 0
+                if (!compressed) {
+                    if (src >= data.size) return null
+                    out[dst++] = data[src++]
+                } else if (magic == 0x10) {
+                    if (src + 1 >= data.size) return null
+                    val b1 = data[src++].toInt() and 0xFF
+                    val b2 = data[src++].toInt() and 0xFF
+                    val len = (b1 ushr 4) + 3
+                    val disp = (((b1 and 0x0F) shl 8) or b2) + 1
+                    repeat(len) {
+                        if (dst >= outLen || dst - disp < 0) return@repeat
+                        out[dst] = out[dst - disp]
+                        dst++
+                    }
+                } else {
+                    if (src + 1 >= data.size) return null
+                    val b1 = data[src++].toInt() and 0xFF
+                    val top = b1 ushr 4
+                    val len: Int
+                    val disp: Int
+                    when (top) {
+                        0 -> {
+                            if (src + 1 >= data.size) return null
+                            val b2 = data[src++].toInt() and 0xFF
+                            val b3 = data[src++].toInt() and 0xFF
+                            len = (((b1 and 0x0F) shl 4) or (b2 ushr 4)) + 0x11
+                            disp = (((b2 and 0x0F) shl 8) or b3) + 1
+                        }
+                        1 -> {
+                            if (src + 2 >= data.size) return null
+                            val b2 = data[src++].toInt() and 0xFF
+                            val b3 = data[src++].toInt() and 0xFF
+                            val b4 = data[src++].toInt() and 0xFF
+                            len = (((b1 and 0x0F) shl 12) or (b2 shl 4) or (b3 ushr 4)) + 0x111
+                            disp = (((b3 and 0x0F) shl 8) or b4) + 1
+                        }
+                        else -> {
+                            val b2 = data[src++].toInt() and 0xFF
+                            len = top + 1
+                            disp = (((b1 and 0x0F) shl 8) or b2) + 1
+                        }
+                    }
+                    repeat(len) {
+                        if (dst >= outLen || dst - disp < 0) return@repeat
+                        out[dst] = out[dst - disp]
+                        dst++
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun estimateNdsPaletteIndex(nationalDex: Int): Int {
+        return when (estimateType(nationalDex)) {
+            "GRASS", "BUG", "ELECTRIC" -> 1
+            "WATER", "ICE", "DRAGON", "GHOST", "PSYCHIC", "STEEL", "POISON" -> 2
+            else -> 0
+        }
+    }
+
+    private fun readLe16Int(d: ByteArray, o: Int): Int =
+        (d[o].toInt() and 0xFF) or ((d[o + 1].toInt() and 0xFF) shl 8)
+
+    private fun readLe32Int(d: ByteArray, o: Int): Int =
+        (d[o].toInt() and 0xFF) or
+            ((d[o + 1].toInt() and 0xFF) shl 8) or
+            ((d[o + 2].toInt() and 0xFF) shl 16) or
+            ((d[o + 3].toInt() and 0xFF) shl 24)
 
     private fun findRomFilesRecursive(dir: File?, maxDepth: Int): List<File> {
         if (dir == null || !dir.exists() || maxDepth < 0) return emptyList()
@@ -793,23 +1193,173 @@ object PkRomIconRenderer {
 
     private fun estimateType(nationalDex: Int): String {
         return when (nationalDex) {
-            in 1..3, in 152..154, in 252..254, 43, 44, 45, 69, 70, 71, 102, 103, 114 -> "GRASS"
-            in 4..6, in 155..157, in 255..257, 37, 38, 58, 59, 77, 78, 126, 136, 146 -> "FIRE"
-            in 7..9, in 158..160, in 258..260, 54, 55, 60, 61, 62, 72, 73, 79, 80, 86, 87, 90, 91, in 98..99, in 116..121, in 129..131, 134, in 138..141 -> "WATER"
-            25, 26, 81, 82, 100, 101, 125, 135, 145, 172, in 179..181, in 309..312 -> "ELECTRIC"
-            in 10..15, in 46..49, 123, 127, in 165..168, 204, 205, 212, 213, 214, in 265..269 -> "BUG"
-            in 16..18, 21, 22, 83, 84, 85, 142, 144, 149, 163, 164, 198, 225, 227, in 276..279 -> "FLYING"
-            23, 24, in 29..34, 41, 42, 88, 89, 109, 110, 169, 316, 317 -> "POISON"
-            27, 28, 50, 51, 104, 105, 111, 112, 231, 232, in 328..330 -> "GROUND"
-            in 74..76, 95, 185, in 246..248, 299, in 304..306, in 345..348, 377 -> "ROCK"
-            in 63..65, 96, 97, 122, 124, 150, 151, 196, in 201..203, in 280..282, 358, 386 -> "PSYCHIC"
-            in 92..94, 200, in 353..356 -> "GHOST"
-            56, 57, in 66..68, 106, 107, 236, 237, 296, 297 -> "FIGHTING"
-            147, 148, 230, 334, in 371..373, 380, 381, 384 -> "DRAGON"
-            197, 215, 228, 229, 261, 262, 302, 318, 319, 359 -> "DARK"
-            208, 227, 303, in 374..376, 379 -> "STEEL"
-            124, 131, 144, 220, 221, 225, 238, in 361..365, 378 -> "ICE"
+            in 1..3, in 152..154, in 252..254, 43, 44, 45, 69, 70, 71, 102, 103, 114, 387, 388, 389, 406, 407, 420, 421, 455, 470, 492, in 495..497, 511, 512, 546, 547, 548, 549, 556, 590, 591, 597, 598, 640 -> "GRASS"
+            in 4..6, in 155..157, in 255..257, 37, 38, 58, 59, 77, 78, 126, 136, 146, 390, 391, 392, 467, 498, 499, 500, 513, 514, 554, 555, 631 -> "FIRE"
+            in 7..9, in 158..160, in 258..260, 54, 55, 60, 61, 62, 72, 73, 79, 80, 86, 87, 90, 91, in 98..99, in 116..121, in 129..131, 134, in 138..141, 393, 394, 418, 419, 422, 456, 457, 489, 490, in 501..503, 515, 516, 535, 550, 594, 647 -> "WATER"
+            25, 26, 81, 82, 100, 101, 125, 135, 145, 172, in 179..181, in 309..312, 403, 404, 405, 417, 466, 479, 522, 523, 587, 602, 603, 604 -> "ELECTRIC"
+            in 10..15, in 46..49, 123, 127, in 165..168, 204, 205, 212, 213, 214, in 265..269, 401, 402, 412, 413, 415, 416, 469, 540, 541, 542, 543, 544, 545, 588, 589, 616, 617, 636, 637 -> "BUG"
+            in 16..18, 21, 22, 83, 84, 85, 142, 144, 149, 163, 164, 198, 225, 227, in 276..279, in 396..398, 441, in 519..521, 627, 628, 641, 642 -> "FLYING"
+            23, 24, in 29..34, 41, 42, 88, 89, 109, 110, 169, 316, 317, 451, 452, 453, 454, 568, 569 -> "POISON"
+            27, 28, 50, 51, 104, 105, 111, 112, 231, 232, in 328..330, 449, 450, 529, 530, 551, 552, 553, 618, 622, 623, 645 -> "GROUND"
+            in 74..76, 95, 185, in 246..248, 299, in 304..306, in 345..348, 377, 408, 409, 410, 411, 464, 476, 524, 525, 526, 564, 565, 566, 567, 639 -> "ROCK"
+            in 63..65, 96, 97, 122, 124, 150, 151, 196, in 201..203, in 280..282, 325, 326, 358, 386, 433, 439, 475, in 480..482, 488, 494, 517, 518, 527, 528, 561, in 574..579, 605, 606, 648 -> "PSYCHIC"
+            in 92..94, 200, in 353..356, 425, 426, 429, 442, 477, 487, 562, 563, 592, 593, 607, 608, 609 -> "GHOST"
+            56, 57, in 66..68, 106, 107, 236, 237, 296, 297, 447, 448, in 532..534, 538, 539, 619, 620 -> "FIGHTING"
+            147, 148, 230, 334, in 371..373, 380, 381, 384, 443, 444, 445, 483, 484, 610, 611, 612, 621, 633, 634, 635, 643, 644, 646 -> "DRAGON"
+            197, 215, 228, 229, 261, 262, 302, 318, 319, 359, 430, 461, 491, 509, 510, 559, 560, 570, 571, 624, 625, 629, 630 -> "DARK"
+            208, 227, 303, in 374..376, 379, 395, 436, 437, 462, 485, 599, 600, 601, 632, 638, 649 -> "STEEL"
+            124, 131, 144, 220, 221, 225, 238, in 361..365, 378, 459, 460, 471, 473, 478, 582, 583, 584, 613, 614, 615 -> "ICE"
             else -> "NORMAL"
         }
     }
+}
+
+internal fun findNitroFsFileId(fnt: ByteArray, targetPath: String): Int? {
+    val parts = targetPath.trim('/').split('/').filter { it.isNotEmpty() }
+    if (parts.isEmpty()) return null
+
+    var dirId = 0xF000
+    for (depth in parts.indices) {
+        val targetName = parts[depth]
+        val isFinalFile = (depth == parts.lastIndex)
+        val dirIdx = dirId - 0xF000
+        val mainOff = dirIdx * 8
+        if (mainOff < 0 || mainOff + 8 > fnt.size) return null
+
+        var subOff = readNdsLe32Int(fnt, mainOff)
+        var fileId = readNdsLe16Int(fnt, mainOff + 4)
+        var matched = false
+
+        while (subOff in 0 until fnt.size) {
+            val typeLen = fnt[subOff].toInt() and 0xFF
+            subOff++
+            if (typeLen == 0) break
+            val isSubDir = (typeLen and 0x80) != 0
+            val nameLen = typeLen and 0x7F
+            if (subOff + nameLen > fnt.size) return null
+            val entryName = String(fnt, subOff, nameLen, Charsets.UTF_8)
+            subOff += nameLen
+
+            if (isSubDir) {
+                if (subOff + 2 > fnt.size) return null
+                val childDirId = readNdsLe16Int(fnt, subOff)
+                subOff += 2
+                if (!isFinalFile && entryName.equals(targetName, ignoreCase = true)) {
+                    dirId = childDirId
+                    matched = true
+                    break
+                }
+            } else {
+                if (isFinalFile && entryName.equals(targetName, ignoreCase = true)) {
+                    return fileId
+                }
+                fileId++
+            }
+        }
+        if (!matched) return null
+    }
+    return null
+}
+
+private fun readNdsLe16Int(d: ByteArray, o: Int): Int =
+    (d[o].toInt() and 0xFF) or ((d[o + 1].toInt() and 0xFF) shl 8)
+
+private fun readNdsLe32Int(d: ByteArray, o: Int): Int =
+    (d[o].toInt() and 0xFF) or
+        ((d[o + 1].toInt() and 0xFF) shl 8) or
+        ((d[o + 2].toInt() and 0xFF) shl 16) or
+        ((d[o + 3].toInt() and 0xFF) shl 24)
+
+internal fun readNarcEntrySlice(
+    narc: ByteArray,
+    btafOff: Int,
+    numFiles: Int,
+    dataBase: Int,
+    index: Int
+): ByteArray? {
+    if (index !in 0 until numFiles) return null
+    val entryOff = btafOff + 12 + index * 8
+    if (entryOff + 8 > narc.size) return null
+    val relStart = readNdsLe32Int(narc, entryOff)
+    val relEnd = readNdsLe32Int(narc, entryOff + 4)
+    val absStart = dataBase + relStart
+    val absEnd = dataBase + relEnd
+    if (absStart < dataBase || absEnd <= absStart || absEnd > narc.size) return null
+    return narc.copyOfRange(absStart, absEnd)
+}
+
+internal fun isValidNcgrHeader(raw: ByteArray?): Boolean {
+    if (raw == null || raw.size < 0x30) return false
+    // Either raw RGCN or LZ-compressed (0x10 / 0x11)
+    val b0 = raw[0].toInt() and 0xFF
+    if (b0 == 0x10 || b0 == 0x11) {
+        val outLen = (raw[1].toInt() and 0xFF) or
+            ((raw[2].toInt() and 0xFF) shl 8) or
+            ((raw[3].toInt() and 0xFF) shl 16)
+        return outLen in 0x30..(2 * 1024 * 1024)
+    }
+    return raw[0] == 'R'.code.toByte() &&
+        raw[1] == 'G'.code.toByte() &&
+        raw[2] == 'C'.code.toByte() &&
+        raw[3] == 'N'.code.toByte()
+}
+
+internal fun calibrateGen5NarcBaseOffset(
+    narc: ByteArray,
+    btafOff: Int,
+    numFiles: Int,
+    dataBase: Int
+): Int {
+    fun hasNcgr(idx: Int): Boolean = isValidNcgrHeader(readNarcEntrySlice(narc, btafOff, numFiles, dataBase, idx))
+
+    val candidates = listOf(5, 7, 6, 8)
+    // Strongest fingerprint: dimorphic Unfezant (#521) & Frillish (#592) have BOTH slots populated,
+    // while Bulbasaur (#1) has male slot populated and female slot empty.
+    for (base in candidates) {
+        if (hasNcgr(base + 521 * 2) &&
+            hasNcgr(base + 521 * 2 + 1) &&
+            hasNcgr(base + 592 * 2) &&
+            hasNcgr(base + 592 * 2 + 1) &&
+            hasNcgr(base + 1 * 2) &&
+            !hasNcgr(base + 1 * 2 + 1)
+        ) {
+            return base
+        }
+    }
+
+    val sampleDexes = listOf(1, 4, 7, 25, 150, 387, 493, 494, 649)
+    var bestBase = 5
+    var bestScore = -1
+    for (base in candidates) {
+        val score = sampleDexes.count { hasNcgr(base + it * 2) }
+        if (score > bestScore) {
+            bestScore = score
+            bestBase = base
+        }
+    }
+    return bestBase
+}
+
+internal fun calibrateGen4NarcBaseOffset(
+    narc: ByteArray,
+    btafOff: Int,
+    numFiles: Int,
+    dataBase: Int
+): Int {
+    fun hasNcgr(idx: Int): Boolean = isValidNcgrHeader(readNarcEntrySlice(narc, btafOff, numFiles, dataBase, idx))
+    val candidates = listOf(7, 6, 8)
+    for (base in candidates) {
+        if (hasNcgr(base + 1) && hasNcgr(base + 493)) return base
+    }
+    val sampleDexes = listOf(1, 4, 7, 25, 150, 387, 493)
+    var bestBase = 7
+    var bestScore = -1
+    for (base in candidates) {
+        val score = sampleDexes.count { hasNcgr(base + it) }
+        if (score > bestScore) {
+            bestScore = score
+            bestBase = base
+        }
+    }
+    return bestBase
 }

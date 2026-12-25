@@ -93,7 +93,7 @@ object PkLegalityAndDataEngine {
         "Serena (+SpD -Atk)", "Amable (+SpD -Def)", "Grosera (+SpD -Spd)", "Cauta (+SpD -SpA)", "Rara (Neutra)"
     )
 
-    val POKEBALL_NAMES = mapOf(
+    val POKEBALL_NAMES = linkedMapOf(
         1 to "Master Ball",
         2 to "Ultra Ball",
         3 to "Super Ball",
@@ -105,8 +105,29 @@ object PkLegalityAndDataEngine {
         9 to "Acopio Ball (Gen 3)",
         10 to "Turno Ball (Gen 3)",
         11 to "Lujo Ball (Gen 3)",
-        12 to "Honor Ball (Gen 3)"
+        12 to "Honor Ball (Gen 3)",
+        13 to "Ocaso Ball (Gen 4)",
+        14 to "Sana Ball (Gen 4)",
+        15 to "Veloz Ball (Gen 4)",
+        16 to "Gloria Ball (Gen 4)",
+        17 to "Rapid Ball (HGSS)",
+        18 to "Nivel Ball (HGSS)",
+        19 to "Cebo Ball (HGSS)",
+        20 to "Peso Ball (HGSS)",
+        21 to "Amor Ball (HGSS)",
+        22 to "Amigo Ball (HGSS)",
+        23 to "Luna Ball (HGSS)",
+        24 to "Competi Ball (HGSS)",
+        25 to "Ensueño Ball (Gen 5)"
     )
+
+    fun maxLegalBallForGen(gen: Int): Int = when (gen) {
+        1, 2 -> 5
+        3 -> 12
+        4 -> 24
+        5 -> 25
+        else -> 12
+    }
 
     // Objetos equipables comunes (IDs de Gen 3 y Gen 2)
     val HOLD_ITEMS_GEN3 = linkedMapOf(
@@ -212,6 +233,175 @@ object PkLegalityAndDataEngine {
         150 to "Mejora (Up-Grade)"
     )
 
+    // Objetos equipables comunes de NDS (Gen 4 y Gen 5 comparten IDs 1..536)
+    val HOLD_ITEMS_GEN4_5 = linkedMapOf(
+        0 to "Ninguno",
+        17 to "Poción",
+        23 to "Restaurar Todo",
+        24 to "Máx. Poción",
+        28 to "Revivir",
+        50 to "Caramelo Raro",
+        149 to "Baya Zreza (Cura Parálisis)",
+        150 to "Baya Atania (Despierta)",
+        151 to "Baya Meloc (Cura Veneno)",
+        152 to "Baya Safre (Cura Quemadura)",
+        153 to "Baya Perasi (Descongela)",
+        154 to "Baya Zanama (Restaura 10 PP)",
+        155 to "Baya Aranja (Restaura 10 PS)",
+        156 to "Baya Caquic (Cura Confusión)",
+        157 to "Baya Ziuela (Cura Todo Estado)",
+        158 to "Baya Zidra (Restaura PS)",
+        213 to "Polvo Brillo",
+        214 to "Hierba Blanca",
+        216 to "Repartir Exp.",
+        217 to "Garra Rápida",
+        218 to "Campana Alivio",
+        220 to "Cinta Elegida",
+        221 to "Roca del Rey",
+        222 to "Polvo Plata",
+        223 to "Moneda Amuleto",
+        228 to "Bola Humo",
+        229 to "Piedra Eterna",
+        230 to "Cinta Focus",
+        231 to "Huevo Suerte",
+        232 to "Periscopio",
+        233 to "Revest. Metálico",
+        234 to "Restos (Leftovers)",
+        235 to "Escama Dragón",
+        236 to "Bola Luminosa",
+        237 to "Arena Fina",
+        238 to "Piedra Dura",
+        239 to "Semilla Milagro",
+        240 to "Gafas de Sol",
+        241 to "Cinturón Negro",
+        242 to "Imán",
+        243 to "Agua Mística",
+        244 to "Pico Afilado",
+        245 to "Flecha Venenosa",
+        246 to "Antiderretir",
+        247 to "Hechizo",
+        248 to "Cuchara Torcida",
+        249 to "Carbón",
+        250 to "Colmillo Dragón",
+        251 to "Pañuelo Seda",
+        252 to "Mejora (Up-Grade)",
+        253 to "Campana Concha",
+        270 to "Vidasfera (Gen 4)",
+        275 to "Banda Focus (Gen 4)",
+        287 to "Pañuelo Elegido (Gen 4)",
+        297 to "Gafas Elegidas (Gen 4)",
+        538 to "Mineral Evol. (Gen 5)",
+        540 to "Casco Dentado (Gen 5)",
+        541 to "Globo Helio (Gen 5)"
+    )
+
+    // Tabla de equivalencias canónicas (Gen 2, Gen 3, Gen 4/5) para contextualizar objetos entre generaciones
+    private val CROSS_GEN_ITEM_EQUIVALENCES: List<Triple<Int, Int, Int>> = listOf(
+        Triple(18, 13, 17),   // Poción
+        Triple(3, 179, 213),  // Polvo Brillo
+        Triple(30, 197, 231), // Huevo Suerte
+        Triple(53, 139, 155), // Baya / Baya Aranja
+        Triple(54, 142, 158), // Baya Dorada / Baya Zidra
+        Triple(60, 133, 149), // Baya Zreza
+        Triple(61, 136, 152), // Baya Safre
+        Triple(62, 137, 153), // Baya Perasi
+        Triple(63, 134, 150), // Baya Atania
+        Triple(64, 135, 151), // Baya Meloc
+        Triple(65, 141, 157), // Baya Ziuela
+        Triple(66, 200, 234), // Restos (Leftovers)
+        Triple(70, 138, 154), // Baya Zanama
+        Triple(71, 201, 235), // Escama Dragón
+        Triple(73, 183, 217), // Garra Rápida
+        Triple(76, 210, 244), // Pico Afilado
+        Triple(77, 211, 245), // Flecha Venenosa
+        Triple(78, 187, 221), // Roca del Rey
+        Triple(79, 188, 222), // Polvo Plata
+        Triple(81, 189, 223), // Moneda Amuleto
+        Triple(88, 209, 243), // Agua Mística
+        Triple(89, 214, 248), // Cuchara Torcida
+        Triple(91, 207, 241), // Cinturón Negro
+        Triple(96, 208, 242), // Imán
+        Triple(98, 212, 246), // Antiderretir
+        Triple(99, 213, 247), // Hechizo
+        Triple(102, 206, 240), // Gafas de Sol
+        Triple(106, 204, 238), // Piedra Dura
+        Triple(108, 205, 239), // Semilla Milagro
+        Triple(112, 195, 229), // Piedra Eterna
+        Triple(114, 196, 230), // Cinta Focus
+        Triple(138, 215, 249), // Carbón
+        Triple(142, 199, 233), // Revest. Metálico
+        Triple(143, 216, 250), // Colmillo Dragón
+        Triple(150, 218, 252), // Mejora (Up-Grade)
+        Triple(0, 19, 23),     // Restaurar Todo
+        Triple(0, 20, 24),     // Máx. Poción
+        Triple(0, 25, 28),     // Revivir
+        Triple(0, 44, 50),     // Caramelo Raro
+        Triple(0, 140, 156),   // Baya Caquic
+        Triple(0, 180, 214),   // Hierba Blanca
+        Triple(0, 182, 216),   // Repartir Exp.
+        Triple(0, 184, 218),   // Campana Alivio
+        Triple(0, 186, 220),   // Cinta Elegida
+        Triple(0, 194, 228),   // Bola Humo
+        Triple(0, 198, 232),   // Periscopio
+        Triple(0, 202, 236),   // Bola Luminosa
+        Triple(0, 203, 237),   // Arena Fina
+        Triple(0, 217, 251),   // Pañuelo Seda
+        Triple(0, 219, 253)    // Campana Concha
+    )
+
+    fun getItemName(itemId: Int, gen: Int): String {
+        if (itemId <= 0) return "Ninguno"
+        val map = when (gen) {
+            2 -> HOLD_ITEMS_GEN2
+            3 -> HOLD_ITEMS_GEN3
+            4, 5 -> HOLD_ITEMS_GEN4_5
+            else -> HOLD_ITEMS_GEN3
+        }
+        return map[itemId] ?: "Objeto #$itemId"
+    }
+
+    /**
+     * Convierte o limpia un objeto equipado al cambiar entre generaciones (Gen 1..5).
+     * Evita escribir IDs de tablas incompatibles o exclusivos de generaciones posteriores.
+     */
+    fun mapOrSanitizeItemForTargetGen(itemId: Int, sourceGen: Int, targetGen: Int): Int {
+        if (itemId <= 0 || targetGen <= 1) return 0
+        val srcGen = sourceGen.coerceIn(1, 5)
+        val dstGen = targetGen.coerceIn(1, 5)
+        if (srcGen == dstGen) {
+            return when (dstGen) {
+                2 -> if (itemId in 1..255) itemId else 0
+                3 -> if (itemId in 1..376) itemId else 0
+                4 -> if (itemId in 1..536) itemId else 0
+                5 -> if (itemId in 1..638) itemId else 0
+                else -> 0
+            }
+        }
+        if (srcGen in 4..5 && dstGen in 4..5) {
+            // Gen 4 y Gen 5 comparten IDs 1..536
+            return if (dstGen == 4 && itemId > 536) 0 else if (itemId in 1..638) itemId else 0
+        }
+        // Tablas incompatibles: Gen 2 <-> Gen 3 <-> Gen 4/5
+        for ((g2, g3, g45) in CROSS_GEN_ITEM_EQUIVALENCES) {
+            val matchesSource = when (srcGen) {
+                2 -> g2 > 0 && g2 == itemId
+                3 -> g3 > 0 && g3 == itemId
+                4, 5 -> g45 > 0 && g45 == itemId
+                else -> false
+            }
+            if (matchesSource) {
+                return when (dstGen) {
+                    2 -> g2
+                    3 -> g3
+                    4 -> if (g45 in 1..536) g45 else 0
+                    5 -> if (g45 in 1..638) g45 else 0
+                    else -> 0
+                }
+            }
+        }
+        return 0
+    }
+
     // Nombres de tipos en Gen 3 (índices oficiales de ROM GBA)
     private val TYPE_NAMES_ES = arrayOf(
         "NORMAL", "LUCHA", "VOLADOR", "VENENO", "TIERRA", "ROCA", "BICHO", "FANTASMA", "ACERO",
@@ -266,7 +456,7 @@ object PkLegalityAndDataEngine {
         if (moveId <= 0) return MoveInfo(0, "--- (Vacío)", 0, 0, 0, 0)
         return moveInfoMap[moveId] ?: MoveInfo(
             moveId,
-            FALLBACK_MOVE_NAMES.getOrElse(moveId) { "MOV #$moveId" },
+            GEN4_5_MOVE_NAMES[moveId] ?: FALLBACK_MOVE_NAMES.getOrElse(moveId) { "MOV #$moveId" },
             estimateFallbackMoveType(moveId),
             50, 100, 20
         )
@@ -309,10 +499,20 @@ object PkLegalityAndDataEngine {
             else -> 354
         }
 
+        if (moveId > 559) {
+            return MoveLegalityStatus.ILLEGAL
+        }
+
         // Las tablas de learnset extraídas en caliente cubren Gen 3 (1..386, movs 1..354).
-        // Para especies/movimientos exclusivos de NDS (Gen 4/5) validamos el límite de generación
-        // sin emitir falsos positivos de ilegalidad.
+        // Para especies/movimientos exclusivos de NDS (Gen 4/5) validamos compatibilidad elemental
+        // cuando conocemos el tipo y el límite de generación de destino.
         if (monster.nationalDex > 386 || moveId > 354) {
+            val moveType = moveInfoMap[moveId]?.typeId ?: estimateFallbackMoveType(moveId)
+            val (t1, t2) = speciesDataMap[monster.nationalDex]?.let { Pair(it.type1, it.type2) }
+                ?: estimateFallbackSpeciesTypes(monster.nationalDex)
+            if (moveType != 0 && isElementallyIncompatible(t1, t2, moveType, monster.nationalDex)) {
+                return MoveLegalityStatus.ILLEGAL
+            }
             return if (moveId > maxMoveForTarget) {
                 MoveLegalityStatus.WARNING_GEN_LOSS
             } else {
@@ -440,9 +640,15 @@ object PkLegalityAndDataEngine {
         }
 
         // 3. Validar Poké Ball según generación de origen
-        if (monster.sourceGen in 1..2 && monster.pokeBall in 6..12) {
+        val maxOriginBall = maxLegalBallForGen(monster.sourceGen.coerceIn(1, 5))
+        if (monster.pokeBall !in 1..maxOriginBall) {
             val ballName = POKEBALL_NAMES[monster.pokeBall] ?: "Ball #${monster.pokeBall}"
             illegalReasons.add("$ballName no existía en Gen ${monster.sourceGen}.")
+        }
+        val maxTargetBall = maxLegalBallForGen(targetGenInt)
+        if (monster.pokeBall > maxTargetBall) {
+            val ballName = POKEBALL_NAMES[monster.pokeBall] ?: "Ball #${monster.pokeBall}"
+            transferWarnings.add("$ballName no existe en Gen $targetGenInt y se convertirá a Poké Ball estándar.")
         }
 
         // 4. Validar los 4 ataques
@@ -488,9 +694,18 @@ object PkLegalityAndDataEngine {
             transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) es exclusiva de Teselia (Gen 5) y no puede volver a Gen 4 (máx #493).")
         }
 
-        if (targetGenInt == 1 && monster.heldItem > 0) {
-            val itemName = HOLD_ITEMS_GEN3[monster.heldItem] ?: HOLD_ITEMS_GEN2[monster.heldItem] ?: "Objeto #${monster.heldItem}"
-            transferWarnings.add("Al enviar a Gen 1 perderá su objeto equipado ($itemName).")
+        if (monster.heldItem > 0) {
+            val itemName = getItemName(monster.heldItem, monster.sourceGen.coerceIn(1, 5))
+            if (targetGenInt == 1) {
+                transferWarnings.add("Al enviar a Gen 1 perderá su objeto equipado ($itemName).")
+            } else {
+                val mappedItem = mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, targetGenInt)
+                if (mappedItem == 0) {
+                    transferWarnings.add("El objeto $itemName no existe o es incompatible en Gen $targetGenInt y se retirará al transferir.")
+                } else if (mappedItem != monster.heldItem) {
+                    transferWarnings.add("El objeto $itemName se adaptará al ID equivalente de Gen $targetGenInt.")
+                }
+            }
         }
 
         if (targetGenInt == 3 && targetSaveBytes != null && monster.nationalDex > 151) {
@@ -551,17 +766,57 @@ object PkLegalityAndDataEngine {
         monster.ivSpa = monster.ivSpa.coerceIn(0, 31)
         monster.ivSpdDef = monster.ivSpdDef.coerceIn(0, 31)
 
-        if (monster.sourceGen in 1..2 && monster.pokeBall !in 1..5) {
+        // Ajustar EVs al rango legal (0..255 cada uno, suma <= 510)
+        val evArr = intArrayOf(
+            monster.evHp.coerceIn(0, 255),
+            monster.evAtk.coerceIn(0, 255),
+            monster.evDef.coerceIn(0, 255),
+            monster.evSpd.coerceIn(0, 255),
+            monster.evSpa.coerceIn(0, 255),
+            monster.evSpdDef.coerceIn(0, 255)
+        )
+        var evTotal = evArr.sum()
+        if (evTotal > 510) {
+            val scale = 510.0 / evTotal.toDouble()
+            for (i in evArr.indices) {
+                evArr[i] = (evArr[i] * scale).toInt().coerceIn(0, 255)
+            }
+            evTotal = evArr.sum()
+            var idx = 0
+            while (evTotal > 510 && idx < evArr.size) {
+                val excess = evTotal - 510
+                val cut = minOf(evArr[idx], excess)
+                evArr[idx] -= cut
+                evTotal -= cut
+                idx++
+            }
+        }
+        monster.evHp = evArr[0]
+        monster.evAtk = evArr[1]
+        monster.evDef = evArr[2]
+        monster.evSpd = evArr[3]
+        monster.evSpa = evArr[4]
+        monster.evSpdDef = evArr[5]
+
+        val clampedTargetGen = targetGen.coerceIn(1, 5)
+        val maxBall = minOf(
+            maxLegalBallForGen(monster.sourceGen.coerceIn(1, 5)),
+            maxLegalBallForGen(clampedTargetGen)
+        )
+        if (monster.pokeBall !in 1..maxBall) {
             monster.pokeBall = 4 // Poké Ball estándar
         }
 
-        val legalMoves = getRecommendedLegalMovesForSpecies(monster.nationalDex, monster.level, targetGen)
+        // Contextualizar objeto equipado para la generación destino
+        monster.heldItem = mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, clampedTargetGen)
+
+        val legalMoves = getRecommendedLegalMovesForSpecies(monster.nationalDex, monster.level, clampedTargetGen)
         val curMoves = intArrayOf(monster.move1, monster.move2, monster.move3, monster.move4)
         val used = mutableSetOf<Int>()
 
         for (i in 0..3) {
             val m = curMoves[i]
-            val st = evaluateMoveForMonster(monster, m, targetGen)
+            val st = evaluateMoveForMonster(monster, m, clampedTargetGen)
             if (m <= 0 || st == MoveLegalityStatus.ILLEGAL || st == MoveLegalityStatus.WARNING_GEN_LOSS || used.contains(m)) {
                 curMoves[i] = 0
             } else {
@@ -579,16 +834,25 @@ object PkLegalityAndDataEngine {
             }
         }
 
-        if (curMoves.all { it == 0 }) {
-            curMoves[0] = legalMoves.firstOrNull() ?: 33
+        // Compactar ranuras hacia la izquierda sin huecos intermedios
+        val compacted = IntArray(4)
+        var writeIdx = 0
+        for (m in curMoves) {
+            if (m > 0 && writeIdx < 4) {
+                compacted[writeIdx++] = m
+            }
+        }
+        if (compacted[0] == 0) {
+            compacted[0] = legalMoves.firstOrNull() ?: 33
         }
 
-        monster.move1 = curMoves[0]
-        monster.move2 = curMoves[1]
-        monster.move3 = curMoves[2]
-        monster.move4 = curMoves[3]
+        monster.move1 = compacted[0]
+        monster.move2 = compacted[1]
+        monster.move3 = compacted[2]
+        monster.move4 = compacted[3]
         monster.isEdited = true
         monster.rawGen3Bytes = null
+        monster.rawNdsBytes = null
     }
 
     fun getRecommendedLegalMovesForSpecies(nationalDex: Int, level: Int, targetGen: Int = 3): List<Int> {
@@ -620,7 +884,39 @@ object PkLegalityAndDataEngine {
             }
         }
         if (out.isEmpty()) {
-            out.add(33) // Placaje
+            val (t1, t2) = estimateFallbackSpeciesTypes(nationalDex)
+            val typedCandidates = mutableListOf<Int>()
+            fun addTypeMoves(t: Int) {
+                when (t) {
+                    10 -> typedCandidates.addAll(listOf(53, 52, 126)) // Fuego
+                    11 -> typedCandidates.addAll(listOf(57, 55, 503)) // Agua
+                    12 -> typedCandidates.addAll(listOf(75, 412, 76)) // Planta
+                    13 -> typedCandidates.addAll(listOf(85, 84, 521)) // Eléctrico
+                    15 -> typedCandidates.addAll(listOf(58, 59, 423)) // Hielo
+                    1 -> typedCandidates.addAll(listOf(370, 280, 396)) // Lucha
+                    3 -> typedCandidates.addAll(listOf(188, 92, 40))   // Veneno
+                    4 -> typedCandidates.addAll(listOf(89, 414, 91))   // Tierra
+                    2 -> typedCandidates.addAll(listOf(403, 19, 17))   // Volador
+                    14 -> typedCandidates.addAll(listOf(94, 93, 247))  // Psíquico
+                    6 -> typedCandidates.addAll(listOf(404, 41, 42))   // Bicho
+                    5 -> typedCandidates.addAll(listOf(444, 157, 88))  // Roca
+                    7 -> typedCandidates.addAll(listOf(247, 421, 101)) // Fantasma
+                    16 -> typedCandidates.addAll(listOf(406, 337, 200)) // Dragón
+                    8 -> typedCandidates.addAll(listOf(430, 418, 231)) // Acero
+                    17 -> typedCandidates.addAll(listOf(399, 242, 44)) // Siniestro
+                    else -> {}
+                }
+            }
+            addTypeMoves(t1)
+            if (t2 != t1) addTypeMoves(t2)
+            typedCandidates.addAll(listOf(33, 98, 182, 29))
+            for (m in typedCandidates) {
+                if (m in 1..maxMove && !out.contains(m)) {
+                    out.add(m)
+                    if (out.size >= 4) break
+                }
+            }
+            if (out.isEmpty()) out.add(33)
         }
         return out
     }
@@ -1020,7 +1316,62 @@ object PkLegalityAndDataEngine {
         294 to 20, 295 to 40, 297 to 24, 305 to 32, 306 to 42, 308 to 37, 310 to 26, 317 to 26,
         319 to 30, 321 to 40, 323 to 33, 326 to 32, 329 to 35, 330 to 45, 332 to 32, 334 to 35,
         340 to 30, 342 to 30, 344 to 36, 346 to 40, 348 to 40, 354 to 37, 356 to 37, 362 to 42,
-        364 to 32, 365 to 44, 372 to 30, 373 to 50, 375 to 20, 376 to 45
+        364 to 32, 365 to 44, 372 to 30, 373 to 50, 375 to 20, 376 to 45,
+        // Gen 4 (Sinnoh)
+        388 to 18, 389 to 32, 391 to 14, 392 to 36, 394 to 16, 395 to 36, 397 to 14, 398 to 34,
+        400 to 15, 404 to 15, 405 to 30, 409 to 30, 411 to 30, 419 to 26, 426 to 28, 435 to 34,
+        437 to 33, 444 to 24, 445 to 48, 450 to 34, 452 to 40, 454 to 37, 460 to 40,
+        // Gen 5 (Teselia / Unova)
+        496 to 17, 497 to 36, 499 to 17, 500 to 36, 502 to 17, 503 to 36, 505 to 20, 507 to 16,
+        508 to 32, 510 to 20, 520 to 21, 521 to 32, 523 to 27, 525 to 25, 530 to 31, 533 to 25,
+        536 to 25, 537 to 36, 541 to 20, 544 to 22, 545 to 30, 552 to 29, 553 to 40, 555 to 35,
+        560 to 39, 563 to 34, 565 to 37, 567 to 37, 569 to 36, 571 to 30, 575 to 32, 576 to 41,
+        578 to 32, 579 to 41, 581 to 35, 583 to 35, 584 to 47, 586 to 34, 591 to 39, 593 to 40,
+        596 to 36, 598 to 40, 600 to 38, 601 to 49, 603 to 39, 608 to 41, 611 to 38, 612 to 48,
+        614 to 37, 620 to 50, 623 to 43, 625 to 52, 628 to 54, 630 to 54, 634 to 50, 635 to 64,
+        637 to 59
+    )
+
+    private val GEN4_5_MOVE_NAMES = mapOf(
+        355 to "Respiro",
+        370 to "A Bocajarro",
+        396 to "Esfera Aural",
+        399 to "Pulso Umbrío",
+        403 to "Tajo Aéreo",
+        404 to "Tijera X",
+        406 to "Pulso Dragón",
+        412 to "Energibola",
+        413 to "Pájaro Osado",
+        414 to "Tierra Viva",
+        416 to "Gigaimpacto",
+        418 to "Puño Bala",
+        421 to "Garra Umbría",
+        422 to "Colmillo Rayo",
+        423 to "Colmillo Hielo",
+        424 to "Colmillo Ígneo",
+        430 to "Foco Resplandor",
+        434 to "Cometa Draco",
+        437 to "Lluevehojas",
+        438 to "Latigazo",
+        444 to "Roca Afilada",
+        446 to "Trampa Rocas",
+        447 to "Hierba Lazo",
+        459 to "Distorsión",
+        460 to "Corte Vacío",
+        503 to "Escaldar",
+        506 to "Infortunio",
+        512 to "Acróbata",
+        521 to "Voltiocambio",
+        524 to "Vaho Gélido",
+        525 to "Cola Dragón",
+        528 to "Voltio Cruel",
+        529 to "Taladradora",
+        532 to "Asta Drenaje",
+        533 to "Espada Santa",
+        534 to "Concha Filo",
+        542 to "Vendaval",
+        545 to "Bomba Ígnea",
+        557 to "V de Fuego"
     )
 
     private val FALLBACK_MOVE_NAMES = arrayOf(
@@ -1076,45 +1427,51 @@ object PkLegalityAndDataEngine {
 
     private fun estimateFallbackMoveType(moveId: Int): Int {
         return when (moveId) {
-            7, 52, 53, 83, 126, 172, 221, 241, 257, 261, 284, 299, 307, 315 -> 10 // Fuego
-            8, 58, 59, 62, 114, 181, 196, 258, 301, 329, 333 -> 15               // Hielo
-            9, 84, 85, 86, 87, 192, 209, 268, 344, 351 -> 13                     // Eléctrico
-            22, 71, 72, 73, 75, 76, 79, 80, 147, 178, 202, 235, 275, 302, 331, 338, 345, 348 -> 12 // Planta
-            55, 56, 57, 61, 110, 127, 128, 145, 152, 190, 240, 250, 291, 308, 323, 330, 346, 352 -> 11 // Agua
-            2, 24, 26, 27, 66, 67, 68, 69, 136, 167, 179, 183, 197, 233, 238, 249, 264, 276, 279, 280, 292, 327, 339 -> 1 // Lucha
+            7, 52, 53, 83, 126, 172, 221, 241, 257, 261, 284, 299, 307, 315, 424, 545, 557 -> 10 // Fuego
+            8, 58, 59, 62, 114, 181, 196, 258, 301, 329, 333, 423, 524 -> 15                     // Hielo
+            9, 84, 85, 86, 87, 192, 209, 268, 344, 351, 422, 521, 528 -> 13                      // Eléctrico
+            22, 71, 72, 73, 75, 76, 79, 80, 147, 178, 202, 235, 275, 302, 331, 338, 345, 348, 412, 437, 438, 447, 532 -> 12 // Planta
+            55, 56, 57, 61, 110, 127, 128, 145, 152, 190, 240, 250, 291, 308, 323, 330, 346, 352, 503, 534 -> 11 // Agua
+            2, 24, 26, 27, 66, 67, 68, 69, 136, 167, 179, 183, 197, 233, 238, 249, 264, 276, 279, 280, 292, 327, 339, 370, 396, 533 -> 1 // Lucha
             40, 41, 51, 77, 92, 123, 124, 139, 151, 188, 305, 342 -> 3           // Veneno
-            28, 89, 90, 91, 125, 155, 189, 191, 198, 222, 300, 328, 341 -> 4     // Tierra
-            16, 17, 19, 64, 65, 119, 143, 177, 297, 314, 332, 340 -> 2           // Volador
+            28, 89, 90, 91, 125, 155, 189, 191, 198, 222, 300, 328, 341, 414, 529 -> 4 // Tierra
+            16, 17, 19, 64, 65, 119, 143, 177, 297, 314, 332, 340, 355, 403, 413, 512, 542 -> 2 // Volador
             60, 93, 94, 95, 96, 97, 100, 112, 113, 115, 133, 134, 138, 149, 156, 243, 248, 271, 272, 277, 285, 295, 296, 322, 326, 347, 354 -> 14 // Psíquico
-            42, 81, 141, 169, 210, 224, 294, 318, 324 -> 6                       // Bicho
-            88, 157, 201, 205, 246, 317, 350 -> 5                                // Roca
-            101, 109, 122, 171, 174, 180, 194, 212, 247, 262, 288, 310, 325 -> 7 // Fantasma
-            82, 200, 225, 239, 337, 349 -> 16                                    // Dragón
-            211, 231, 232, 309, 319, 334, 353 -> 8                               // Acero
-            44, 168, 185, 228, 242, 251, 259, 260, 269, 282, 289, 313 -> 17      // Siniestro
+            42, 81, 141, 169, 210, 224, 294, 318, 324, 404 -> 6                  // Bicho
+            88, 157, 201, 205, 246, 317, 350, 444, 446 -> 5                      // Roca
+            101, 109, 122, 171, 174, 180, 194, 212, 247, 262, 288, 310, 325, 421, 506 -> 7 // Fantasma
+            82, 200, 225, 239, 337, 349, 406, 434, 459, 460, 525 -> 16           // Dragón
+            211, 231, 232, 309, 319, 334, 353, 418, 430 -> 8                     // Acero
+            44, 168, 185, 228, 242, 251, 259, 260, 269, 282, 289, 313, 399 -> 17 // Siniestro
             else -> 0                                                            // Normal
         }
     }
 
     private fun estimateFallbackSpeciesTypes(nationalDex: Int): Pair<Int, Int> {
         return when (nationalDex) {
-            in 1..3, in 43..45, in 69..71, 315 -> Pair(12, 3)   // Planta / Veneno
-            4, 5, 37, 38, 58, 59, 77, 78, 126, 136, in 155..157, 218, 240, 244, 255, 324 -> Pair(10, 10) // Fuego
-            6, 146, 250 -> Pair(10, 2)                          // Fuego / Volador
-            in 7..9, 54, 55, 60, 61, 86, 90, in 98..99, in 116..119, 120, 129, 134, in 158..160, 183, 184, 186, 223, 224, 245, 258, 320, 321, 341, 349, 350, in 366..370, 382 -> Pair(11, 11) // Agua
-            25, 26, 100, 101, 125, 135, 172, in 179..181, 239, 243, in 309..312 -> Pair(13, 13) // Eléctrico
-            in 10..11, 127, 165, 204, 265, 266, 268, 313, 314 -> Pair(6, 6) // Bicho
-            in 13..15, 48, 49, 167, 168, 269 -> Pair(6, 3)      // Bicho / Veneno
-            in 16..18, 21, 22, 83, 84, 85, 163, 164, 276, 277, 333 -> Pair(0, 2) // Normal / Volador
-            23, 24, 29, 30, 32, 33, 88, 89, 109, 110, 316, 317, 336 -> Pair(3, 3) // Veneno
-            27, 28, 50, 51, 104, 105, 231, 232, 328, 383 -> Pair(4, 4) // Tierra
-            in 63..65, 96, 97, 122, 150, 151, 177, 196, in 201..202, in 280..282, 325, 326, 358, 360, 386 -> Pair(14, 14) // Psíquico
-            56, 57, in 66..68, 106, 107, 236, 237, 296, 297 -> Pair(1, 1) // Lucha
-            in 74..76, 95, 111, 112, 246, 247 -> Pair(5, 4)     // Roca / Tierra
-            in 92..94 -> Pair(7, 3)                             // Fantasma / Veneno
-            147, 148, 371, 372 -> Pair(16, 16)                  // Dragón
+            in 1..3, in 43..45, in 69..71, 315, 406, 407 -> Pair(12, 3)   // Planta / Veneno
+            4, 5, 37, 38, 58, 59, 77, 78, 126, 136, in 155..157, 218, 240, 244, 255, 324, 390, 467, 498, in 513..514, 554, 555, 631 -> Pair(10, 10) // Fuego
+            6, 146, 250, 391, 392, 499, 500 -> Pair(10, 2) // Fuego / Volador-Lucha
+            in 7..9, 54, 55, 60, 61, 86, 90, in 98..99, in 116..119, 120, 129, 134, in 158..160, 183, 184, 186, 223, 224, 245, 258, 320, 321, 341, 349, 350, in 366..370, 382, in 393..394, 418, 419, 422, 456, 457, 489, 490, in 501..503, 515, 516, 535, 550, 594, 647 -> Pair(11, 11) // Agua
+            25, 26, 100, 101, 125, 135, 172, in 179..181, 239, 243, in 309..312, 403, 404, 405, 417, 466, 479, 522, 523, 587, 602, 603, 604 -> Pair(13, 13) // Eléctrico
+            in 10..11, 127, 165, 204, 265, 266, 268, 313, 314, 401, 402, 412, 413, 415, 416, 469, 540, 541, 542, 588, 589, 616, 617 -> Pair(6, 6) // Bicho
+            in 13..15, 48, 49, 167, 168, 269, 451, 452, in 543..545 -> Pair(6, 3)      // Bicho / Veneno
+            in 16..18, 21, 22, 83, 84, 85, 163, 164, 276, 277, 333, in 396..398, 441, in 519..521, 627, 628 -> Pair(0, 2) // Normal / Volador
+            23, 24, 29, 30, 32, 33, 88, 89, 109, 110, 316, 317, 336, 453, 454, 568, 569 -> Pair(3, 3) // Veneno
+            27, 28, 50, 51, 104, 105, 231, 232, 328, 383, 449, 450, 529, 530, 551, 552, 553, 618, 622, 623, 645 -> Pair(4, 4) // Tierra
+            in 63..65, 96, 97, 122, 150, 151, 177, 196, in 201..202, in 280..282, 325, 326, 358, 360, 386, 433, 439, 475, in 480..482, 488, 494, 517, 518, 527, 528, 561, 574, 575, 576, 577, 578, 579, 605, 606, 648 -> Pair(14, 14) // Psíquico
+            56, 57, in 66..68, 106, 107, 236, 237, 296, 297, 447, 448, in 532..534, 538, 539, 619, 620 -> Pair(1, 1) // Lucha
+            in 74..76, 95, 111, 112, 246, 247, 408, 409, 410, 411, 464, 476, 524, 525, 526, 564, 565, 566, 567, 639 -> Pair(5, 4)     // Roca / Tierra
+            in 92..94, 425, 426, 429, 442, 477, 487, 562, 563, 592, 593, 607, 608, 609 -> Pair(7, 7) // Fantasma
+            147, 148, 371, 372, 443, 444, 445, 483, 484, 610, 611, 612, 621, 633, 634, 635, 643, 644, 646 -> Pair(16, 16) // Dragón
             149, 334, 373, 384 -> Pair(16, 2)                   // Dragón / Volador
-            197, 261, 262, 359 -> Pair(17, 17)                  // Siniestro
+            197, 261, 262, 359, 430, 461, 491, 509, 510, 559, 560, 570, 571, 624, 625, 629, 630 -> Pair(17, 17) // Siniestro
+            387, 388, 389, 420, 421, 455, 470, 492, in 495..497, 511, 512, 546, 547, 548, 549, 556, 590, 591, 597, 598, 640 -> Pair(12, 12) // Planta
+            395, 436, 437, 462, 479, 485, 599, 600, 601, 632, 638, 649 -> Pair(8, 8) // Acero
+            459, 460, 471, 473, 478, 582, 583, 584, 613, 614, 615 -> Pair(15, 15) // Hielo
+            486, 493, 504, 505, in 506..508, 531, 572, 573, 626 -> Pair(0, 0) // Normal
+            636, 637 -> Pair(6, 10) // Bicho / Fuego
+            641, 642 -> Pair(2, 2) // Volador / Eléctrico
             else -> Pair(0, 0)                                  // Normal
         }
     }

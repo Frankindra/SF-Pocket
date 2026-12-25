@@ -255,10 +255,11 @@
     <string name="qm_n64_pak_title">Ranura del Mando 1 (Pak)</string>
     <string name="qm_n64_pak_auto">Auto</string>
     <string name="qm_n64_pak_rumble">Rumble Pak</string>
-    <string name="qm_n64_pak_memory">Memory Pak</string>
+    <string name="qm_n64_pak_memory">Controller Pak</string>
     <string name="qm_n64_pak_transfer">Transfer Pak</string>
     <string name="qm_n64_pak_none">Vacía</string>
     <string name="qm_n64_pak_active_auto">Auto -&gt; %1$s</string>
+    <string name="qm_n64_exp_pak_note">El Expansion Pak (4 MB) viene activo por defecto. Controller Pak = tarjeta de memoria del mando.</string>
     <string name="qm_n64_tpak_title">Transfer Pak (GB/GBC)</string>
     <string name="qm_n64_tpak_empty">Ranura vacía • Toca para vincular GB/GBC</string>
     <string name="qm_n64_tpak_in_use">En uso</string>
@@ -269,8 +270,8 @@
     <string name="n64_tpak_unlink">Retirar Cartucho Vinculado</string>
     <string name="n64_tpak_unlink_sub">Sincroniza la SRAM a tu partida y limpia el Transfer Pak</string>
     <string name="n64_tpak_linked_badge">VINCULADO</string>
-    <string name="n64_tpak_restart_title">Transfer Pak (GB/GBC)</string>
-    <string name="n64_tpak_restart_body">%1$sNueva ranura: %2$s.\n\nEl núcleo de N64 solo detecta el cartucho GB/GBC al arrancar el juego, por lo que se recomienda reiniciarlo (tu partida guardada de N64 se conserva).</string>
+    <string name="n64_tpak_restart_title">N64 Controller Pak</string>
+    <string name="n64_tpak_restart_body">%1$sNueva ranura: %2$s.\n\nLa mayoría de juegos de N64 detectan los accesorios del mando 1 (Rumble, Controller o Transfer Pak) al arrancar, por lo que se recomienda reiniciar el juego (tu partida guardada de N64 se conserva).</string>
     <string name="n64_tpak_restart_now">Reiniciar juego</string>
     <string name="n64_tpak_restart_later">Cambiar sin reiniciar</string>
     <string name="n64_tpak_nosav_title">Sin partida guardada</string>
@@ -299,4 +300,35 @@
     <string name="about_github_badge_soon">PRONTO</string>
     <string name="about_github_coming_soon_notice">El repositorio de GitHub estará disponible pronto</string>
     <string name="about_legal_body">Todas las marcas, nombres de sistemas y logotipos pertenecen a sus respectivos dueños. SF-Pocket es un proyecto independiente sin fines de lucro dedicado a la preservación e investigación de software clásico.</string>
+
+    <!-- Filtros y relaciones de aspecto -->
+    <string name="shader_original">Original</string>
+    <string name="shader_diorama">Diorama 2.5D PK</string>
+    <string name="shader_sharp">Sharp Pixel (Quilez)</string>
+    <string name="shader_crt_scanlines">CRT Scanlines</string>
+    <string name="shader_crt_trinitron">CRT Trinitron (Curvatura y Fósforo)</string>
+    <string name="shader_hq2x">HQ2X Suavizado</string>
+    <string name="shader_lcd_grid">LCD Retrícula</string>
+    <string name="shader_lcd_dmg">GB DMG-01 (Verde Retro)</string>
+    <string name="aspect_native">Aspecto Nativo de Consola</string>
+    <string name="aspect_pixel_perfect">Pixel Perfect (1:1)</string>
+    <string name="aspect_stretched">Pantalla Completa</string>
+
+    <!-- Avisos localizados y PK-Vault -->
+    <string name="pkv_no_save_yet">Aún no hay archivo .sav para \"%1$s\". Guarda dentro del juego y vuelve a abrir PK-Vault.</string>
+    <string name="notice_state_saved_slot">Estado guardado en ranura %1$d</string>
+    <string name="notice_state_loaded_slot">Estado cargado desde ranura %1$d</string>
+    <string name="notice_cover_saved">Portada guardada</string>
+    <string name="notice_cover_failed">No se pudo capturar la portada</string>
+    <string name="notice_controls_reset">Controles restablecidos para este perfil de pantalla</string>
+    <string name="notice_gb_palette">Paleta GB: %1$s</string>
+    <string name="notice_gb_palette_changed">Paleta GB cambiada</string>
+    <string name="notice_rtc_synced">Reloj RTC sincronizado</string>
+    <string name="notice_rtc_unavailable">Reloj RTC no disponible en este juego</string>
+    <string name="notice_ra_connected">Cuenta de RetroAchievements conectada</string>
+    <string name="notice_psx_select_bin">Para PSX, selecciona directamente el archivo .bin del juego</string>
+    <string name="notice_gb_printer_link_conflict">Desconecta el multijugador Link Cable para usar la Impresora GB.</string>
+    <string name="notice_gb_print_saved">Impresión GB guardada: saves/%1$s</string>
+    <string name="qm_exit_app">Cerrar emulador</string>
+    <string name="qm_exit_app_sub">Guarda tu partida SRAM y cierra SF-Pocket</string>
 </resources>

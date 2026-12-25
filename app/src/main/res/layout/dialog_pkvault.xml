@@ -88,6 +88,23 @@
         android:layout_height="1dp"
         android:background="#33FFFFFF" />
 
+    <!-- Barra fija superior de estado / notificaciones (siempre visible sin scroll) -->
+    <TextView
+        android:id="@+id/txtStatusFeedback"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="#1A2233"
+        android:ellipsize="end"
+        android:fontFamily="monospace"
+        android:gravity="center"
+        android:maxLines="2"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
+        android:text="Listo para gestionar transferencias."
+        android:textColor="#4DD0E1"
+        android:textSize="10sp" />
+
     <!-- Selector de Cartucho / Partida -->
     <LinearLayout
         android:id="@+id/layoutCartridgeSelectorRow"
@@ -1000,18 +1017,6 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
-
-            <!-- Mensaje de Estado / Log -->
-            <TextView
-                android:id="@+id/txtStatusFeedback"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:fontFamily="monospace"
-                android:gravity="center"
-                android:text="Listo para gestionar transferencias."
-                android:textColor="#888899"
-                android:textSize="10sp" />
         </LinearLayout>
     </ScrollView>
 

@@ -78,7 +78,6 @@ import com.retrosnes.emulator.library.OfflineVaultManager
 import com.retrosnes.emulator.library.CheatsVaultManager
 import com.superfrank.pocketbuddy.TamagotchiInteractiveView
 import com.retrosnes.emulator.netplay.NetplayManager
-import com.retrosnes.emulator.netplay.HotspotManager
 import com.retrosnes.emulator.ui.compose.ComposeOverlayHost
 import com.retrosnes.emulator.ui.compose.ComposeOverlayRoute
 import com.retrosnes.emulator.ui.compose.ComposeUiState
@@ -87,8 +86,6 @@ import com.retrosnes.emulator.ui.compose.QuickMenuSnapshot
 import com.retrosnes.emulator.ui.compose.SF_POCKET_GITHUB_URL
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.activity.OnBackPressedCallback
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import android.os.StrictMode
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -184,9 +181,12 @@ class MainActivity : AppCompatActivity() {
     // Periféricos y Sensores
     private var isCartridgeRumbleEnabled = true
     private var isGbPrinterEnabled = false
+    private var isGbUsingMgbaCore = false
+    private var currentGbNeedsMgbaHardware = false
     private var isTiltSensorEnabled = false
 
     @Volatile private var isContinuousRumbleActive = false
+    @Volatile private var lastRumbleAmp = 0
     @Volatile private var lastContinuousRumbleTime = 0L
     @Volatile private var lastNonZeroRumbleTime = 0L
     @Volatile private var currentN64EffectivePak = N64_PAK_RUMBLE
@@ -238,29 +238,37 @@ class MainActivity : AppCompatActivity() {
             try { vibrator?.cancel() } catch (_: Exception) {}
             isContinuousRumbleActive = false
             lastContinuousRumbleTime = 0L
+            lastRumbleAmp = 0
         }
     }
 
     private fun triggerCartridgeRumble(strength: Int) {
-        if (!isCartridgeRumbleEnabled || !binding.touchOverlay.isHapticsOn) {
+        // Cartridge Rumble Pak (N64/GB) works independently of touch-button click haptics
+        if (!isCartridgeRumbleEnabled) {
             cancelContinuousRumble()
             return
         }
         val now = System.currentTimeMillis()
         if (strength <= 0) {
-            // 55ms damping so 1-2 frame N64 pulses reach physical LRA/ERM inertia before cancel()
-            if (isContinuousRumbleActive && (now - lastNonZeroRumbleTime >= 55L)) {
+            // Shorter damping for GB PWM speeds (Jayro's Test Cart v3.0.1); 55ms for N64 pulses
+            val dampingMs = if (activeConsole == ConsoleType.GB) 22L else 55L
+            if (isContinuousRumbleActive && (now - lastNonZeroRumbleTime >= dampingMs)) {
                 cancelContinuousRumble()
             }
             return
         }
         lastNonZeroRumbleTime = now
-        if (isContinuousRumbleActive && (now - lastContinuousRumbleTime < 35L)) {
+        val hasAmp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (vibrator?.hasAmplitudeControl() == true)
+        val amp = (strength.toFloat() / 65535f * 255f).toInt().coerceIn(22, 255)
+        val durationMs = if (hasAmp) 55L else (18 + (strength.toFloat() / 65535f * 47f).toInt()).coerceIn(18, 65).toLong()
+        // Allow immediate retrigger whenever amplitude changes noticeably between rumble speeds
+        if (isContinuousRumbleActive &&
+            (now - lastContinuousRumbleTime < 35L) &&
+            kotlin.math.abs(amp - lastRumbleAmp) < 16
+        ) {
             return
         }
         try {
-            val durationMs = 65L
-            val amp = (strength.toFloat() / 65535f * 255f).toInt().coerceIn(80, 255)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 @Suppress("DEPRECATION")
                 vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, amp), cartridgeRumbleAudioAttrs)
@@ -270,6 +278,7 @@ class MainActivity : AppCompatActivity() {
             }
             isContinuousRumbleActive = true
             lastContinuousRumbleTime = now
+            lastRumbleAmp = amp
         } catch (_: Exception) {}
     }
 
@@ -528,6 +537,9 @@ class MainActivity : AppCompatActivity() {
                 binding.touchOverlay.updateGameScreenRect(mainRect, secRect, miniRects)
             }
         }
+        binding.glSurface.renderer.onRumbleTriggered = { strength ->
+            triggerCartridgeRumble(strength)
+        }
         binding.touchOverlay.onSecondaryScreenClicked = {
             runOnUiThread {
                 activeTouchPlayer = if (activeTouchPlayer == 2) 1 else 2
@@ -671,6 +683,9 @@ class MainActivity : AppCompatActivity() {
         binding.layoutWelcome.visibility = View.GONE
         binding.touchOverlay.visibility = View.GONE
 
+        // Always prioritize a home-screen cartridge shortcut over auto-launching the last played game
+        if (handleShortcutIntent(intent)) return
+
         val lastPlayed = CartridgeManager.getLastPlayedGame(this)
         if (lastPlayed != null) {
             val (uri, title, console) = lastPlayed
@@ -701,9 +716,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Si no hay juego previo registrado o no existe el archivo, ir al Home
-        if (!handleShortcutIntent(intent)) {
-            showCartridgeLibrary(showShelfDirectly = false)
-        }
+        showCartridgeLibrary(showShelfDirectly = false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -720,8 +733,15 @@ class MainActivity : AppCompatActivity() {
         val console = ConsoleType.fromId(consoleId)
         intent.removeExtra(EXTRA_SHORTCUT_URI)
         return try {
+            val uri = Uri.parse(uriStr)
+            activeConsole = console
+            runningRomConsole = console
+            currentRomTitle = title
+            currentRomUri = uri
+            binding.touchOverlay.currentConsole = console
+            binding.glSurface.renderer.currentConsole = console
             closeComposeOverlay(resumeGame = false)
-            loadRomFromUri(Uri.parse(uriStr), title, console, crc)
+            loadRomFromUri(uri, title, console, crc)
             true
         } catch (e: Exception) {
             showToast("${e.message ?: "Error"}")
@@ -957,11 +977,9 @@ class MainActivity : AppCompatActivity() {
             composeState.menuSnapshot = buildQuickMenuSnapshot()
             return
         }
-        val involvesTransfer = newEff == N64_PAK_TRANSFER || currentN64EffectivePak == N64_PAK_TRANSFER
-        if (!involvesTransfer) {
-            pushN64PakToCore(newEff)
-            val prefix = if (message.isNotBlank()) "$message • " else ""
-            showToast(prefix + getString(R.string.n64_tpak_notice_slot, n64PakDisplayName(newEff)))
+        // Many N64 games detect Controller Port 1 accessories (Rumble, Controller, Transfer Pak) on boot
+        if (newEff == currentN64EffectivePak) {
+            if (message.isNotBlank()) showToast(message)
             composeState.menuSnapshot = buildQuickMenuSnapshot()
             return
         }
@@ -2675,7 +2693,51 @@ class MainActivity : AppCompatActivity() {
         startLinkWithUri(uri, isSameGameClone = true)
     }
 
+    private fun ensureGambatteCoreForGbLinkSync() {
+        if (activeConsole != ConsoleType.GB || !isGbUsingMgbaCore) return
+        val uri = currentRomUri ?: return
+        try {
+            if (currentRomCRC32 != 0L && currentRomTitle.isNotBlank() && NativeCoreBridge.isRomLoaded()) {
+                CartridgeManager.autoSaveSRAM(this, ConsoleType.GB, currentRomTitle, currentRomCRC32, currentRomFileName)
+            }
+            val rawBytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return
+            val rawFilename = getFileNameFromUri(uri)
+            val (romBytes, effName) = extractRomBytesAndName(rawBytes, rawFilename)
+            if (CoreManager.prepareGbCore(this, useMgba = false)) {
+                if (NativeCoreBridge.loadRom(romBytes, effName, ConsoleType.GB.id)) {
+                    val saveFile = CartridgeManager.getSaveFile(this, currentRomTitle, currentRomCRC32, currentRomFileName)
+                    CartridgeManager.autoLoadSRAM(this, ConsoleType.GB, currentRomTitle, currentRomCRC32, currentRomFileName)
+                    NativeCoreBridge.setSramSavePath(saveFile.absolutePath)
+                    isGbUsingMgbaCore = false
+                    Log.i("MainActivity", "Switched GB core from mGBA to Gambatte for Link Cable multiplayer")
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("MainActivity", "ensureGambatteCoreForGbLinkSync failed: ${e.message}")
+        }
+    }
+
+    private fun ensureGambatteCoreForGbLinkAsync(onReady: () -> Unit) {
+        if (activeConsole != ConsoleType.GB || !isGbUsingMgbaCore) {
+            onReady()
+            return
+        }
+        backgroundIoExecutor.execute {
+            ensureGambatteCoreForGbLinkSync()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    onReady()
+                }
+            }
+        }
+    }
+
     private fun startLinkWithUri(uri: Uri, isSameGameClone: Boolean, preferredTitle: String? = null) {
+        if (activeConsole == ConsoleType.GB && isGbPrinterEnabled) {
+            isGbPrinterEnabled = false
+            getAppPreferences().edit().putBoolean("gb_printer_enabled", false).apply()
+            NativeCoreBridge.setGbPrinterEnabled(false)
+        }
         pauseEmulation()
         NativeCoreBridge.setIsLandscape(resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
         if (activeConsole == ConsoleType.NDS) {
@@ -2705,6 +2767,9 @@ class MainActivity : AppCompatActivity() {
                 val p2CorePath = if (activeConsole == ConsoleType.GBA) {
                     CoreManager.getSplitscreenCorePath(this)
                 } else {
+                    if (activeConsole == ConsoleType.GB) {
+                        ensureGambatteCoreForGbLinkSync()
+                    }
                     CoreManager.getLinkP2CorePath(this, activeConsole)
                 }
 
@@ -3034,19 +3099,24 @@ class MainActivity : AppCompatActivity() {
         updatePlayerSwitchBadgeAppearance()
 
         if (console == ConsoleType.GB) {
-            // GB: P2P nativo sobre Wi-Fi en puerto 56400 (ambos teléfonos corren su propia ROM y su propio save aislado)
-            NativeCoreBridge.reloadGbCoreForWireless(1, "")
-            val localIp = NetplayManager.getLocalWifiIp()
-            NetplayManager.sendGbReady(localIp)
+            isGbPrinterEnabled = false
+            getAppPreferences().edit().putBoolean("gb_printer_enabled", false).apply()
+            NativeCoreBridge.setGbPrinterEnabled(false)
+            ensureGambatteCoreForGbLinkAsync {
+                // GB: P2P nativo sobre Wi-Fi en puerto 56400 (ambos teléfonos corren su propia ROM y su propio save aislado)
+                NativeCoreBridge.reloadGbCoreForWireless(1, "")
+                val localIp = NetplayManager.getLocalWifiIp()
+                NetplayManager.sendGbReady(localIp)
 
-            NetplayManager.onSessionEnded = { reason ->
-                runOnUiThread {
-                    stopWirelessSession(reason)
+                NetplayManager.onSessionEnded = { reason ->
+                    runOnUiThread {
+                        stopWirelessSession(reason)
+                    }
                 }
-            }
 
-            resumeEmulation()
-            showToast("¡Jugador 2 conectado! Cable Link GB enlazado en tiempo real a 60 FPS.")
+                resumeEmulation()
+                showToast("¡Jugador 2 conectado! Cable Link GB enlazado en tiempo real a 60 FPS.")
+            }
             return
         }
 
@@ -3153,8 +3223,13 @@ class MainActivity : AppCompatActivity() {
 
             val connectGbClient = { serverIp: String ->
                 runOnUiThread {
-                    Log.i("MainActivity", "Connecting Wireless Client to Host at $serverIp:56400")
-                    NativeCoreBridge.reloadGbCoreForWireless(2, serverIp)
+                    isGbPrinterEnabled = false
+                    getAppPreferences().edit().putBoolean("gb_printer_enabled", false).apply()
+                    NativeCoreBridge.setGbPrinterEnabled(false)
+                    ensureGambatteCoreForGbLinkAsync {
+                        Log.i("MainActivity", "Connecting Wireless Client to Host at $serverIp:56400")
+                        NativeCoreBridge.reloadGbCoreForWireless(2, serverIp)
+                    }
                 }
             }
 
@@ -3733,7 +3808,7 @@ class MainActivity : AppCompatActivity() {
                 if (currentRomCRC32 != 0L) {
                     CartridgeManager.quickSaveState(this, currentRomCRC32, slot)
                     binding.touchOverlay.tamagotchiWidget.engine.notifySaveState()
-                    showToast("Estado guardado en ranura ${slot + 1}")
+                    showToast(getString(R.string.notice_state_saved_slot, slot + 1))
                 }
                 closeComposeOverlay(resumeGame = true)
             },
@@ -3741,7 +3816,7 @@ class MainActivity : AppCompatActivity() {
                 if (currentRomCRC32 != 0L) {
                     CartridgeManager.quickLoadState(this, currentRomCRC32, slot)
                     binding.touchOverlay.tamagotchiWidget.engine.notifyLoadState()
-                    showToast("Estado cargado desde ranura ${slot + 1}")
+                    showToast(getString(R.string.notice_state_loaded_slot, slot + 1))
                 }
                 closeComposeOverlay(resumeGame = true)
             },
@@ -3756,6 +3831,19 @@ class MainActivity : AppCompatActivity() {
             },
             onOpenLibrary = {
                 openComposeLibrary(null)
+            },
+            onExitApp = {
+                try {
+                    val activeCons = runningRomConsole ?: activeConsole
+                    if (NativeCoreBridge.isRomLoaded() && currentRomCRC32 != 0L && currentRomTitle.isNotBlank()) {
+                        CartridgeManager.autoSaveSRAM(this, activeCons, currentRomTitle, currentRomCRC32, currentRomFileName)
+                    }
+                    syncTransferPakSaveBack()
+                    pauseEmulation()
+                    cancelContinuousRumble()
+                    closeComposeOverlay(resumeGame = false)
+                } catch (_: Exception) {}
+                finishAffinity()
             },
             onOpenCheats = {
                 closeComposeOverlay(resumeGame = false)
@@ -3776,13 +3864,26 @@ class MainActivity : AppCompatActivity() {
             onOpenPkVault = {
                 closeComposeOverlay(resumeGame = false)
                 try {
+                    val activeCons = runningRomConsole ?: activeConsole
                     val activeSav = if (NativeCoreBridge.isRomLoaded() && currentRomTitle.isNotBlank()) {
-                        CartridgeManager.getSaveFile(this, currentRomTitle, currentRomCRC32, currentRomFileName)
+                        // Flush live core SRAM (crucial for NDS melonDS saves) before inspecting
+                        CartridgeManager.autoSaveSRAM(this, activeCons, currentRomTitle, currentRomCRC32, currentRomFileName)
+                        val f = CartridgeManager.getSaveFile(this, currentRomTitle, currentRomCRC32, currentRomFileName)
+                        if (!f.exists() || f.length() == 0L) {
+                            runCatching {
+                                CartridgeManager.syncSaveFromExternalStorage(this, activeCons, currentRomTitle, f, currentRomFileName)
+                            }
+                        }
+                        val gen = if (f.exists() && f.length() > 0L) {
+                            runCatching { com.retrosnes.emulator.pkvault.PkSaveEngine.detectGeneration(f).name }.getOrDefault("ERR")
+                        } else "MISSING"
+                        Log.i("PkVault", "Opening active game console=${activeCons.id} title='$currentRomTitle' sav='${f.absolutePath}' exists=${f.exists()} size=${f.length()} gen=$gen")
+                        f
                     } else null
                     com.retrosnes.emulator.pkvault.PkVaultDialog(
                         context = this,
                         activeSaveFile = activeSav,
-                        activeConsole = runningRomConsole ?: activeConsole,
+                        activeConsole = activeCons,
                         activeRomTitle = currentRomTitle.ifBlank { null },
                         onSaveModified = { modifiedFile ->
                             if (NativeCoreBridge.isRomLoaded() && activeSav != null && modifiedFile.absolutePath == activeSav.absolutePath) {
@@ -3794,7 +3895,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     ).show()
                 } catch (e: Exception) {
-                    showToast("Error abriendo PK-Vault: ${e.message}")
+                    showToast("Error PK-Vault: ${e.message}")
                     if (NativeCoreBridge.isRomLoaded()) resumeEmulation()
                 }
             },
@@ -3826,7 +3927,7 @@ class MainActivity : AppCompatActivity() {
                         com.retrosnes.emulator.ui.compose.LibraryCoverCache.clear()
                         composeState.coverCacheVersion++
                     }
-                    showToast(if (ok) "Portada guardada" else "No se pudo capturar la portada")
+                    showToast(getString(if (ok) R.string.notice_cover_saved else R.string.notice_cover_failed))
                 }
                 resumeEmulation()
             },
@@ -3836,7 +3937,7 @@ class MainActivity : AppCompatActivity() {
             },
             onResetLayout = {
                 binding.touchOverlay.resetLayout()
-                showToast("Controles restablecidos para este perfil de pantalla")
+                showToast(getString(R.string.notice_controls_reset))
             },
             onRemapGamepad = {
                 closeComposeOverlay(resumeGame = false)
@@ -3912,7 +4013,7 @@ class MainActivity : AppCompatActivity() {
                 if (activeConsole == ConsoleType.GB) {
                     NativeCoreBridge.cycleGBPalette()
                     val name = runCatching { NativeCoreBridge.getCurrentGBPaletteName() }.getOrDefault("")
-                    showToast(if (name.isNotBlank()) "Paleta GB: $name" else "Paleta GB cambiada")
+                    showToast(if (name.isNotBlank()) getString(R.string.notice_gb_palette, name) else getString(R.string.notice_gb_palette_changed))
                     composeState.menuSnapshot = buildQuickMenuSnapshot()
                 }
             },
@@ -3929,17 +4030,56 @@ class MainActivity : AppCompatActivity() {
                     cal.get(java.util.Calendar.SECOND),
                     savPath
                 )
-                showToast(if (ok) "Reloj RTC sincronizado" else "Reloj RTC no disponible en este juego")
+                showToast(getString(if (ok) R.string.notice_rtc_synced else R.string.notice_rtc_unavailable))
             },
             onToggleGbRumble = { enabled ->
-                getAppPreferences().edit().putBoolean("gb_rumble_enabled", enabled).apply()
+                val ed = getAppPreferences().edit().putBoolean("gb_rumble_enabled", enabled)
+                if (enabled) {
+                    isGbPrinterEnabled = false
+                    ed.putBoolean("gb_printer_enabled", false)
+                    NativeCoreBridge.setGbPrinterEnabled(false)
+                }
+                ed.apply()
+                isCartridgeRumbleEnabled = enabled
+                if (!enabled) cancelContinuousRumble()
                 NativeCoreBridge.setGbRumbleEnabled(enabled)
                 composeState.menuSnapshot = buildQuickMenuSnapshot()
             },
             onToggleGbPrinter = { enabled ->
-                getAppPreferences().edit().putBoolean("gb_printer_enabled", enabled).apply()
-                NativeCoreBridge.setGbPrinterEnabled(enabled)
-                composeState.menuSnapshot = buildQuickMenuSnapshot()
+                if (enabled && (NativeCoreBridge.isLinkActive() || NativeCoreBridge.getGbWirelessRole() != 0)) {
+                    isGbPrinterEnabled = false
+                    getAppPreferences().edit().putBoolean("gb_printer_enabled", false).apply()
+                    showToast(getString(R.string.notice_gb_printer_link_conflict))
+                    composeState.menuSnapshot = buildQuickMenuSnapshot()
+                } else if (enabled) {
+                    // Mutual exclusivity: enabling GB Printer turns off GB Rumble
+                    isCartridgeRumbleEnabled = false
+                    cancelContinuousRumble()
+                    isGbPrinterEnabled = true
+                    getAppPreferences().edit()
+                        .putBoolean("gb_rumble_enabled", false)
+                        .putBoolean("gb_printer_enabled", true)
+                        .apply()
+                    NativeCoreBridge.setGbRumbleEnabled(false)
+                    if (activeConsole == ConsoleType.GB && !isGbUsingMgbaCore && currentRomUri != null) {
+                        val reloadUri = currentRomUri!!
+                        val reloadTitle = currentRomTitle
+                        val reloadCrc = currentRomCRC32
+                        if (reloadCrc != 0L && reloadTitle.isNotBlank() && NativeCoreBridge.isRomLoaded()) {
+                            CartridgeManager.autoSaveSRAM(this, ConsoleType.GB, reloadTitle, reloadCrc, currentRomFileName)
+                        }
+                        closeComposeOverlay(resumeGame = false)
+                        loadRomFromUri(reloadUri, reloadTitle, ConsoleType.GB, reloadCrc)
+                    } else {
+                        NativeCoreBridge.setGbPrinterEnabled(true)
+                        composeState.menuSnapshot = buildQuickMenuSnapshot()
+                    }
+                } else {
+                    isGbPrinterEnabled = false
+                    getAppPreferences().edit().putBoolean("gb_printer_enabled", false).apply()
+                    NativeCoreBridge.setGbPrinterEnabled(false)
+                    composeState.menuSnapshot = buildQuickMenuSnapshot()
+                }
             },
             onTogglePsxDualAnalog = { enabled ->
                 binding.touchOverlay.isPsxDualAnalogActive = enabled
@@ -4117,7 +4257,7 @@ class MainActivity : AppCompatActivity() {
                 },
                 onOpenRaAccountDialog = {
                     showRaLoginDialog {
-                        showToast("Cuenta de RetroAchievements conectada")
+                        showToast(getString(R.string.notice_ra_connected))
                         composeState.raSessionVersion++
                     }
                 },
@@ -4267,8 +4407,13 @@ class MainActivity : AppCompatActivity() {
             tiltActive = isTiltSensorEnabled,
             micActive = binding.touchOverlay.isNdsMicActive,
             gbPaletteName = gbPalName,
-            gbRumbleEnabled = prefs.getBoolean("gb_rumble_enabled", true),
-            gbPrinterEnabled = prefs.getBoolean("gb_printer_enabled", false),
+            gbRumbleEnabled = run {
+                val pOn = prefs.getBoolean("gb_printer_enabled", false) &&
+                    !NativeCoreBridge.isLinkActive() && NativeCoreBridge.getGbWirelessRole() == 0
+                if (pOn) false else prefs.getBoolean("gb_rumble_enabled", true)
+            },
+            gbPrinterEnabled = prefs.getBoolean("gb_printer_enabled", false) &&
+                !NativeCoreBridge.isLinkActive() && NativeCoreBridge.getGbWirelessRole() == 0,
             psxDualAnalogActive = binding.touchOverlay.isPsxDualAnalogActive,
             psxCurrentDisc = curDisc,
             psxTotalDiscs = totalDiscs,
@@ -5250,10 +5395,19 @@ class MainActivity : AppCompatActivity() {
                 binding.touchOverlay.isMouseMode = false
                 binding.layoutMouseHud.visibility = View.GONE
                 binding.layoutSolarHud.visibility = View.GONE
-                enableTiltSensor(false)
+                val mbcType = if (romBytes != null && romBytes.size > 0x147) (romBytes[0x147].toInt() and 0xFF) else 0
+                val isGbTilt = (mbcType == 0x22)
+                enableTiltSensor(isGbTilt)
 
-                isCartridgeRumbleEnabled = false
-                isGbPrinterEnabled = false
+                val gbPrefs = getAppPreferences()
+                val gbLinkBusy = NativeCoreBridge.isLinkActive() || NativeCoreBridge.getGbWirelessRole() != 0
+                val gbPrinter = gbPrefs.getBoolean("gb_printer_enabled", false) && !gbLinkBusy
+                val gbRumble = if (gbPrinter) false else gbPrefs.getBoolean("gb_rumble_enabled", true)
+                isGbPrinterEnabled = gbPrinter
+                isCartridgeRumbleEnabled = gbRumble
+                if (!gbRumble) cancelContinuousRumble()
+                NativeCoreBridge.setGbRumbleEnabled(gbRumble)
+                NativeCoreBridge.setGbPrinterEnabled(gbPrinter)
             }
             ConsoleType.GBA -> {
                 binding.touchOverlay.isZapperMode = false
@@ -5342,7 +5496,7 @@ class MainActivity : AppCompatActivity() {
 
                     if (cleanExt == ".cue") {
                         runOnUiThread {
-                            showToast("Para PSX, selecciona directamente el archivo .bin del juego")
+                            showToast(getString(R.string.notice_psx_select_bin))
                             resumeEmulation()
                         }
                         return@Thread
@@ -5423,7 +5577,17 @@ class MainActivity : AppCompatActivity() {
                             binding.touchOverlay.isNdsMicActive = getAppPreferences().getBoolean("nds_mic_enabled", false)
                         }
 
-                        CoreManager.prepareCore(this@MainActivity, console)
+                        if (console == ConsoleType.GB) {
+                            val mbcType = if (romBytes.size > 0x147) (romBytes[0x147].toInt() and 0xFF) else 0
+                            val needsMgba = mbcType in setOf(0x1C, 0x1D, 0x1E, 0x22, 0xFC)
+                            val wantsPrinter = getAppPreferences().getBoolean("gb_printer_enabled", false)
+                            val useMgba = needsMgba || wantsPrinter
+                            currentGbNeedsMgbaHardware = needsMgba
+                            isGbUsingMgbaCore = useMgba
+                            CoreManager.prepareGbCore(this@MainActivity, useMgba)
+                        } else {
+                            CoreManager.prepareCore(this@MainActivity, console)
+                        }
                         if (console == ConsoleType.N64) {
                             prepareN64PaksBeforeLoad(romBytes, preferredTitle ?: effectiveFilename)
                         }
@@ -5682,7 +5846,7 @@ class MainActivity : AppCompatActivity() {
                                 if (savedFile != null) {
                                     runOnUiThread {
                                         if (!isFinishing && !isDestroyed) {
-                                            showToast("Print saved: saves/$savedFile")
+                                            showToast(getString(R.string.notice_gb_print_saved, savedFile))
                                         }
                                     }
                                 }

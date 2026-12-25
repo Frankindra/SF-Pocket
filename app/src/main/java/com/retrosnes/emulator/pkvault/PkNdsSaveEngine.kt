@@ -20,7 +20,9 @@ object PkNdsSaveEngine {
     const val PK_SIZE = 136
     const val SLOTS_PER_BOX = 30
     const val GEN4_STORAGE_MAGIC = 0x20060623L
-    private const val SLOT_B_OFFSET = 0x40000
+    private const val GEN4_SLOT_B_OFFSET = 0x40000
+    private const val GEN5_BW_SLOT_B_OFFSET = 0x24000
+    private const val GEN5_B2W2_SLOT_B_OFFSET = 0x26000
 
     // Offsets y tamaños oficiales de bloque Storage / Checksum Info
     private const val DP_GENERAL_SIZE = 0xC100
@@ -193,25 +195,66 @@ object PkNdsSaveEngine {
         return stored == computed
     }
 
+    private fun isValidGen5BoxMirrors(
+        bytes: ByteArray,
+        base: Int,
+        infoOffset: Int
+    ): Boolean {
+        var nonZeroBoxes = 0
+        var matchedBoxes = 0
+        for (box in 0 until 24) {
+            val boxBase = base + GEN5_BOXES_START + box * BOX_STRIDE_1000
+            val crcPos = boxBase + GEN5_BOX_CRC_REL
+            val mirrorPos = base + infoOffset + (1 + box) * 2
+            if (crcPos + 2 > bytes.size || mirrorPos + 2 > bytes.size) return false
+            val stored = readLE16(bytes, crcPos)
+            val mirror = readLE16(bytes, mirrorPos)
+            if (stored == 0 && mirror == 0) continue
+            val computed = crc16Ccitt(bytes, boxBase, GEN5_BOX_DATA_LEN)
+            if (stored == computed && mirror == computed) {
+                matchedBoxes++
+                var hasNonZero = false
+                for (i in 0 until 32) {
+                    if (bytes[boxBase + i].toInt() != 0) { hasNonZero = true; break }
+                }
+                if (hasNonZero) nonZeroBoxes++
+            }
+        }
+        return matchedBoxes >= 20 && nonZeroBoxes >= 1
+    }
+
     fun detectNdsGeneration(bytes: ByteArray): PkSaveEngine.SaveGeneration {
         if (bytes.size < NDS_SAVE_SIZE) return PkSaveEngine.SaveGeneration.UNKNOWN
 
-        // 1. Comprobar Gen 4 (DP, Pt, HGSS) en ranura A o B con magic + size + CRC-16
+        // 1. Check Gen 4 (DP, Pt, HGSS) in Slot A (0x0) or Slot B (0x40000)
         for (layout in listOf(LAYOUT_HGSS, LAYOUT_PT, LAYOUT_DP)) {
-            if (isValidGen4Slot(bytes, 0, layout) || isValidGen4Slot(bytes, SLOT_B_OFFSET, layout)) {
+            if (isValidGen4Slot(bytes, 0, layout) || isValidGen4Slot(bytes, GEN4_SLOT_B_OFFSET, layout)) {
                 return layout.gen
             }
         }
 
-        // 2. Comprobar Gen 5 (B2W2 y BW) por CRC-16 maestro del Checksum Info Block
+        // 2. Check Gen 5 (B2W2 Slot B = 0x26000, BW Slot B = 0x24000) by master CRC-16
         if (isValidGen5Slot(bytes, 0, B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET) ||
-            isValidGen5Slot(bytes, SLOT_B_OFFSET, B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET)
+            isValidGen5Slot(bytes, GEN5_B2W2_SLOT_B_OFFSET, B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET)
         ) {
             return PkSaveEngine.SaveGeneration.GEN5_B2W2
         }
 
         if (isValidGen5Slot(bytes, 0, BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET) ||
-            isValidGen5Slot(bytes, SLOT_B_OFFSET, BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET)
+            isValidGen5Slot(bytes, GEN5_BW_SLOT_B_OFFSET, BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET)
+        ) {
+            return PkSaveEngine.SaveGeneration.GEN5_BW
+        }
+
+        // 3. Fallback for Gen 5 saves with valid box CRC mirrors
+        if (isValidGen5BoxMirrors(bytes, 0, B2W2_INFO_OFFSET) ||
+            isValidGen5BoxMirrors(bytes, GEN5_B2W2_SLOT_B_OFFSET, B2W2_INFO_OFFSET)
+        ) {
+            return PkSaveEngine.SaveGeneration.GEN5_B2W2
+        }
+
+        if (isValidGen5BoxMirrors(bytes, 0, BW_INFO_OFFSET) ||
+            isValidGen5BoxMirrors(bytes, GEN5_BW_SLOT_B_OFFSET, BW_INFO_OFFSET)
         ) {
             return PkSaveEngine.SaveGeneration.GEN5_BW
         }
@@ -223,25 +266,35 @@ object PkNdsSaveEngine {
         val layout = layoutForGen4(gen)
         if (layout != null) {
             val validA = isValidGen4Slot(bytes, 0, layout)
-            val validB = isValidGen4Slot(bytes, SLOT_B_OFFSET, layout)
+            val validB = isValidGen4Slot(bytes, GEN4_SLOT_B_OFFSET, layout)
             if (validA && validB) {
                 val footerA = layout.storageRel + layout.storageSize - layout.footerSize
-                val footerB = SLOT_B_OFFSET + footerA
+                val footerB = GEN4_SLOT_B_OFFSET + footerA
                 val cntA = readLE32(bytes, footerA + layout.counterRelInFooter)
                 val cntB = readLE32(bytes, footerB + layout.counterRelInFooter)
-                return if (cntB > cntA) SLOT_B_OFFSET else 0
+                return if (cntB > cntA) GEN4_SLOT_B_OFFSET else 0
             }
-            return if (validB) SLOT_B_OFFSET else 0
+            return if (validB) GEN4_SLOT_B_OFFSET else 0
         }
 
-        val info = when (gen) {
-            PkSaveEngine.SaveGeneration.GEN5_BW -> Triple(BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET)
-            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> Triple(B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET)
+        val (infoOffset, infoLen, masterCrcOffset, slotB) = when (gen) {
+            PkSaveEngine.SaveGeneration.GEN5_BW -> listOf(BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET, GEN5_BW_SLOT_B_OFFSET)
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> listOf(B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET, GEN5_B2W2_SLOT_B_OFFSET)
             else -> return 0
         }
-        val validA = isValidGen5Slot(bytes, 0, info.first, info.second, info.third)
-        val validB = isValidGen5Slot(bytes, SLOT_B_OFFSET, info.first, info.second, info.third)
-        return if (!validA && validB) SLOT_B_OFFSET else 0
+        val validA = isValidGen5Slot(bytes, 0, infoOffset, infoLen, masterCrcOffset) ||
+            isValidGen5BoxMirrors(bytes, 0, infoOffset)
+        val validB = isValidGen5Slot(bytes, slotB, infoOffset, infoLen, masterCrcOffset) ||
+            isValidGen5BoxMirrors(bytes, slotB, infoOffset)
+        if (validA && validB) {
+            // In Gen 5, save counter resides at offset 0x00000 / slotB + 0x00000 in block 0?
+            // Actually block 0x23F8C (BW) / 0x25F94 (B2W2) holds the global save counter.
+            val cntOff = if (gen == PkSaveEngine.SaveGeneration.GEN5_BW) 0x23F8C else 0x25F94
+            val cntA = readLE32(bytes, cntOff)
+            val cntB = readLE32(bytes, slotB + cntOff)
+            return if (cntB > cntA) slotB else 0
+        }
+        return if (!validA && validB) slotB else 0
     }
 
     fun getActiveBoxIndex(bytes: ByteArray, gen: PkSaveEngine.SaveGeneration): Int {
@@ -717,23 +770,29 @@ object PkNdsSaveEngine {
                 writeLE16(bytes, footerStart + layout.crcRelInFooter, crc)
             }
             if (slotACounter > 0L) initSlot(0, slotACounter)
-            if (slotBCounter > 0L) initSlot(SLOT_B_OFFSET, slotBCounter)
+            if (slotBCounter > 0L) initSlot(GEN4_SLOT_B_OFFSET, slotBCounter)
             return bytes
         }
 
-        val (infoOffset, infoLen, masterCrcOffset) = when (gen) {
-            PkSaveEngine.SaveGeneration.GEN5_BW -> Triple(BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET)
-            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> Triple(B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET)
+        val (infoOffset, infoLen, masterCrcOffset, slotB) = when (gen) {
+            PkSaveEngine.SaveGeneration.GEN5_BW -> listOf(BW_INFO_OFFSET, BW_INFO_LEN, BW_MASTER_CRC_OFFSET, GEN5_BW_SLOT_B_OFFSET)
+            PkSaveEngine.SaveGeneration.GEN5_B2W2 -> listOf(B2W2_INFO_OFFSET, B2W2_INFO_LEN, B2W2_MASTER_CRC_OFFSET, GEN5_B2W2_SLOT_B_OFFSET)
             else -> return bytes
         }
-        for (box in 0 until 24) {
-            val boxBase = GEN5_BOXES_START + box * BOX_STRIDE_1000
-            val boxCrc = crc16Ccitt(bytes, boxBase, GEN5_BOX_DATA_LEN)
-            writeLE16(bytes, boxBase + GEN5_BOX_CRC_REL, boxCrc)
-            writeLE16(bytes, infoOffset + (1 + box) * 2, boxCrc)
+        val cntOff = if (gen == PkSaveEngine.SaveGeneration.GEN5_BW) 0x23F8C else 0x25F94
+        fun initGen5Slot(base: Int, counter: Long) {
+            for (box in 0 until 24) {
+                val boxBase = base + GEN5_BOXES_START + box * BOX_STRIDE_1000
+                val boxCrc = crc16Ccitt(bytes, boxBase, GEN5_BOX_DATA_LEN)
+                writeLE16(bytes, boxBase + GEN5_BOX_CRC_REL, boxCrc)
+                writeLE16(bytes, base + infoOffset + (1 + box) * 2, boxCrc)
+            }
+            writeLE32(bytes, base + cntOff, counter)
+            val masterCrc = crc16Ccitt(bytes, base + infoOffset, infoLen)
+            writeLE16(bytes, base + masterCrcOffset, masterCrc)
         }
-        val masterCrc = crc16Ccitt(bytes, infoOffset, infoLen)
-        writeLE16(bytes, masterCrcOffset, masterCrc)
+        if (slotACounter > 0L) initGen5Slot(0, slotACounter)
+        if (slotBCounter > 0L) initGen5Slot(slotB, slotBCounter)
         return bytes
     }
 

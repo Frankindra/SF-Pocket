@@ -4,7 +4,7 @@ import android.opengl.GLES20
 import android.util.Log
 
 enum class ShaderType(val displayName: String) {
-    DEFAULT("Original / Suave"),
+    DEFAULT("Original"),
     DIORAMA_25D("Diorama 2.5D PK"),
     SHARP_BILINEAR("Sharp Pixel (Quilez)"),
     CRT_SCANLINES("CRT Scanlines"),

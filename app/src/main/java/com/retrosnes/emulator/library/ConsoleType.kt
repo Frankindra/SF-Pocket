@@ -158,11 +158,7 @@ enum class ConsoleType(
     );
 
     val defaultShader: ShaderType
-        get() = when (this) {
-            SNES, NES, GENESIS, PSX, N64 -> ShaderType.CRT_TRINITRON
-            NDS, GBA -> ShaderType.CRT_SCANLINES
-            GB -> ShaderType.LCD_GRID
-        }
+        get() = ShaderType.DEFAULT
 
     companion object {
         fun fromExtension(pathOrName: String): ConsoleType {

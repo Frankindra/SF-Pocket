@@ -78,12 +78,13 @@ class PkVaultDialog(
     private var selectedIsGame = true
     private var selectedSlotIndex = -1
 
-    // Modo Solo Bóveda cuando se abre desde la Biblioteca sin un juego activo
-    private val isVaultOnlyMode: Boolean = (activeSaveFile == null || !activeSaveFile.exists())
+    // Vault-Only mode ONLY when opened from the Library without an active game
+    private val isVaultOnlyMode: Boolean = (activeRomTitle == null && activeSaveFile == null)
 
     // Estado del Candado del Modo Editor y Modo de Vista Adaptativa (0=Dual, 1=Solo Juego Grande, 2=Solo Bóveda Grande)
     private var isEditorUnlocked = false
-    private var viewMode = if (activeSaveFile == null || !activeSaveFile.exists()) 2 else 0
+    private var viewMode = if (activeRomTitle == null && activeSaveFile == null) 2 else 0
+    private var resetSaveBtnRunnable: Runnable? = null
 
     // Vistas principales
     private lateinit var btnViewModeToggle: Button
@@ -325,6 +326,7 @@ class PkVaultDialog(
     private fun persistCurrentSelectedMonsterModification(mon: UniversalMonster) {
         mon.isEdited = true
         mon.rawGen3Bytes = null
+        mon.rawNdsBytes = null
         if (selectedIsGame) {
             flushGameMonstersToBuffer()
             isCartridgeDirty = true
@@ -342,10 +344,11 @@ class PkVaultDialog(
         knownTrainersById.clear()
         defaultGen1TrainerName = null
 
-        if (activeSaveFile != null && activeSaveFile.exists()) {
-            val title = activeRomTitle ?: activeSaveFile.nameWithoutExtension
+        if (activeSaveFile != null || !activeRomTitle.isNullOrBlank()) {
+            val title = activeRomTitle ?: activeSaveFile?.nameWithoutExtension ?: "Game"
             val console = activeConsole ?: ConsoleType.GBA
-            cartridgeList.add(CartridgeEntry("[EN CURSO] $title", activeSaveFile, console, title))
+            val primaryFile = activeSaveFile ?: CartridgeManager.getSaveFile(context, title, 0L)
+            cartridgeList.add(CartridgeEntry("[EN CURSO] $title", primaryFile, console, title))
         }
 
         val allGames = CartridgeManager.getSavedGames(context)
@@ -441,7 +444,7 @@ class PkVaultDialog(
 
         val file = entry.saveFile
         if (!file.exists() || file.length() == 0L) {
-            txtStatusFeedback.text = "El archivo .sav no existe o está vacío."
+            txtStatusFeedback.text = context.getString(R.string.pkv_no_save_yet, entry.title)
             currentSaveBytes = null
             currentGameMonsters.fill(null)
             gameAdapter.notifyDataSetChanged()
@@ -772,7 +775,7 @@ class PkVaultDialog(
     // -----------------------------------------------------------------------------------------
 
     private fun buildSortedMoveCatalog(mon: UniversalMonster, targetGen: Int): List<MoveCatalogRow> {
-        val rawMoves = PkLegalityAndDataEngine.getAllMovesForGen(3)
+        val rawMoves = PkLegalityAndDataEngine.getAllMovesForGen(maxOf(targetGen, mon.sourceGen).coerceIn(1, 5))
         val rows = ArrayList<MoveCatalogRow>(rawMoves.size)
         for (info in rawMoves) {
             val st = PkLegalityAndDataEngine.evaluateMoveForMonster(mon, info.id, targetGen)
@@ -1044,8 +1047,12 @@ class PkVaultDialog(
     }
 
     private fun showHeldItemSelectorDialog(mon: UniversalMonster) {
-        val isGen2 = selectedIsGame && currentSaveGen == PkSaveEngine.SaveGeneration.GEN2
-        val catalogMap = if (isGen2) PkLegalityAndDataEngine.HOLD_ITEMS_GEN2 else PkLegalityAndDataEngine.HOLD_ITEMS_GEN3
+        val effectiveGen = if (selectedIsGame) getTargetGenNumber() else mon.sourceGen.coerceIn(1, 5)
+        val catalogMap = when (effectiveGen) {
+            2 -> PkLegalityAndDataEngine.HOLD_ITEMS_GEN2
+            4, 5 -> PkLegalityAndDataEngine.HOLD_ITEMS_GEN4_5
+            else -> PkLegalityAndDataEngine.HOLD_ITEMS_GEN3
+        }
         val entries = catalogMap.entries.toList()
         val labels = entries.map { (id, name) ->
             val currentTag = if (id == mon.heldItem) " [EQUIPADO]" else ""
@@ -1340,7 +1347,8 @@ class PkVaultDialog(
             id = 0L,
             vaultBox = currentVaultBoxIndex,
             vaultSlot = freeSlot,
-            rawGen3Bytes = sourceMon.rawGen3Bytes?.clone()
+            rawGen3Bytes = sourceMon.rawGen3Bytes?.clone(),
+            rawNdsBytes = sourceMon.rawNdsBytes?.clone()
         )
 
         val ok = db.depositMonster(currentVaultBoxIndex, freeSlot, cloned)
@@ -1375,7 +1383,7 @@ class PkVaultDialog(
         }
 
         val maxGen = getTargetGenNumber()
-        val allDexIds = (1..386).toList()
+        val allDexIds = (1..649).toList()
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1401,7 +1409,7 @@ class PkVaultDialog(
         root.addView(subTitle)
 
         val searchInput = EditText(context).apply {
-            hint = "Buscar por nombre o # de Pokédex (ej. 25, Pikachu, Latias)..."
+            hint = "Buscar por nombre o # de Pokédex (ej. 25, Pikachu, Lucario, Victini)..."
             setHintTextColor(Color.parseColor("#777788"))
             setTextColor(Color.WHITE)
             textSize = 12f
@@ -1479,7 +1487,9 @@ class PkVaultDialog(
                 val genOrigin = when {
                     dex <= 151 -> "Gen 1 (Kanto)"
                     dex <= 251 -> "Gen 2 (Johto)"
-                    else -> "Gen 3 (Hoenn)"
+                    dex <= 386 -> "Gen 3 (Hoenn)"
+                    dex <= 493 -> "Gen 4 (Sinnoh)"
+                    else -> "Gen 5 (Unova)"
                 }
 
                 val previewMon = UniversalMonster(nationalDex = dex, nickname = spName.uppercase(), level = minLvl)
@@ -1557,6 +1567,10 @@ class PkVaultDialog(
         }
 
         val sourceGen = when {
+            nationalDex > 493 -> 5
+            nationalDex > 386 -> 4
+            targetGen == 5 -> 5
+            targetGen == 4 -> 4
             nationalDex <= 151 && targetGen == 1 -> 1
             nationalDex <= 251 && targetGen == 2 -> 2
             else -> 3
@@ -1705,6 +1719,7 @@ class PkVaultDialog(
                 if (newOt.isNotEmpty()) {
                     mon.otName = newOt
                     mon.rawGen3Bytes = null
+                    mon.rawNdsBytes = null
                 }
 
                 if (checkSyncCartridge.isChecked && currentSaveBytes != null && newOt.isNotEmpty()) {
@@ -1715,6 +1730,7 @@ class PkVaultDialog(
                             if (m != null && (m.otName.equals(oldOt, ignoreCase = true) || PkSaveEngine.isGenericPlaceholderTrainerName(m.otName))) {
                                 m.otName = newOt
                                 m.rawGen3Bytes = null
+                                m.rawNdsBytes = null
                             }
                         }
                         isCartridgeDirty = true
@@ -1863,6 +1879,16 @@ class PkVaultDialog(
             isCartridgeDirty = false
             txtStatusFeedback.text = "Partida guardada y sincronizada (.bak creado)."
             onSaveModified?.invoke(file)
+
+            resetSaveBtnRunnable?.let { btnSaveAndSync.removeCallbacks(it) }
+            btnSaveAndSync.text = "CAMBIOS GUARDADOS"
+            btnSaveAndSync.setBackgroundColor(Color.parseColor("#2E7D32"))
+            val resetRunnable = Runnable {
+                btnSaveAndSync.text = "GUARDAR CAMBIOS EN CARTUCHO"
+                btnSaveAndSync.setBackgroundColor(Color.parseColor("#E65100"))
+            }
+            resetSaveBtnRunnable = resetRunnable
+            btnSaveAndSync.postDelayed(resetRunnable, 2500L)
         }
     }
 
@@ -1909,9 +1935,8 @@ class PkVaultDialog(
         val itemName = if (mon.heldItem == 0) {
             "Ninguno"
         } else {
-            PkLegalityAndDataEngine.HOLD_ITEMS_GEN3[mon.heldItem]
-                ?: PkLegalityAndDataEngine.HOLD_ITEMS_GEN2[mon.heldItem]
-                ?: "Objeto #${mon.heldItem}"
+            val itemGen = if (selectedIsGame) getTargetGenNumber() else mon.sourceGen.coerceIn(1, 5)
+            PkLegalityAndDataEngine.getItemName(mon.heldItem, itemGen)
         }
         val ballName = PkLegalityAndDataEngine.POKEBALL_NAMES[mon.pokeBall] ?: "Poké Ball"
         txtInspectorMoves.text = "Objeto: $itemName | Captura: $ballName | Origen: Gen ${mon.sourceGen}"

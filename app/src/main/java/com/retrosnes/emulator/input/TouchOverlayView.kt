@@ -824,19 +824,9 @@ class TouchOverlayView @JvmOverloads constructor(
             invalidate()
         }
 
-        // 4. Subtítulos dinámicos en pantalla de juego (Frases y Logros sobre la chapita)
-        if (areSubtitlesEnabled) {
-            val subtitleText: String? = when {
-                isAlertActive -> {
-                    val ach = tamagotchiWidget.engine.activeAchievement
-                    if (ach != null) "★ LOGRO: ${ach.title} (+${ach.points}P)" else null
-                }
-                isSpeechActive -> {
-                    tamagotchiWidget.engine.currentSpeechText
-                }
-                else -> null
-            }
-
+        // 4. Subtítulos dinámicos en pantalla de juego (solo si el motor emite habla; los logros ya tienen banner superior y animación en Pocket Buddy)
+        if (areSubtitlesEnabled && isSpeechActive) {
+            val subtitleText = tamagotchiWidget.engine.currentSpeechText
             if (!subtitleText.isNullOrBlank()) {
                 drawGameSubtitles(canvas, w, h, isPortrait, subtitleText)
                 postInvalidateDelayed(33L)
@@ -6104,6 +6094,8 @@ class TouchOverlayView @JvmOverloads constructor(
 
     fun triggerHaptic(profile: HapticProfile = HapticProfile.FACE_BUTTON) {
         if (!isHapticsOn) return
+        // Do not let touch/stick micro-clicks cancel an active N64/GB Rumble Pak motor pulse
+        if (NativeCoreBridge.getActiveRumbleStrength() > 0) return
         val v = vibrator ?: return
 
         try {

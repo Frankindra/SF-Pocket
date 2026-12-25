@@ -1,13 +1,13 @@
 # SF-Pocket
 
-> **v0.0.1 (Alpha)** — First public release. Very playable across supported systems, published as Alpha while community testing and polish continue.
+> **v0.0.2 (Alpha)** — Second public alpha release. Very playable across supported systems, published as Alpha while community testing and polish continue.
 
 Independent multi-system retro handheld emulator for Android, built with **Jetpack Compose (Obsidian & Crystal)** UI, tactile skins with **Crystal** color palettes, and responsive layouts for **portrait, square (1:1), and landscape** screens.
 
 ## Download
 
 Get the latest APK from **[Releases](https://github.com/Frankindra/SF-Pocket/releases)**:
-- File: `SF-Pocket-v0.0.1-alpha.apk`
+- File: `SF-Pocket-v0.0.2-alpha.apk`
 - Requirements: **Android 7.0+ (API 24)**, **64-bit (`arm64-v8a`)**
 
 ## Supported Systems
@@ -15,7 +15,7 @@ Get the latest APK from **[Releases](https://github.com/Frankindra/SF-Pocket/rel
 Powered by open-source Libretro cores:
 - **SNES** — Snes9x
 - **NES** — FCEUmm
-- **GB / GBC** — Gambatte
+- **GB / GBC** — Gambatte (Link Cable) + mGBA (Rumble, Thermal Printer, MBC7 Tilt & Camera)
 - **GBA** — mGBA
 - **Sega Genesis / Mega Drive** — Genesis Plus GX
 - **PlayStation (PSX)** — PCSX-ReARMed
@@ -27,7 +27,7 @@ Powered by open-source Libretro cores:
 - **Unified Library & Favorites:** All 8 consoles in one grid with dynamic **Favorites** tab, golden cartridge frames, hybrid cover scraping (online thumbnails with offline fallback), and home-screen cartridge shortcuts.
 - **Obsidian & Crystal Skins:** Classic and Crystal translucent skins per console with automatic portrait, 1:1, and landscape adaptation and cutout-safe headers.
 - **Multiplayer:** Local Cable Link (GB / GBA / NDS) and Wi-Fi rooms with 4-digit PIN (no hotspot QR workarounds).
-- **Peripherals:** NES Zapper, SNES Mouse, GB Palette/RTC/Rumble/Printer, GBA Solar & Tilt sensors, NDS Microphone & Firmware Language, and **N64 Controller Pak** (`Auto`, `Rumble Pak`, `Memory Pak`, `Transfer Pak` mounting real GB/GBC `.sav` files with RTC-safe sync).
+- **Peripherals:** NES Zapper, SNES Mouse, GB Palette/RTC/Rumble/Printer/Tilt (mutually exclusive Printer & Rumble), GBA Solar & Tilt sensors, NDS Microphone & Firmware Language, and **N64 Controller Pak** (`Auto`, `Rumble Pak`, `Controller Pak`, `Transfer Pak` mounting real GB/GBC `.sav` files with RTC-safe sync; built-in 4 MB Expansion Pak).
 - **PK-Vault:** Local Pokémon bank & legality lab supporting **Gen 1–5** (GB / GBC / GBA / NDS).
 - **RetroAchievements:** On-demand local cache with optional RA account login.
 - **Pocket Buddy (`:pocketbuddy`):** Independent silent virtual companion module with 20 original species, progression, monochrome accessories, and two touch mini-games.

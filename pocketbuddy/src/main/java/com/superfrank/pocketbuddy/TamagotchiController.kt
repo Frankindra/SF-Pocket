@@ -211,12 +211,8 @@ class TamagotchiController(
 
     fun drawSubtitles(canvas: Canvas, screenW: Float, screenH: Float, density: Float) {
         if (!areSubtitlesEnabled || !isVisible) return
-        val text = when {
-            engine.isAchievementAlertActive() -> engine.activeAchievement?.let { "🏆 ${it.title} (+${it.points})" }
-            engine.isSpeechActive() -> engine.currentSpeechText
-            else -> null
-        } ?: return
-        if (text.isBlank()) return
+        val text = if (engine.isSpeechActive()) engine.currentSpeechText else null
+        if (text.isNullOrBlank()) return
 
         val fontSize = (11.5f * density).coerceIn(20f, 38f)
         subtitleTextPaint.textSize = fontSize

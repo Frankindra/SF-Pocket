@@ -1924,6 +1924,27 @@ object PkSaveEngine {
         val errorMessage: String? = null
     )
 
+    private fun compactMovesForGen(m1: Int, m2: Int, m3: Int, m4: Int, maxMoveId: Int, targetGen: Int): IntArray {
+        val raw = intArrayOf(m1, m2, m3, m4)
+        val out = IntArray(4)
+        val seen = HashSet<Int>()
+        var idx = 0
+        for (m in raw) {
+            val sanitized = when (targetGen) {
+                1 -> sanitizeMoveGen1(m)
+                2 -> sanitizeMoveGen2(m)
+                else -> if (m in 1..maxMoveId) m else 0
+            }
+            if (sanitized > 0 && seen.add(sanitized) && idx < 4) {
+                out[idx++] = sanitized
+            }
+        }
+        if (out[0] == 0) {
+            out[0] = 33 // Placaje por seguridad
+        }
+        return out
+    }
+
     fun canTransferToGen(monster: UniversalMonster, targetGen: Int): TransferResult {
         repairLegacyCorruptedMonster(monster)
         when (targetGen) {
@@ -1931,19 +1952,16 @@ object PkSaveEngine {
                 if (monster.nationalDex !in 1..151) {
                     return TransferResult(false, null, "No se puede transferir a Gen 1: Especie #${monster.nationalDex} (${monster.nickname}) supera los 151 originales.")
                 }
-                var m1 = sanitizeMoveGen1(monster.move1)
-                var m2 = sanitizeMoveGen1(monster.move2)
-                var m3 = sanitizeMoveGen1(monster.move3)
-                var m4 = sanitizeMoveGen1(monster.move4)
-                if (m1 == 0 && m2 == 0 && m3 == 0 && m4 == 0) {
-                    m1 = 33
-                }
+                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 165, 1)
                 val converted = monster.copy(
-                    move1 = m1,
-                    move2 = m2,
-                    move3 = m3,
-                    move4 = m4,
-                    rawGen3Bytes = null
+                    move1 = moves[0],
+                    move2 = moves[1],
+                    move3 = moves[2],
+                    move4 = moves[3],
+                    heldItem = 0,
+                    pokeBall = 4,
+                    rawGen3Bytes = null,
+                    rawNdsBytes = null
                 )
                 return TransferResult(true, converted)
             }
@@ -1951,19 +1969,18 @@ object PkSaveEngine {
                 if (monster.nationalDex !in 1..251) {
                     return TransferResult(false, null, "No se puede transferir a Gen 2: Especie #${monster.nationalDex} (${monster.nickname}) supera los 251 de Johto.")
                 }
-                var m1 = sanitizeMoveGen2(monster.move1)
-                var m2 = sanitizeMoveGen2(monster.move2)
-                var m3 = sanitizeMoveGen2(monster.move3)
-                var m4 = sanitizeMoveGen2(monster.move4)
-                if (m1 == 0 && m2 == 0 && m3 == 0 && m4 == 0) {
-                    m1 = 33
-                }
+                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 251, 2)
+                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 2)
+                val safeBall = if (monster.pokeBall in 1..5) monster.pokeBall else 4
                 val converted = monster.copy(
-                    move1 = m1,
-                    move2 = m2,
-                    move3 = m3,
-                    move4 = m4,
-                    rawGen3Bytes = null
+                    move1 = moves[0],
+                    move2 = moves[1],
+                    move3 = moves[2],
+                    move4 = moves[3],
+                    heldItem = mappedItem,
+                    pokeBall = safeBall,
+                    rawGen3Bytes = null,
+                    rawNdsBytes = null
                 )
                 return TransferResult(true, converted)
             }
@@ -1971,38 +1988,69 @@ object PkSaveEngine {
                 if (monster.nationalDex !in 1..386) {
                     return TransferResult(false, null, "No se puede transferir a Gen 3: Especie #${monster.nationalDex} (${monster.displayName}) excede los 386 de Hoenn.")
                 }
-                return TransferResult(true, monster)
+                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 354, 3)
+                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 3)
+                val safeBall = if (monster.pokeBall in 1..12) monster.pokeBall else 4
+                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
+                    moves[2] == monster.move3 && moves[3] == monster.move4
+                val keepRaw = monster.sourceGen == 3 && movesUnchanged &&
+                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
+                val converted = monster.copy(
+                    move1 = moves[0],
+                    move2 = moves[1],
+                    move3 = moves[2],
+                    move4 = moves[3],
+                    heldItem = mappedItem,
+                    pokeBall = safeBall,
+                    rawGen3Bytes = if (keepRaw) monster.rawGen3Bytes else null,
+                    rawNdsBytes = null
+                )
+                return TransferResult(true, converted)
             }
             4 -> {
                 if (monster.nationalDex !in 1..493) {
                     return TransferResult(false, null, "No se puede transferir a Gen 4: Especie #${monster.nationalDex} (${monster.displayName}) excede los 493 de Sinnoh.")
                 }
+                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 467, 4)
+                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 4)
+                val safeBall = if (monster.pokeBall in 1..24) monster.pokeBall else 4
+                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
+                    moves[2] == monster.move3 && moves[3] == monster.move4
+                val keepRaw = monster.sourceGen == 4 && movesUnchanged &&
+                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
                 val converted = monster.copy(
-                    move1 = if (monster.move1 in 1..467) monster.move1 else 0,
-                    move2 = if (monster.move2 in 1..467) monster.move2 else 0,
-                    move3 = if (monster.move3 in 1..467) monster.move3 else 0,
-                    move4 = if (monster.move4 in 1..467) monster.move4 else 0,
-                    rawNdsBytes = if (monster.sourceGen == 4) monster.rawNdsBytes else null
+                    move1 = moves[0],
+                    move2 = moves[1],
+                    move3 = moves[2],
+                    move4 = moves[3],
+                    heldItem = mappedItem,
+                    pokeBall = safeBall,
+                    rawGen3Bytes = null,
+                    rawNdsBytes = if (keepRaw) monster.rawNdsBytes else null
                 )
-                if (converted.move1 == 0 && converted.move2 == 0 && converted.move3 == 0 && converted.move4 == 0) {
-                    converted.move1 = 33
-                }
                 return TransferResult(true, converted)
             }
             5 -> {
                 if (monster.nationalDex !in 1..649) {
                     return TransferResult(false, null, "No se puede transferir a Gen 5: Especie #${monster.nationalDex} (${monster.displayName}) excede los 649 de Teselia.")
                 }
+                val moves = compactMovesForGen(monster.move1, monster.move2, monster.move3, monster.move4, 559, 5)
+                val mappedItem = PkLegalityAndDataEngine.mapOrSanitizeItemForTargetGen(monster.heldItem, monster.sourceGen, 5)
+                val safeBall = if (monster.pokeBall in 1..25) monster.pokeBall else 4
+                val movesUnchanged = moves[0] == monster.move1 && moves[1] == monster.move2 &&
+                    moves[2] == monster.move3 && moves[3] == monster.move4
+                val keepRaw = monster.sourceGen == 5 && movesUnchanged &&
+                    mappedItem == monster.heldItem && safeBall == monster.pokeBall
                 val converted = monster.copy(
-                    move1 = if (monster.move1 in 1..559) monster.move1 else 0,
-                    move2 = if (monster.move2 in 1..559) monster.move2 else 0,
-                    move3 = if (monster.move3 in 1..559) monster.move3 else 0,
-                    move4 = if (monster.move4 in 1..559) monster.move4 else 0,
-                    rawNdsBytes = if (monster.sourceGen == 5) monster.rawNdsBytes else null
+                    move1 = moves[0],
+                    move2 = moves[1],
+                    move3 = moves[2],
+                    move4 = moves[3],
+                    heldItem = mappedItem,
+                    pokeBall = safeBall,
+                    rawGen3Bytes = null,
+                    rawNdsBytes = if (keepRaw) monster.rawNdsBytes else null
                 )
-                if (converted.move1 == 0 && converted.move2 == 0 && converted.move3 == 0 && converted.move4 == 0) {
-                    converted.move1 = 33
-                }
                 return TransferResult(true, converted)
             }
             else -> return TransferResult(false, null, "Generación destino desconocida.")

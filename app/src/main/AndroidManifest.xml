@@ -110,12 +110,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Actividad del escáner QR ZXing adaptable a cualquier orientación (vertical/horizontal/1:1) -->
-        <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
-            android:screenOrientation="fullSensor"
-            tools:replace="screenOrientation" />
-
     </application>
 
 </manifest>

@@ -239,6 +239,17 @@ static const char* s_gbPalettes[] = {
     "GBC - Red",
     "GBC - Yellow"
 };
+static const char* s_mgbaGbPalettes[] = {
+    "DMG Green",
+    "GB Pocket",
+    "GBC Blue \xE2\x86\x90",
+    "GBC Brown \xE2\x86\x91",
+    "GBC Green \xE2\x86\x92",
+    "GBC Orange \xE2\x86\x93",
+    "Grayscale",
+    "GB Light",
+    "GBC Yellow \xE2\x86\x93"
+};
 static constexpr int NUM_GB_PALETTES = sizeof(s_gbPalettes) / sizeof(s_gbPalettes[0]);
 static std::atomic<int> s_currentGBPaletteIndex{0};
 
@@ -1238,8 +1249,20 @@ static void syncTransferPakPathsToCore() {
     }
 }
 
+// Declared ahead of cb_set_rumble_state so GB/GBC rumble gating works immediately
+static std::atomic<bool> s_gbRumbleEnabled{true};
+static std::atomic<bool> s_gbPrinterEnabled{false};
+
 static bool cb_set_rumble_state(unsigned port, enum retro_rumble_effect effect, uint16_t strength) {
     if (port != 0) return true; // Only player 1 vibrates the phone
+    if ((s_loadedSystem == "gb" || s_loadedSystem == "gbc") &&
+        !s_gbRumbleEnabled.load(std::memory_order_relaxed)) {
+        s_rumbleStrong.store(0, std::memory_order_relaxed);
+        s_rumbleWeak.store(0, std::memory_order_relaxed);
+        s_activeRumbleStrength.store(0, std::memory_order_release);
+        s_pendingRumbleStrength.store(0, std::memory_order_release);
+        return true;
+    }
     if (effect == RETRO_RUMBLE_STRONG) {
         s_rumbleStrong.store(strength, std::memory_order_relaxed);
     } else if (effect == RETRO_RUMBLE_WEAK) {
@@ -1250,12 +1273,358 @@ static bool cb_set_rumble_state(unsigned port, enum retro_rumble_effect effect, 
         s_rumbleWeak.load(std::memory_order_relaxed)
     );
     s_activeRumbleStrength.store(effective, std::memory_order_release);
+    static std::atomic<bool> s_loggedFirstRumble{false};
+    if (effective > 0 && !s_loggedFirstRumble.exchange(true)) {
+        LOGI("Rumble: first core signal (port=%u effect=%d strength=%u effective=%u)",
+             port, (int)effect, (unsigned)strength, (unsigned)effective);
+    }
     if (effective > 0) {
         uint16_t cur = s_pendingRumbleStrength.load(std::memory_order_relaxed);
         if (effective > cur) {
             s_pendingRumbleStrength.store(effective, std::memory_order_release);
         }
     }
+    return true;
+}
+
+// ===========================================================================
+// GB / GBC Virtual Thermal Printer (mGBA GBSIO Hook - exact V3 protocol)
+// ===========================================================================
+static std::mutex s_printerMutex;
+static int s_printerRxState = 0;
+static uint8_t s_printerCmd = 0;
+static uint8_t s_printerComp = 0;
+static uint16_t s_printerDataLen = 0;
+static uint16_t s_printerCalcChk = 0;
+static uint8_t s_printerChkLo = 0;
+static uint8_t s_printerStatus = 0x00;
+static int s_printerBusyPollsRemaining = 0;
+static std::vector<uint8_t> s_printerPayload;
+static std::vector<uint8_t> s_printerTileBuffer;
+static std::vector<uint32_t> s_printerAccumulatedPixels;
+static std::vector<uint32_t> s_printerReadyPixels;
+static int s_printerReadyWidth = 0;
+static int s_printerReadyHeight = 0;
+static uint64_t s_printerLastPrintFrame = 0;
+static std::atomic<bool> s_hasPendingPrinterImage{false};
+static std::atomic<bool> s_printerLoggedFirstSync{false};
+
+static void flushPrinterAccumulatedLocked() {
+    if (s_printerAccumulatedPixels.empty()) return;
+    int rows = static_cast<int>(s_printerAccumulatedPixels.size() / 160);
+    if (rows <= 0) {
+        s_printerAccumulatedPixels.clear();
+        return;
+    }
+    s_printerReadyPixels = s_printerAccumulatedPixels;
+    s_printerReadyWidth = 160;
+    s_printerReadyHeight = rows;
+    s_printerAccumulatedPixels.clear();
+    s_hasPendingPrinterImage.store(true, std::memory_order_release);
+    LOGI("GB Thermal Printer: Rendered print ready (%dx%d pixels)", s_printerReadyWidth, s_printerReadyHeight);
+}
+
+static void checkGbPrinterAutoFlush() {
+    if (!s_gbPrinterEnabled.load(std::memory_order_relaxed)) return;
+    std::lock_guard<std::mutex> lock(s_printerMutex);
+    if (!s_printerAccumulatedPixels.empty() &&
+        s_globalEmulationFrames > s_printerLastPrintFrame + 90) {
+        flushPrinterAccumulatedLocked();
+    }
+}
+
+static uint8_t processGbPrinterByte(uint8_t tx) {
+    std::lock_guard<std::mutex> lock(s_printerMutex);
+    switch (s_printerRxState) {
+        case 0: // SYNC_1 (0x88)
+            if (tx == 0x88) {
+                s_printerRxState = 1;
+                if (!s_printerLoggedFirstSync.exchange(true)) {
+                    LOGI("GB Printer: first SYNC byte (0x88) received via mGBA GBSIO");
+                }
+            }
+            return 0x00;
+        case 1: // SYNC_2 (0x33)
+            if (tx == 0x33) {
+                s_printerRxState = 2;
+            } else if (tx != 0x88) {
+                s_printerRxState = 0;
+            }
+            return 0x00;
+        case 2: // CMD (0x01=INIT, 0x02=PRINT, 0x04=DATA, 0x0F=STATUS)
+            s_printerCmd = tx;
+            s_printerCalcChk = tx;
+            s_printerRxState = 3;
+            return 0x00;
+        case 3: // COMPRESSION FLAG
+            s_printerComp = tx;
+            s_printerCalcChk = static_cast<uint16_t>(s_printerCalcChk + tx);
+            s_printerRxState = 4;
+            return 0x00;
+        case 4: // LEN_LO
+            s_printerDataLen = tx;
+            s_printerCalcChk = static_cast<uint16_t>(s_printerCalcChk + tx);
+            s_printerRxState = 5;
+            return 0x00;
+        case 5: // LEN_HI
+            s_printerDataLen |= (static_cast<uint16_t>(tx) << 8);
+            s_printerCalcChk = static_cast<uint16_t>(s_printerCalcChk + tx);
+            s_printerPayload.clear();
+            if (s_printerDataLen > 0 && s_printerDataLen <= 2048) {
+                s_printerPayload.reserve(s_printerDataLen);
+                s_printerRxState = 6;
+            } else {
+                s_printerDataLen = 0;
+                s_printerRxState = 7;
+            }
+            return 0x00;
+        case 6: // PAYLOAD BYTES
+            s_printerPayload.push_back(tx);
+            s_printerCalcChk = static_cast<uint16_t>(s_printerCalcChk + tx);
+            if (s_printerPayload.size() >= s_printerDataLen) {
+                s_printerRxState = 7;
+            }
+            return 0x00;
+        case 7: // CHK_LO
+            s_printerChkLo = tx;
+            s_printerRxState = 8;
+            return 0x00;
+        case 8: // CHK_HI
+            s_printerRxState = 9;
+            return 0x00;
+        case 9: { // ALIVE / DEVICE ID (0x81) & COMMAND EXECUTION
+            if (s_printerCmd == 0x01) { // INIT
+                s_printerTileBuffer.clear();
+                s_printerStatus = 0x00;
+                s_printerBusyPollsRemaining = 0;
+            } else if (s_printerCmd == 0x04) { // DATA
+                if (!s_printerPayload.empty()) {
+                    if (s_printerComp == 0) {
+                        s_printerTileBuffer.insert(s_printerTileBuffer.end(),
+                                                   s_printerPayload.begin(),
+                                                   s_printerPayload.end());
+                    } else {
+                        // RLE decompression
+                        size_t i = 0;
+                        while (i < s_printerPayload.size()) {
+                            uint8_t tag = s_printerPayload[i++];
+                            if (tag & 0x80) {
+                                size_t runLen = static_cast<size_t>(tag & 0x7F) + 2;
+                                if (i < s_printerPayload.size()) {
+                                    uint8_t val = s_printerPayload[i++];
+                                    s_printerTileBuffer.insert(s_printerTileBuffer.end(), runLen, val);
+                                }
+                            } else {
+                                size_t litLen = static_cast<size_t>(tag & 0x7F) + 1;
+                                for (size_t k = 0; k < litLen && i < s_printerPayload.size(); ++k) {
+                                    s_printerTileBuffer.push_back(s_printerPayload[i++]);
+                                }
+                            }
+                        }
+                    }
+                    s_printerStatus = 0x08; // Unprinted data ready in buffer
+                } else if (!s_printerTileBuffer.empty()) {
+                    s_printerStatus = 0x08; // EOF empty DATA packet: keep bit 3 set until PRINT
+                }
+            } else if (s_printerCmd == 0x02) { // PRINT
+                uint8_t margins = (s_printerPayload.size() >= 2) ? s_printerPayload[1] : 0x03;
+                uint8_t palByte = (s_printerPayload.size() >= 3) ? s_printerPayload[2] : 0xE4;
+                if (palByte == 0x00) palByte = 0xE4;
+
+                const uint32_t shadeLut[4] = {
+                    0xFFFFFFFFu, // 0: White thermal paper
+                    0xFFAAAAAAu, // 1: Light gray
+                    0xFF555555u, // 2: Dark gray
+                    0xFF111111u  // 3: Deep thermal black
+                };
+
+                size_t totalTiles = s_printerTileBuffer.size() / 16;
+                size_t tileRows = (totalTiles + 19) / 20;
+                if (tileRows > 0) {
+                    size_t startPixelIdx = s_printerAccumulatedPixels.size();
+                    s_printerAccumulatedPixels.resize(startPixelIdx + tileRows * 8 * 160, 0xFFFFFFFFu);
+                    for (size_t tr = 0; tr < tileRows; ++tr) {
+                        for (size_t tc = 0; tc < 20; ++tc) {
+                            size_t tileIdx = tr * 20 + tc;
+                            if (tileIdx >= totalTiles) break;
+                            const uint8_t* tilePtr = s_printerTileBuffer.data() + tileIdx * 16;
+                            for (size_t py = 0; py < 8; ++py) {
+                                uint8_t lo = tilePtr[py * 2];
+                                uint8_t hi = tilePtr[py * 2 + 1];
+                                size_t rowOffset = startPixelIdx + (tr * 8 + py) * 160 + tc * 8;
+                                for (size_t px = 0; px < 8; ++px) {
+                                    int bit = 7 - static_cast<int>(px);
+                                    int colorIdx = ((hi >> bit) & 1) << 1 | ((lo >> bit) & 1);
+                                    int shade = (palByte >> (colorIdx * 2)) & 0x03;
+                                    s_printerAccumulatedPixels[rowOffset + px] = shadeLut[shade];
+                                }
+                            }
+                        }
+                    }
+                }
+                s_printerTileBuffer.clear();
+                s_printerLastPrintFrame = s_globalEmulationFrames;
+                if ((margins & 0x0F) > 0 || s_printerAccumulatedPixels.size() >= 160 * 288) {
+                    flushPrinterAccumulatedLocked();
+                }
+                s_printerStatus = 0x06;
+                s_printerBusyPollsRemaining = 3;
+            }
+            s_printerRxState = 10;
+            return 0x81;
+        }
+        case 10: { // STATUS BYTE
+            uint8_t st = s_printerStatus;
+            if (s_printerCmd == 0x0F) {
+                if (s_printerBusyPollsRemaining > 0) {
+                    s_printerBusyPollsRemaining--;
+                    if (s_printerBusyPollsRemaining == 0) {
+                        s_printerStatus = 0x04;
+                    }
+                } else if (s_printerStatus == 0x04) {
+                    s_printerStatus = 0x00;
+                }
+            }
+            s_printerRxState = 0;
+            return st;
+        }
+        default:
+            s_printerRxState = 0;
+            return 0x00;
+    }
+}
+
+struct GbPrinterSioDriverRaw {
+    void* p;
+    bool (*init)(GbPrinterSioDriverRaw* driver);
+    void (*deinit)(GbPrinterSioDriverRaw* driver);
+    void (*writeSB)(GbPrinterSioDriverRaw* driver, uint8_t value);
+    uint8_t (*writeSC)(GbPrinterSioDriverRaw* driver, uint8_t value);
+};
+
+static uint8_t* s_gbPrinterGbPtr = nullptr;
+static uint8_t* s_gbPrinterSioPtr = nullptr;
+static void** s_gbPrinterDriverSlot = nullptr;
+static uint8_t* s_gbPrinterPendingSB = nullptr;
+static std::atomic<uint8_t> s_gbPrinterLastSB{0xFF};
+static GbPrinterSioDriverRaw s_gbPrinterDriver = {};
+
+static bool gb_printer_sio_init(GbPrinterSioDriverRaw* driver) { (void)driver; return true; }
+static void gb_printer_sio_deinit(GbPrinterSioDriverRaw* driver) { (void)driver; }
+static void gb_printer_sio_write_sb(GbPrinterSioDriverRaw* driver, uint8_t value) {
+    (void)driver;
+    s_gbPrinterLastSB.store(value, std::memory_order_release);
+}
+static uint8_t gb_printer_sio_write_sc(GbPrinterSioDriverRaw* driver, uint8_t value) {
+    (void)driver;
+    if (s_gbPrinterEnabled.load(std::memory_order_relaxed) &&
+        !s_isLinkActive.load(std::memory_order_relaxed) &&
+        s_gbWirelessRole.load(std::memory_order_relaxed) == 0) {
+        if ((value & 0x81) == 0x81) {
+            uint8_t tx = s_gbPrinterLastSB.load(std::memory_order_acquire);
+            uint8_t reply = processGbPrinterByte(tx);
+            if (s_gbPrinterPendingSB) {
+                *s_gbPrinterPendingSB = reply;
+            }
+        }
+    }
+    return value;
+}
+
+static void detachGbPrinterSioDriver() {
+    if (s_gbPrinterDriverSlot && *s_gbPrinterDriverSlot == &s_gbPrinterDriver) {
+        *s_gbPrinterDriverSlot = nullptr;
+    }
+    s_gbPrinterGbPtr = nullptr;
+    s_gbPrinterSioPtr = nullptr;
+    s_gbPrinterDriverSlot = nullptr;
+    s_gbPrinterPendingSB = nullptr;
+}
+
+static bool attachGbPrinterSioDriver(CoreDispatch& coreDisp) {
+    detachGbPrinterSioDriver();
+    if (!coreDisp.handle || !coreDisp.run) return false;
+
+    Dl_info dlinfo = {};
+    if (!dladdr(reinterpret_cast<void*>(coreDisp.run), &dlinfo) || !dlinfo.dli_fbase) {
+        LOGE("attachGbPrinterSioDriver: dladdr failed");
+        return false;
+    }
+    // Only hook mGBA core (skip Gambatte / other cores safely)
+    if (dlinfo.dli_fname && strstr(dlinfo.dli_fname, "mgba") == nullptr) {
+        LOGI("attachGbPrinterSioDriver: active core is not mGBA (%s), skipping hook", dlinfo.dli_fname);
+        return false;
+    }
+    uintptr_t base = reinterpret_cast<uintptr_t>(dlinfo.dli_fbase);
+    uint8_t* gb = nullptr;
+    uint8_t* sio = nullptr;
+
+#if defined(__aarch64__)
+    // Primary fast-path for bundled arm64-v8a mgba_libretro_android.so (identical to V3)
+    void* candidateCore = *reinterpret_cast<void**>(base + 0x2642d8);
+    if (candidateCore) {
+        uint8_t* candidateGb = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(candidateCore) + sizeof(void*));
+        if (candidateGb && *reinterpret_cast<void**>(candidateGb + 0x8b8) == candidateGb) {
+            gb = candidateGb;
+            sio = candidateGb + 0x8b8;
+        }
+    }
+#endif
+
+    // Dynamic fallback scan using WRAM pointer match & self-referential sio->p == gb invariant
+    if (!gb && coreDisp.get_memory_data) {
+        void* wramPtr = coreDisp.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+        if (wramPtr) {
+            for (uintptr_t off = 0x150000; off < 0x280000; off += sizeof(void*)) {
+                void* cCore = *reinterpret_cast<void**>(base + off);
+                if (!cCore || (reinterpret_cast<uintptr_t>(cCore) & (sizeof(void*) - 1)) != 0) continue;
+                uint8_t* cGb = *reinterpret_cast<uint8_t**>(static_cast<uint8_t*>(cCore) + sizeof(void*));
+                if (!cGb || (reinterpret_cast<uintptr_t>(cGb) & (sizeof(void*) - 1)) != 0) continue;
+                for (size_t wOff = 0x100; wOff <= 0x200; wOff += sizeof(void*)) {
+                    if (*reinterpret_cast<void**>(cGb + wOff) == wramPtr) {
+                        for (size_t sOff = 0x400; sOff <= 0xB00; sOff += sizeof(void*)) {
+                            if (*reinterpret_cast<void**>(cGb + sOff) == cGb) {
+                                gb = cGb;
+                                sio = cGb + sOff;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+                if (gb && sio) break;
+            }
+        }
+    }
+
+    if (!gb || !sio) {
+        LOGE("attachGbPrinterSioDriver: Could not locate struct GB / GBSIO in mGBA");
+        return false;
+    }
+
+    s_gbPrinterGbPtr = gb;
+    s_gbPrinterSioPtr = sio;
+#if defined(__aarch64__) || defined(__x86_64__)
+    s_gbPrinterDriverSlot = reinterpret_cast<void**>(sio + 0x30);
+    s_gbPrinterPendingSB = sio + 0x44;
+    s_gbPrinterLastSB.store(*(gb + 0x1b5), std::memory_order_relaxed);
+#else
+    s_gbPrinterDriverSlot = reinterpret_cast<void**>(sio + 0x1c);
+    s_gbPrinterPendingSB = sio + 0x2c;
+    s_gbPrinterLastSB.store(*(gb + 0x145), std::memory_order_relaxed);
+#endif
+
+    s_gbPrinterDriver.p = sio;
+    s_gbPrinterDriver.init = gb_printer_sio_init;
+    s_gbPrinterDriver.deinit = gb_printer_sio_deinit;
+    s_gbPrinterDriver.writeSB = gb_printer_sio_write_sb;
+    s_gbPrinterDriver.writeSC = gb_printer_sio_write_sc;
+
+    *s_gbPrinterDriverSlot = &s_gbPrinterDriver;
+    if (s_gbPrinterPendingSB) {
+        *s_gbPrinterPendingSB = 0xFF;
+    }
+    LOGI("GB Printer: Hooked mGBA GBSIO at %p (GB=%p)", (void*)sio, (void*)gb);
     return true;
 }
 
@@ -1565,7 +1934,7 @@ static bool cb_environment(unsigned cmd, void *data) {
                 return true;
             }
             if (strcmp(var->key, "gambatte_rumble_level") == 0) {
-                var->value = "0";
+                var->value = s_gbRumbleEnabled.load(std::memory_order_relaxed) ? "10" : "0";
                 return true;
             }
             if (strcmp(var->key, "gambatte_gb_internal_palette") == 0 || strcmp(var->key, "gambatte_gb_palette") == 0) {
@@ -1578,6 +1947,20 @@ static bool cb_environment(unsigned cmd, void *data) {
                 var->value = "sensor";
                 return true;
             }
+            if (strcmp(var->key, "mgba_gb_colors") == 0) {
+                int idx = s_currentGBPaletteIndex.load(std::memory_order_relaxed);
+                if (idx < 0 || idx >= NUM_GB_PALETTES) idx = 0;
+                var->value = s_mgbaGbPalettes[idx];
+                return true;
+            }
+            if (strcmp(var->key, "mgba_gb_colors_preset") == 0) {
+                var->value = "3";
+                return true;
+            }
+            if (strcmp(var->key, "mgba_sgb_borders") == 0) {
+                var->value = "OFF";
+                return true;
+            }
             if (strcmp(var->key, "fceumm_zapper_mode") == 0) {
                 var->value = "touchscreen";
                 return true;
@@ -1587,7 +1970,7 @@ static bool cb_environment(unsigned cmd, void *data) {
                 return true;
             }
             if (strcmp(var->key, "gambatte_gb_link_mode") == 0) {
-                if (s_isLinkActive.load(std::memory_order_relaxed) && s_loadedSystem == "gb") {
+                if (s_isLinkActive.load(std::memory_order_relaxed) && (s_loadedSystem == "gb" || s_loadedSystem == "gbc")) {
                     var->value = "Network Server";
                 } else {
                     int role = s_gbWirelessRole.load(std::memory_order_relaxed);
@@ -1766,6 +2149,11 @@ static bool cb_environment(unsigned cmd, void *data) {
                 }
                 if (strcmp(var->key, "mupen64plus-pak1") == 0) {
                     var->value = currentN64Pak1Value();
+                    return true;
+                }
+                if (strcmp(var->key, "mupen64plus-ForceDisableExtraMem") == 0) {
+                    // Always keep the 4 MB Expansion Pak (8 MB RDRAM total) enabled by default
+                    var->value = "False";
                     return true;
                 }
                 if (strcmp(var->key, "mupen64plus-pak2") == 0 ||
@@ -2458,7 +2846,7 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                 return true;
             }
             if (strcmp(var->key, "gambatte_rumble_level") == 0) {
-                var->value = "0";
+                var->value = s_gbRumbleEnabled.load(std::memory_order_relaxed) ? "10" : "0";
                 return true;
             }
             if (strcmp(var->key, "gambatte_gb_internal_palette") == 0 || strcmp(var->key, "gambatte_gb_palette") == 0) {
@@ -2623,6 +3011,11 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                 }
                 if (strcmp(var->key, "mupen64plus-pak1") == 0) {
                     var->value = currentN64Pak1Value();
+                    return true;
+                }
+                if (strcmp(var->key, "mupen64plus-ForceDisableExtraMem") == 0) {
+                    // Always keep the 4 MB Expansion Pak (8 MB RDRAM total) enabled by default
+                    var->value = "False";
                     return true;
                 }
                 if (strcmp(var->key, "mupen64plus-pak2") == 0 ||
@@ -3369,6 +3762,8 @@ static P2Worker s_p2Worker;
 
 static void unloadActiveCoreInternal() {
     stopGbLinkWorkers();
+    s_gbPrinterEnabled.store(false, std::memory_order_release);
+    detachGbPrinterSioDriver();
     s_gbWirelessRole.store(0, std::memory_order_relaxed);
     sf_mp_set_link_active(false);
     s_p2Worker.stop();
@@ -4270,6 +4665,7 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_getVideoFrame(JNIEnv *env, job
             });
         }
         s_globalEmulationFrames++;
+        checkGbPrinterAutoFlush();
         if (s_p1PendingNdsLoad) {
             void* sram = (s_activeCore.handle && s_activeCore.get_memory_data)
                          ? s_activeCore.get_memory_data(RETRO_MEMORY_SAVE_RAM) : ::retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
@@ -4425,6 +4821,10 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_reloadGbCoreForWireless(
     signal(SIGPIPE, SIG_IGN);
     stopGbLinkWorkers();
     std::lock_guard<std::mutex> lock(s_coreMutex);
+    if (role != 0) {
+        s_gbPrinterEnabled.store(false, std::memory_order_release);
+        detachGbPrinterSioDriver();
+    }
     if (s_loadedSystem != "gb" || s_romData.empty() || !s_activeCore.run) {
         LOGE("reloadGbCoreForWireless: GB core not loaded or no ROM data");
         return JNI_FALSE;
@@ -4887,6 +5287,8 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_startLinkSession(
     JNIEnv *env, jobject thiz, jstring jcore_path, jbyteArray jrom_bytes, jstring jfilename, jstring jsystem,
     jstring jp1_save_path, jstring jp2_save_path, jstring jp3_save_path, jstring jp4_save_path) {
     std::lock_guard<std::mutex> lock(s_coreMutex);
+    s_gbPrinterEnabled.store(false, std::memory_order_release);
+    detachGbPrinterSioDriver();
     installCrashShield();
     const char* corePath = env->GetStringUTFChars(jcore_path, nullptr);
     if (!corePath) return JNI_FALSE;
@@ -5773,30 +6175,109 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_setAccelerometerData(JNIEnv *e
 
 JNIEXPORT void JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_setGbPrinterEnabled(JNIEnv *env, jobject thiz, jboolean enabled) {
-    (void)env; (void)thiz; (void)enabled;
+    (void)env; (void)thiz;
+    bool en = (enabled == JNI_TRUE);
+    if (en) {
+        if (s_isLinkActive.load(std::memory_order_relaxed) ||
+            s_gbWirelessRole.load(std::memory_order_relaxed) != 0) {
+            LOGW("GB Printer: cannot enable while Link Cable multiplayer is active");
+            s_gbPrinterEnabled.store(false, std::memory_order_release);
+            return;
+        }
+        // Mutual exclusivity: enabling Printer disables GB Rumble
+        s_gbRumbleEnabled.store(false, std::memory_order_release);
+        s_rumbleStrong.store(0, std::memory_order_relaxed);
+        s_rumbleWeak.store(0, std::memory_order_relaxed);
+        s_activeRumbleStrength.store(0, std::memory_order_release);
+        s_pendingRumbleStrength.store(0, std::memory_order_release);
+        s_printerLoggedFirstSync.store(false, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> plock(s_printerMutex);
+            s_printerRxState = 0;
+            s_printerStatus = 0x00;
+            s_printerBusyPollsRemaining = 0;
+            s_printerPayload.clear();
+            s_printerTileBuffer.clear();
+            s_printerAccumulatedPixels.clear();
+        }
+        s_gbPrinterEnabled.store(true, std::memory_order_release);
+        std::lock_guard<std::mutex> lock(s_coreMutex);
+        if ((s_loadedSystem == "gb" || s_loadedSystem == "gbc") && s_isRomLoaded) {
+            attachGbPrinterSioDriver(s_activeCore);
+        }
+        setAllVariablesUpdated();
+    } else {
+        s_gbPrinterEnabled.store(false, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> plock(s_printerMutex);
+            flushPrinterAccumulatedLocked();
+        }
+        std::lock_guard<std::mutex> lock(s_coreMutex);
+        detachGbPrinterSioDriver();
+    }
 }
 
 JNIEXPORT void JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_setGbRumbleEnabled(JNIEnv *env, jobject thiz, jboolean enabled) {
-    (void)env; (void)thiz; (void)enabled;
+    (void)env; (void)thiz;
+    bool en = (enabled == JNI_TRUE);
+    s_gbRumbleEnabled.store(en, std::memory_order_release);
+    if (en) {
+        // Mutual exclusivity: enabling Rumble disables GB Printer
+        s_gbPrinterEnabled.store(false, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> plock(s_printerMutex);
+            flushPrinterAccumulatedLocked();
+        }
+        std::lock_guard<std::mutex> lock(s_coreMutex);
+        detachGbPrinterSioDriver();
+    } else {
+        s_rumbleStrong.store(0, std::memory_order_relaxed);
+        s_rumbleWeak.store(0, std::memory_order_relaxed);
+        s_activeRumbleStrength.store(0, std::memory_order_release);
+        s_pendingRumbleStrength.store(0, std::memory_order_release);
+    }
+    if (s_loadedSystem == "gb" || s_loadedSystem == "gbc") {
+        setAllVariablesUpdated();
+    }
+    LOGI("GB Rumble: %s", en ? "ON" : "OFF");
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_hasPendingPrinterImage(JNIEnv *env, jobject thiz) {
     (void)env; (void)thiz;
-    return JNI_FALSE;
+    return s_hasPendingPrinterImage.load(std::memory_order_acquire) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_pullPrinterImageDimensions(JNIEnv *env, jobject thiz, jintArray out_dims) {
-    (void)env; (void)thiz; (void)out_dims;
-    return JNI_FALSE;
+    (void)thiz;
+    if (out_dims == nullptr || env->GetArrayLength(out_dims) < 2) return JNI_FALSE;
+    std::lock_guard<std::mutex> plock(s_printerMutex);
+    if (!s_hasPendingPrinterImage.load(std::memory_order_acquire) || s_printerReadyPixels.empty()) {
+        return JNI_FALSE;
+    }
+    jint dims[2] = { s_printerReadyWidth, s_printerReadyHeight };
+    env->SetIntArrayRegion(out_dims, 0, 2, dims);
+    return JNI_TRUE;
 }
 
 JNIEXPORT jintArray JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_pullPrinterImagePixels(JNIEnv *env, jobject thiz) {
-    (void)env; (void)thiz;
-    return nullptr;
+    (void)thiz;
+    std::lock_guard<std::mutex> plock(s_printerMutex);
+    if (!s_hasPendingPrinterImage.load(std::memory_order_acquire) || s_printerReadyPixels.empty()) {
+        return nullptr;
+    }
+    jsize count = static_cast<jsize>(s_printerReadyPixels.size());
+    jintArray arr = env->NewIntArray(count);
+    if (!arr) return nullptr;
+    env->SetIntArrayRegion(arr, 0, count, reinterpret_cast<const jint*>(s_printerReadyPixels.data()));
+    s_printerReadyPixels.clear();
+    s_printerReadyWidth = 0;
+    s_printerReadyHeight = 0;
+    s_hasPendingPrinterImage.store(false, std::memory_order_release);
+    return arr;
 }
 
 JNIEXPORT void JNICALL

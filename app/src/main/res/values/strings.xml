@@ -255,10 +255,11 @@
     <string name="qm_n64_pak_title">Controller Pak (Port 1)</string>
     <string name="qm_n64_pak_auto">Auto</string>
     <string name="qm_n64_pak_rumble">Rumble Pak</string>
-    <string name="qm_n64_pak_memory">Memory Pak</string>
+    <string name="qm_n64_pak_memory">Controller Pak</string>
     <string name="qm_n64_pak_transfer">Transfer Pak</string>
     <string name="qm_n64_pak_none">Empty Slot</string>
     <string name="qm_n64_pak_active_auto">Auto -&gt; %1$s</string>
+    <string name="qm_n64_exp_pak_note">4 MB Expansion Pak is enabled by default. Controller Pak = controller memory card.</string>
     <string name="qm_n64_tpak_title">Transfer Pak (GB/GBC)</string>
     <string name="qm_n64_tpak_empty">Empty slot • Tap to link GB/GBC game</string>
     <string name="qm_n64_tpak_in_use">In use</string>
@@ -269,8 +270,8 @@
     <string name="n64_tpak_unlink">Remove Linked Cartridge</string>
     <string name="n64_tpak_unlink_sub">Syncs SRAM back to your save and clears the Transfer Pak slot</string>
     <string name="n64_tpak_linked_badge">LINKED</string>
-    <string name="n64_tpak_restart_title">Transfer Pak (GB/GBC)</string>
-    <string name="n64_tpak_restart_body">%1$sNew slot: %2$s.\n\nThe N64 core only detects the GB/GBC cartridge on boot, so restarting the game is recommended (your saved N64 progress is kept).</string>
+    <string name="n64_tpak_restart_title">N64 Controller Pak</string>
+    <string name="n64_tpak_restart_body">%1$sNew slot: %2$s.\n\nMost N64 games detect Controller Port 1 accessories (Rumble, Controller, or Transfer Pak) on boot, so restarting the game is recommended (your saved N64 progress is kept).</string>
     <string name="n64_tpak_restart_now">Restart Game</string>
     <string name="n64_tpak_restart_later">Switch Without Restart</string>
     <string name="n64_tpak_nosav_title">No Save File Found</string>
@@ -299,4 +300,35 @@
     <string name="about_github_badge_soon">SOON</string>
     <string name="about_github_coming_soon_notice">GitHub repository will be published soon</string>
     <string name="about_legal_body">All trademarks, system names, and logos belong to their respective owners. SF-Pocket is an independent non-commercial project built for classic software preservation and research.</string>
+
+    <!-- Shaders & Aspect Ratios -->
+    <string name="shader_original">Original</string>
+    <string name="shader_diorama">Diorama 2.5D PK</string>
+    <string name="shader_sharp">Sharp Pixel (Quilez)</string>
+    <string name="shader_crt_scanlines">CRT Scanlines</string>
+    <string name="shader_crt_trinitron">CRT Trinitron (Curvature &amp; Phosphor)</string>
+    <string name="shader_hq2x">HQ2X Smooth</string>
+    <string name="shader_lcd_grid">LCD Grid</string>
+    <string name="shader_lcd_dmg">GB DMG-01 (Retro Green)</string>
+    <string name="aspect_native">Native Console Aspect</string>
+    <string name="aspect_pixel_perfect">Pixel Perfect (1:1)</string>
+    <string name="aspect_stretched">Full Screen</string>
+
+    <!-- Localized Notices & PK-Vault -->
+    <string name="pkv_no_save_yet">No .sav file found yet for \"%1$s\". Save in-game first, then reopen PK-Vault.</string>
+    <string name="notice_state_saved_slot">State saved to slot %1$d</string>
+    <string name="notice_state_loaded_slot">State loaded from slot %1$d</string>
+    <string name="notice_cover_saved">Cover saved</string>
+    <string name="notice_cover_failed">Could not capture cover</string>
+    <string name="notice_controls_reset">Controls reset for this screen profile</string>
+    <string name="notice_gb_palette">GB Palette: %1$s</string>
+    <string name="notice_gb_palette_changed">GB palette changed</string>
+    <string name="notice_rtc_synced">RTC clock synced</string>
+    <string name="notice_rtc_unavailable">RTC clock unavailable for this game</string>
+    <string name="notice_ra_connected">RetroAchievements account connected</string>
+    <string name="notice_psx_select_bin">For PSX, select the .bin game file directly</string>
+    <string name="notice_gb_printer_link_conflict">Disconnect Link Cable multiplayer first to use GB Printer.</string>
+    <string name="notice_gb_print_saved">GB Print saved: saves/%1$s</string>
+    <string name="qm_exit_app">Exit Emulator</string>
+    <string name="qm_exit_app_sub">Save current SRAM and close SF-Pocket</string>
 </resources>

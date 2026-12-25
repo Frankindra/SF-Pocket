@@ -65,6 +65,8 @@ class GLRenderer : GLSurfaceView.Renderer {
     val secondaryScreenRect = RectF()
     val miniScreenRects = Array(3) { RectF() }
     var onViewportChanged: ((RectF, RectF, Array<RectF>) -> Unit)? = null
+    var onRumbleTriggered: ((Int) -> Unit)? = null
+    private var lastReportedRumble = 0
 
     private val miniTexCoordBuffers: Array<FloatBuffer> = Array(3) { i ->
         val u0 = i / 3.0f
@@ -642,6 +644,13 @@ class GLRenderer : GLSurfaceView.Renderer {
             emulatedFrames++
             if (emulatedFrames % 3 == 0 && !NativeCoreBridge.isLinkActive()) {
                 com.retrosnes.emulator.library.AchievementEvaluator.evaluateFrame()
+            }
+            val activeRumble = NativeCoreBridge.getActiveRumbleStrength()
+            val pendingRumble = NativeCoreBridge.pullRumbleStrength()
+            val effectiveRumble = if (activeRumble > 0) activeRumble else pendingRumble
+            if (effectiveRumble > 0 || lastReportedRumble > 0) {
+                lastReportedRumble = effectiveRumble
+                onRumbleTriggered?.invoke(effectiveRumble)
             }
         }
 

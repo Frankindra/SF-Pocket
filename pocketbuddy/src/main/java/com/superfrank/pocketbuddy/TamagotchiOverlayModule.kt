@@ -2797,6 +2797,11 @@ class TamagotchiEngine(val context: Context) {
         private set
     var sleepProgressMs: Long = 300_000L
         private set
+    private var energyDecayTimerMs: Long = 0L
+    private var hungerDecayTimerMs: Long = 0L
+    private var moodDecayTimerMs: Long = 0L
+    private var hygieneDecayTimerMs: Long = 0L
+    private var lowEnergyNeglectTimerMs: Long = 0L
     private var starvationTimerMs: Long = 0L
     private var dirtNeglectTimerMs: Long = 0L
     val FULL_SLEEP_DURATION_MS = 300_000L // 5 minutos exactos para recarga completa de sueño
@@ -2853,7 +2858,9 @@ class TamagotchiEngine(val context: Context) {
             isSleeping = false
         }
         hunger = min(4, hunger + 1)
+        hungerDecayTimerMs = 0L
         happiness = min(4, happiness + 1)
+        energyPercent = min(100, energyPercent + 8)
         weightGrams += 1
         careActionsCompleted++
         needsAttention = criticalAlertIconIndex != -1
@@ -2864,6 +2871,8 @@ class TamagotchiEngine(val context: Context) {
 
     fun cleanRoom() {
         poopCount = 0
+        hygieneDecayTimerMs = 0L
+        dirtNeglectTimerMs = 0L
         happiness = min(4, happiness + 1)
         careActionsCompleted++
         needsAttention = criticalAlertIconIndex != -1
@@ -2888,6 +2897,9 @@ class TamagotchiEngine(val context: Context) {
     fun healPet() {
         healthHearts = min(4, healthHearts + 2)
         if (healthHearts >= 3) isSick = false
+        starvationTimerMs = 0L
+        dirtNeglectTimerMs = 0L
+        lowEnergyNeglectTimerMs = 0L
         happiness = min(4, happiness + 1)
         careActionsCompleted++
         needsAttention = criticalAlertIconIndex != -1
@@ -3330,49 +3342,97 @@ class TamagotchiEngine(val context: Context) {
         }
 
         // Actualización de energía y recarga progresiva de sueño (5 minutos)
+        val isHibernating = (isSleeping && isPetHidden)
         if (isSleeping) {
+            energyDecayTimerMs = 0L
+            lowEnergyNeglectTimerMs = 0L
             sleepProgressMs = (sleepProgressMs + dt).coerceAtMost(FULL_SLEEP_DURATION_MS)
             energyPercent = ((sleepProgressMs.toFloat() / FULL_SLEEP_DURATION_MS.toFloat()) * 100f).toInt().coerceIn(0, 100)
             if (sleepProgressMs >= FULL_SLEEP_DURATION_MS && energyPercent < 100) {
                 energyPercent = 100
                 happiness = kotlin.math.min(4, happiness + 2)
             }
-        } else {
-            // Desgaste gradual muy lento de energía mientras está despierto
-            if (energyPercent > 0 && Random.nextInt(1000) < 3) {
-                energyPercent = kotlin.math.max(0, energyPercent - 1)
+        } else if (!isHibernating) {
+            // Desgaste real por tiempo (dt) solo mientras está despierto y activo (sin penalización offline)
+            energyDecayTimerMs += dt
+            if (energyDecayTimerMs >= 60_000L) { // -1% cada 60 s (~1.5 h de 100% a 10%)
+                val steps = (energyDecayTimerMs / 60_000L).toInt()
+                energyDecayTimerMs %= 60_000L
+                energyPercent = max(0, energyPercent - steps)
+                saveState()
+            }
+
+            hungerDecayTimerMs += dt
+            if (hungerDecayTimerMs >= 12 * 60_000L) { // -1 cada 12 min
+                hungerDecayTimerMs %= 12 * 60_000L
+                if (hunger > 0) {
+                    hunger = max(0, hunger - 1)
+                    saveState()
+                }
+            }
+
+            moodDecayTimerMs += dt
+            if (moodDecayTimerMs >= 12 * 60_000L) { // -1 cada 12 min
+                moodDecayTimerMs %= 12 * 60_000L
+                if (happiness > 0) {
+                    happiness = max(0, happiness - 1)
+                    saveState()
+                }
+            }
+
+            hygieneDecayTimerMs += dt
+            if (hygieneDecayTimerMs >= 15 * 60_000L) { // +1 suciedad (-25%) cada 15 min
+                hygieneDecayTimerMs %= 15 * 60_000L
+                if (poopCount < 4) {
+                    poopCount = min(4, poopCount + 1)
+                    saveState()
+                }
             }
         }
 
-        // Si está dormida y oculta (hibernando), se pausan al 100% los eventos de mantenimiento
-        val isHibernating = (isSleeping && isPetHidden)
+        // Salud solo baja por descuido sostenido (la mascota nunca muere)
         if (isHibernating) {
             starvationTimerMs = 0L
             dirtNeglectTimerMs = 0L
+            lowEnergyNeglectTimerMs = 0L
         } else {
-            // Desgaste de salud si pasa mucho tiempo con hambre en 0 o sucio
             if (hunger == 0) {
                 starvationTimerMs += dt
-                if (starvationTimerMs >= 15 * 60_000L) { // Cada 15 min sin comer
+                if (starvationTimerMs >= 15 * 60_000L) {
                     starvationTimerMs = 0L
-                    healthHearts = kotlin.math.max(0, healthHearts - 1)
+                    healthHearts = max(1, healthHearts - 1)
                     if (healthHearts <= 1) isSick = true
+                    saveState()
                 }
             } else {
                 starvationTimerMs = 0L
             }
 
-            if (poopCount > 0) {
+            if (poopCount >= 2) {
                 dirtNeglectTimerMs += dt
-                if (dirtNeglectTimerMs >= 15 * 60_000L) { // Cada 15 min sucio
+                if (dirtNeglectTimerMs >= 15 * 60_000L) {
                     dirtNeglectTimerMs = 0L
-                    healthHearts = kotlin.math.max(0, healthHearts - 1)
+                    healthHearts = max(1, healthHearts - 1)
                     if (healthHearts <= 1) isSick = true
+                    saveState()
                 }
             } else {
                 dirtNeglectTimerMs = 0L
             }
+
+            if (!isSleeping && energyPercent <= 10) {
+                lowEnergyNeglectTimerMs += dt
+                if (lowEnergyNeglectTimerMs >= 15 * 60_000L) {
+                    lowEnergyNeglectTimerMs = 0L
+                    healthHearts = max(1, healthHearts - 1)
+                    if (healthHearts <= 1) isSick = true
+                    saveState()
+                }
+            } else {
+                lowEnergyNeglectTimerMs = 0L
+            }
         }
+        needsAttention = criticalAlertIconIndex != -1
 
         if (currentSpeechText != null) {
             currentSpeechText = null
@@ -3508,56 +3568,8 @@ class TamagotchiEngine(val context: Context) {
             fidgetRemainingMs = 0L
         }
 
-        // 2C. AUTONOMÍA 100% (Auto-cuidado en tiempo real sin intervención manual)
-        // Si requiere cuidado autónomo (hambre, baño, medicina), se despierta automáticamente del letargo
-        if (isSleeping && (isSick || healthHearts < 4 || poopCount > 0 || hunger <= 2)) {
-            isSleeping = false
-            lightsOn = true
-        }
-
-        if (activeAchievement == null && animTimerMs == 0L) {
-            when {
-                isSick || healthHearts < 4 -> {
-                    isSleeping = false
-                    lightsOn = true
-                    isSick = false
-                    healthHearts = 4
-                    needsAttention = false
-                    careActionsCompleted++
-                    screenMode = TamaScreenMode.MEDICINE_ANIM
-                    animTimerMs = 4_500L
-                    saveState()
-                }
-                poopCount > 0 -> {
-                    isSleeping = false
-                    lightsOn = true
-                    poopCount = 0
-                    happiness = min(4, happiness + 1)
-                    needsAttention = false
-                    careActionsCompleted++
-                    screenMode = TamaScreenMode.BATH_ANIM
-                    animTimerMs = 4_500L
-                    saveState()
-                }
-                hunger <= 2 -> {
-                    isSleeping = false
-                    lightsOn = true
-                    subMenuIndex = if (Random.nextBoolean()) 0 else 1
-                    hunger = 4
-                    happiness = min(4, happiness + 1)
-                    weightGrams = min(99, weightGrams + 1)
-                    needsAttention = false
-                    careActionsCompleted++
-                    screenMode = TamaScreenMode.EATING_ANIM
-                    animTimerMs = 4_500L
-                    saveState()
-                }
-                happiness <= 1 -> {
-                    happiness = 4
-                    needsAttention = false
-                }
-            }
-        }
+        // 2C. Actualizar indicador de atención sin auto-rellenar estadísticas (interacción real en Pocket Buddy)
+        needsAttention = criticalAlertIconIndex != -1
 
         // 3. Actualizar animaciones de menús propios del Tamagotchi
         if (animTimerMs > 0L) {

@@ -45,6 +45,22 @@ object CoreManager {
         return success
     }
 
+    /**
+     * Hybrid GB/GBC core selection:
+     * - useMgba = true: mgba_libretro_android.so (MBC5+Rumble multi-speed, MBC7+Tilt, GB Camera, GB Printer GBSIO hook)
+     * - useMgba = false: gambatte_libretro_android.so (standard GB/GBC & Link Cable multiplayer)
+     */
+    fun prepareGbCore(context: Context, useMgba: Boolean): Boolean {
+        val libName = if (useMgba) "mgba_libretro_android.so" else ConsoleType.GB.coreLibName
+        val corePath = getOrExtractCorePath(context, libName)
+        Log.i(TAG, "Setting GB/GBC core (useMgba=$useMgba, ABI=${getActiveAbi()}): $corePath")
+        val success = NativeCoreBridge.setCore(corePath)
+        if (!success) {
+            Log.e(TAG, "Failed to load GB/GBC core: $libName")
+        }
+        return success
+    }
+
     private fun getOrExtractCorePath(context: Context, libName: String): String {
         val namesToTry = if (!libName.startsWith("lib")) listOf("lib$libName", libName) else listOf(libName)
         val activeAbi = getActiveAbi()
