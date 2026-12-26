@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -95,6 +97,9 @@ fun LibraryComposeScreen(
     coverScrapeRunning: Boolean = false,
     coverScrapeProgress: Pair<Int, Int>? = null,
     p2SelectionMode: Boolean = false,
+    availableUpdateTag: String? = null,
+    availableUpdateUrl: String? = null,
+    onOpenUpdateUrl: (String) -> Unit = {},
     onSelectConsole: (ConsoleType?) -> Unit,
     onSelectFavoritesOnly: () -> Unit = {},
     onLaunchGame: (GameCartridge) -> Unit,
@@ -255,13 +260,42 @@ fun LibraryComposeScreen(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (p2SelectionMode) stringResource(R.string.lib_pick_p2) else stringResource(R.string.lib_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = SFPocketColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (!p2SelectionMode && !availableUpdateUrl.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenUpdateUrl(availableUpdateUrl) }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.lib_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color(0xFF38BDF8),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (!availableUpdateTag.isNullOrBlank()) {
+                                stringResource(R.string.lib_update_available_tag, availableUpdateTag)
+                            } else {
+                                stringResource(R.string.lib_update_available)
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF7DD3FC),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Text(
+                        text = if (p2SelectionMode) stringResource(R.string.lib_pick_p2) else stringResource(R.string.lib_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = SFPocketColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Spacer(Modifier.weight(1f))
 
                 TopBarIconButton(

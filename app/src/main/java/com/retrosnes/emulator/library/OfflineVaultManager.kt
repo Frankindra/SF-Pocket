@@ -252,9 +252,17 @@ object OfflineVaultManager {
             db.rawQuery("SELECT console_id FROM games WHERE game_id = ? LIMIT 1", arrayOf(gameId.toString())).use { cursor ->
                 if (cursor.moveToFirst()) {
                     when (cursor.getInt(0)) {
+                        1 -> ConsoleType.GENESIS
+                        2 -> ConsoleType.N64
+                        3 -> ConsoleType.SNES
                         4, 6 -> ConsoleType.GB
                         5 -> ConsoleType.GBA
-                        else -> ConsoleType.GBA
+                        7 -> ConsoleType.NES
+                        12 -> ConsoleType.PSX
+                        18 -> ConsoleType.NDS
+                        41 -> ConsoleType.PSP
+                        62 -> ConsoleType.N3DS
+                        else -> null
                     }
                 } else null
             }

@@ -198,6 +198,9 @@
     <string name="ach_loading">Checking local cache / RetroAchievements...</string>
     <string name="ach_empty_game_title">No cached achievements yet</string>
     <string name="ach_empty_game_desc">Sign in to RetroAchievements or open this game online once to save its achievements locally for offline play.</string>
+    <string name="ach_3ds_tab_notice">Nintendo 3DS is not yet officially supported by RetroAchievements. SF-Pocket is pre-configured for when 3DS sets launch.</string>
+    <string name="ach_3ds_unsupported_title">3DS not yet on RetroAchievements</string>
+    <string name="ach_3ds_unsupported_desc">RetroAchievements does not currently offer achievement sets for Nintendo 3DS. Your game was detected correctly and SF-Pocket will load sets automatically once RA adds support.</string>
     <string name="ach_progress">%1$d / %2$d achievements</string>
     <string name="ach_points">%1$d pts</string>
 
@@ -383,4 +386,17 @@
     <string name="pkv_meta_lang_label">Language / Region:</string>
     <string name="pkv_meta_ability_label">Ability ID (max %1$d):</string>
     <string name="pkv_meta_form_label">Form ID (0 = base):</string>
+    <string name="lib_update_available">Update available</string>
+    <string name="lib_update_available_tag">Update %1$s available</string>
+    <string name="qm_psp_auto_frameskip">Auto Frameskip</string>
+    <string name="qm_psp_auto_frameskip_sub">Skips frames during heavy scenes to keep audio smooth</string>
+    <string name="qm_internal_res">Internal Resolution</string>
+    <string name="qm_n64_specific">N64 Video Options</string>
+    <string name="qm_nds_specific">NDS Video Options</string>
+    <string name="qm_res_restart_hint">Applied on next launch or after resetting the game.</string>
+    <string name="notice_n64_res_applied">N64 resolution set to %1$dx (restart game to apply)</string>
+    <string name="notice_psx_res_applied">PSX resolution set to %1$dx</string>
+    <string name="notice_nds_res_applied">NDS sharp scale set to %1$dx</string>
+    <string name="notice_psp_frameskip_on">PSP Auto Frameskip enabled</string>
+    <string name="notice_psp_frameskip_off">PSP Auto Frameskip disabled</string>
 </resources>

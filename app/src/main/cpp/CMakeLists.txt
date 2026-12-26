@@ -101,6 +101,16 @@ target_compile_definitions(sf-emu-jni PRIVATE
     HAVE_RDDS
 )
 
+target_compile_options(sf-emu-jni PRIVATE
+    -ffunction-sections
+    -fdata-sections
+    -fvisibility=hidden
+)
+
+target_link_options(sf-emu-jni PRIVATE
+    -Wl,--gc-sections
+)
+
 find_library(log-lib log)
 
 target_link_libraries(
@@ -242,6 +252,12 @@ target_compile_options(melonds_libretro_android PRIVATE
     -ffast-math
     -fno-strict-aliasing
     -fvisibility=hidden
+    -ffunction-sections
+    -fdata-sections
+)
+
+target_link_options(melonds_libretro_android PRIVATE
+    -Wl,--gc-sections
 )
 
 target_link_libraries(melonds_libretro_android

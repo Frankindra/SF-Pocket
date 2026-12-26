@@ -22,6 +22,7 @@ class AudioDriver {
     private var playbackThread: Thread? = null
     private val isRunning = AtomicBoolean(false)
     private val isPaused = AtomicBoolean(false)
+    private val pauseLock = Object()
     private var currentSampleRate = DEFAULT_SAMPLE_RATE
     private var currentVolume = 1.0f
     var isRemotePlaybackMode: Boolean = false
@@ -70,6 +71,9 @@ class AudioDriver {
 
     fun resume() {
         isPaused.set(false)
+        synchronized(pauseLock) {
+            pauseLock.notifyAll()
+        }
         synchronized(trackLock) {
             try {
                 if (isRunning.get() && audioTrack?.playState != AudioTrack.PLAYSTATE_PLAYING) {
@@ -93,7 +97,8 @@ class AudioDriver {
     private fun createAudioTrackInstance(rate: Int): AudioTrack? {
         val minBufferSize = AudioTrack.getMinBufferSize(rate, CHANNEL_CONFIG, AUDIO_FORMAT)
         if (minBufferSize <= 0) return null
-        val bufferSize = (minBufferSize * 4).coerceAtLeast(16384)
+        val minFloor = if (rate >= 44100) 24576 else 16384
+        val bufferSize = (minBufferSize * 4).coerceAtLeast(minFloor)
         return try {
             AudioTrack.Builder()
                 .setAudioAttributes(
@@ -166,20 +171,18 @@ class AudioDriver {
             val buffer = ShortArray(1024)
             var rateCheckCounter = 0
             while (isRunning.get()) {
-                if (isPaused.get()) {
-                    try {
-                        Thread.sleep(10)
-                    } catch (e: InterruptedException) {
-                        break
+                if (isPaused.get() || isRemotePlaybackMode) {
+                    var interrupted = false
+                    synchronized(pauseLock) {
+                        if (isRunning.get() && (isPaused.get() || isRemotePlaybackMode)) {
+                            try {
+                                pauseLock.wait(250L)
+                            } catch (_: InterruptedException) {
+                                interrupted = true
+                            }
+                        }
                     }
-                    continue
-                }
-                if (isRemotePlaybackMode) {
-                    try {
-                        Thread.sleep(10)
-                    } catch (e: InterruptedException) {
-                        break
-                    }
+                    if (interrupted) break
                     continue
                 }
                 if (++rateCheckCounter >= 16) {
@@ -223,6 +226,9 @@ class AudioDriver {
 
     fun stop() {
         isRunning.set(false)
+        synchronized(pauseLock) {
+            pauseLock.notifyAll()
+        }
         val thread = playbackThread
         playbackThread = null
         thread?.interrupt()

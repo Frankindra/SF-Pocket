@@ -187,6 +187,7 @@ class TouchOverlayView @JvmOverloads constructor(
     var onRightAnalogStickChangedListener: ((x: Float, y: Float) -> Unit)? = null
     var onControlSelectionChanged: ((name: String?, scale: Int, alpha: Int) -> Unit)? = null
     var onTamagotchiShortcutClicked: (() -> Unit)? = null
+    var onPsxAnalogModeChanged: ((Boolean) -> Unit)? = null
     private var wasAchievementBannerDrawn = false
     private val subtitlePillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -5761,6 +5762,7 @@ class TouchOverlayView @JvmOverloads constructor(
                         if (now - lastPsxAnalogToggleTime > 320L) {
                             lastPsxAnalogToggleTime = now
                             isPsxDualAnalogActive = !isPsxDualAnalogActive
+                            onPsxAnalogModeChanged?.invoke(isPsxDualAnalogActive)
                             if (isHapticsOn) triggerHaptic(HapticProfile.UI_TOGGLE)
                             postInvalidate()
                         }
@@ -5837,8 +5839,7 @@ class TouchOverlayView @JvmOverloads constructor(
 
                             val hasDedicatedAnalog = currentConsole == ConsoleType.N64 ||
                                 currentConsole == ConsoleType.PSP ||
-                                currentConsole == ConsoleType.N3DS ||
-                                (currentConsole == ConsoleType.PSX && isPsxDualAnalogActive)
+                                currentConsole == ConsoleType.N3DS
                             if (!hasDedicatedAnalog && mag > 0.35f) {
                                 val angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                                 when {
@@ -5914,7 +5915,11 @@ class TouchOverlayView @JvmOverloads constructor(
             if (stickMag >= 0.93f) {
                 if (!wasStickAtEdge) {
                     wasStickAtEdge = true
-                    if (isHapticsOn && currentConsole == ConsoleType.N64) {
+                    if (isHapticsOn && (currentConsole == ConsoleType.N64 ||
+                            currentConsole == ConsoleType.PSX ||
+                            currentConsole == ConsoleType.PSP ||
+                            currentConsole == ConsoleType.N3DS)
+                    ) {
                         triggerHaptic(HapticProfile.STICK_GATE)
                     }
                 }

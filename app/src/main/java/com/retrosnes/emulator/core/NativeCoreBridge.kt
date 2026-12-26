@@ -8,6 +8,8 @@ object NativeCoreBridge {
     }
 
     external fun initCore(): Boolean
+    external fun unloadCore()
+    external fun destroyHwGlResources()
     external fun setSystemDir(dir: String)
     external fun setCore(coreLibPath: String?): Boolean
     external fun loadRom(romBytes: ByteArray, filename: String = "game.rom", systemName: String = "snes"): Boolean
@@ -108,7 +110,10 @@ object NativeCoreBridge {
     external fun setPointerStateForPlayer(player: Int, x: Int, y: Int, pressed: Boolean)
     external fun setNdsLanguage(language: String)
     external fun setPspResolution(factor: Int)
+    external fun setPspAutoFrameskip(enabled: Boolean)
     external fun setPspLanguage(language: String)
+    external fun setN64Resolution(factor: Int)
+    external fun setPsxResolution(factor: Int)
     external fun zstdDecompress(src: ByteArray, dst: ByteArray): Int
     external fun setMouseState(dx: Int, dy: Int, left: Boolean, right: Boolean)
     external fun setMousePositionDelta(dx: Int, dy: Int)

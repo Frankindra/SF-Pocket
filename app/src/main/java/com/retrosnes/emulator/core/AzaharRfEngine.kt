@@ -266,10 +266,14 @@ object AzaharRfEngine {
     }
 
     fun getRunningTitleId(): Long {
-        val cached = cachedTitleId
-        if (cached != 0L) return cached
-        if (!isRunning()) return 0L
-        return runCatching { NativeLibrary.getRunningTitleId() }.getOrDefault(0L)
+        if (isRunning()) {
+            val live = runCatching { NativeLibrary.getRunningTitleId() }.getOrDefault(0L)
+            if (live != 0L) {
+                cachedTitleId = live
+                return live
+            }
+        }
+        return cachedTitleId
     }
 
     @Synchronized
@@ -645,7 +649,7 @@ apply_region_free_patch = 1
 lle_applets = 0
 
 [Miscellaneous]
-log_filter = *:Info
+log_filter = *:Error
 """.trimIndent() + "\n"
 
         runCatching {
@@ -840,6 +844,82 @@ log_filter = *:Info
     fun loadState(slot: Int) {
         if (!isRunning()) return
         runCatching { NativeLibrary.loadState((slot + 1).coerceIn(1, 10)) }
+    }
+
+    const val TEMP_RESUME_SLOT = 9
+
+    fun saveTempResumeState(context: Context, titleId: Long): Long {
+        val effectiveTid = getRunningTitleId().takeIf { it != 0L } ?: titleId
+        if (!isRunning() || effectiveTid == 0L) return 0L
+        return runCatching {
+            clearTempResumeState(context, effectiveTid)
+            NativeLibrary.saveState(TEMP_RESUME_SLOT)
+            // Unpause immediately after queuing saveState (matches manual quick-save + resume flow)
+            runCatching { NativeLibrary.unPauseEmulation() }
+
+            val deadline = System.currentTimeMillis() + 3500L
+            var lastSize = -1L
+            var stableChecks = 0
+            var ok = false
+            while (System.currentTimeMillis() < deadline) {
+                val f = getTempResumeStateFile(context, effectiveTid)
+                val size = if (f != null && f.exists()) f.length() else -1L
+                val listed = runCatching {
+                    NativeLibrary.getSavestateInfo()?.any { it.slot == TEMP_RESUME_SLOT } ?: false
+                }.getOrDefault(false)
+                if (size > 4096L && size == lastSize) {
+                    stableChecks++
+                    if (stableChecks >= 3 && (listed || stableChecks >= 5)) {
+                        Thread.sleep(120L)
+                        ok = true
+                        break
+                    }
+                } else {
+                    stableChecks = 0
+                    lastSize = size
+                }
+                Thread.sleep(60L)
+            }
+            Log.i(TAG, "saveTempResumeState tid=${String.format(Locale.US, "%016x", effectiveTid)} slot=$TEMP_RESUME_SLOT ok=$ok size=$lastSize")
+            if (!ok) {
+                clearTempResumeState(context, effectiveTid)
+                0L
+            } else {
+                effectiveTid
+            }
+        }.getOrDefault(0L)
+    }
+
+    fun loadTempResumeState(context: Context, titleId: Long): Boolean {
+        if (!isRunning() || titleId == 0L) return false
+        return runCatching {
+            Log.i(TAG, "loadTempResumeState tid=${String.format(Locale.US, "%016x", titleId)} slot=$TEMP_RESUME_SLOT")
+            NativeLibrary.loadState(TEMP_RESUME_SLOT)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun getTempResumeStateFile(context: Context, titleId: Long): File? {
+        if (titleId == 0L) return null
+        val statesDir = File(getUserDir(context), "states")
+        if (!statesDir.exists()) return null
+        val tidHex = String.format(Locale.US, "%016x", titleId)
+        val slotStr = String.format(Locale.US, "%02d", TEMP_RESUME_SLOT)
+        return statesDir.listFiles()?.firstOrNull { f ->
+            val name = f.name.lowercase(Locale.US)
+            f.isFile && name.contains(tidHex) && (
+                name.endsWith(".$slotStr.cst") ||
+                name.endsWith(".$TEMP_RESUME_SLOT.cst") ||
+                name.endsWith("_$slotStr.cst") ||
+                name.endsWith("_$TEMP_RESUME_SLOT.cst")
+            )
+        }
+    }
+
+    fun clearTempResumeState(context: Context, titleId: Long) {
+        runCatching {
+            getTempResumeStateFile(context, titleId)?.delete()
+        }
     }
 
     fun setResolutionFactor(context: Context, factor: Int) {

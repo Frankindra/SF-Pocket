@@ -8,7 +8,6 @@ import android.graphics.BitmapFactory
 
 import com.retrosnes.emulator.library.HomeCaptureManager
 import com.retrosnes.emulator.library.HomePinnedManager
-import androidx.viewpager2.widget.ViewPager2
 import android.app.Dialog
 import android.view.WindowManager
 
@@ -147,7 +146,64 @@ class MainActivity : AppCompatActivity() {
     fun getTamagotchiEngine(): com.superfrank.pocketbuddy.TamagotchiEngine? = if (::binding.isInitialized) binding.touchOverlay.tamagotchiWidget.engine else null
     fun getTamagotchiWidget(): com.superfrank.pocketbuddy.TamagotchiOverlayWidget? = if (::binding.isInitialized) binding.touchOverlay.tamagotchiWidget else null
     private val audioDriver = AudioDriver()
+    private data class SuspendedGameSession(
+        val uri: Uri,
+        val title: String,
+        val console: ConsoleType,
+        val crc32: Long,
+        val rawFilename: String,
+        val tempStatePath: String?,
+        val tid3ds: Long = 0L
+    )
+
+    @Volatile
+    private var suspendedSession: SuspendedGameSession? = null
+    @Volatile
+    private var pendingSuspendLatch: java.util.concurrent.CountDownLatch? = null
+    @Volatile
+    private var pendingTempResume: SuspendedGameSession? = null
+    @Volatile
+    private var launchGeneration: Long = 0L
+
+    private fun discardAllTempResumeState(exceptUri: Uri? = null, exceptConsole: ConsoleType? = null) {
+        val curSusp = suspendedSession
+        if (curSusp != null && (curSusp.uri != exceptUri || curSusp.console != exceptConsole)) {
+            curSusp.tempStatePath?.let { runCatching { File(it).delete() } }
+            if (curSusp.tid3ds != 0L) {
+                com.retrosnes.emulator.core.AzaharRfEngine.clearTempResumeState(this, curSusp.tid3ds)
+            }
+            suspendedSession = null
+        }
+        val curPend = pendingTempResume
+        if (curPend != null && (curPend.uri != exceptUri || curPend.console != exceptConsole)) {
+            curPend.tempStatePath?.let { runCatching { File(it).delete() } }
+            if (curPend.tid3ds != 0L) {
+                com.retrosnes.emulator.core.AzaharRfEngine.clearTempResumeState(this, curPend.tid3ds)
+            }
+            pendingTempResume = null
+            binding.glSurface.renderer.clearPostBootStateLoad()
+        } else if (curPend == null && exceptUri == null) {
+            binding.glSurface.renderer.clearPostBootStateLoad()
+        }
+    }
+
+    private fun purgeStaleN64TextureCache() {
+        runCatching {
+            val cacheDir = File(filesDir, "Mupen64plus/cache")
+            if (cacheDir.isDirectory) {
+                cacheDir.listFiles()?.forEach { f ->
+                    val ext = f.extension.lowercase(Locale.US)
+                    if (f.isFile && (ext == "htc" || ext == "hts")) {
+                        f.delete()
+                    }
+                }
+            }
+        }
+    }
+
     private var currentRomCRC32 = 0L
+    @Volatile
+    private var currentRomRawFilename: String = ""
     @Volatile
     private var currentRomPkVaultCompatible: Boolean = false
     @Volatile
@@ -578,6 +634,12 @@ class MainActivity : AppCompatActivity() {
 
         // Inicializar base de datos local de RetroAchievements en segundo plano (Zero Latency)
         OfflineVaultManager.ensureDatabaseReadyAsync(this)
+
+        // Check GitHub Releases silently (max every 12h) for discrete Library header update badge
+        com.retrosnes.emulator.library.UpdateChecker.checkForUpdate(this) { info ->
+            composeState.availableUpdateTag = info?.versionTag
+            composeState.availableUpdateUrl = info?.releaseUrl
+        }
         CheatsVaultManager.ensureDatabaseReadyAsync(this)
 
         RetroAchievementsManager.onAchievementUnlockedListener = { title, points ->
@@ -1140,10 +1202,15 @@ class MainActivity : AppCompatActivity() {
         binding.touchOverlay.startMonitoring()
         binding.touchOverlay.refreshHardwareState()
         PlaytimeManager.onGameResumed()
+        val inLibraryIdle = (composeState.route == ComposeOverlayRoute.LIBRARY && !NativeCoreBridge.isRomLoaded() && !is3dsActive())
         binding.glSurface.onResume()
         if (is3dsActive()) {
+            binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
             com.retrosnes.emulator.core.AzaharRfEngine.resume()
+        } else if (inLibraryIdle) {
+            binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
         } else {
+            binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_CONTINUOUSLY
             val rate = NativeCoreBridge.getAudioSampleRate()
             val effectiveRate = if (rate in 8000..96000) rate else activeConsole.defaultSampleRate
             audioDriver.restart(effectiveRate)
@@ -2365,6 +2432,13 @@ class MainActivity : AppCompatActivity() {
                 NativeCoreBridge.setRightAnalogStick(targetPlayer, x, y)
             }
         }
+        binding.touchOverlay.onPsxAnalogModeChanged = { enabled ->
+            getAppPreferences().edit().putBoolean("psx_dual_analog", enabled).apply()
+            applyPsxControllerDevice(enabled)
+            if (composeState.route == ComposeOverlayRoute.QUICK_MENU) {
+                composeState.menuSnapshot = buildQuickMenuSnapshot()
+            }
+        }
         binding.touchOverlay.onPrimaryScreenClicked = {
             if (activeConsole == ConsoleType.GB) {
                 NativeCoreBridge.cycleGBPalette()
@@ -2615,6 +2689,7 @@ class MainActivity : AppCompatActivity() {
     private fun resumeEmulation() {
         PlaytimeManager.onGameResumed()
         if (is3dsActive()) {
+            binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
             com.retrosnes.emulator.core.AzaharRfEngine.resume()
             binding.touchOverlay.tamagotchiWidget.engine.notifyGamePaused(false)
             binding.touchOverlay.invalidate()
@@ -2625,6 +2700,7 @@ class MainActivity : AppCompatActivity() {
         }
         audioDriver.resume()
         binding.glSurface.renderer.isEmulationPaused = false
+        binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_CONTINUOUSLY
         binding.touchOverlay.tamagotchiWidget.engine.notifyGamePaused(false)
         binding.touchOverlay.invalidate()
     }
@@ -3928,7 +4004,7 @@ class MainActivity : AppCompatActivity() {
             },
             onOpenAchievements = {
                 returnRouteAfterModal = ComposeOverlayRoute.NONE
-                val activeGame = if (NativeCoreBridge.isRomLoaded() && currentRomTitle.isNotBlank()) {
+                val activeGame = if ((NativeCoreBridge.isRomLoaded() || is3dsActive()) && currentRomTitle.isNotBlank()) {
                     GameCartridge(
                         uriString = currentRomUri?.toString() ?: "",
                         title = currentRomTitle,
@@ -4119,6 +4195,27 @@ class MainActivity : AppCompatActivity() {
                 closeComposeOverlay(resumeGame = false)
                 show3dResolutionDialog()
             },
+            onSelectPsxResolution = { res ->
+                val clamped = res.coerceIn(1, 3)
+                getAppPreferences().edit().putInt("psx_resolution_factor", clamped).apply()
+                NativeCoreBridge.setPsxResolution(clamped)
+                composeState.menuSnapshot = buildQuickMenuSnapshot()
+                showToast(getString(R.string.notice_psx_res_applied, clamped))
+            },
+            onSelectN64Resolution = { res ->
+                val clamped = res.coerceIn(1, 3)
+                getAppPreferences().edit().putInt("n64_resolution", clamped).apply()
+                NativeCoreBridge.setN64Resolution(clamped)
+                composeState.menuSnapshot = buildQuickMenuSnapshot()
+                showToast(getString(R.string.notice_n64_res_applied, clamped))
+            },
+            onSelectNdsResolution = { res ->
+                val clamped = res.coerceIn(1, 3)
+                getAppPreferences().edit().putInt("nds_resolution", clamped).apply()
+                binding.glSurface.renderer.ndsResolutionFactor = clamped
+                composeState.menuSnapshot = buildQuickMenuSnapshot()
+                showToast(getString(R.string.notice_nds_res_applied, clamped))
+            },
             onOpenNdsLanguage = {
                 closeComposeOverlay(resumeGame = false)
                 showNdsLanguageDialog()
@@ -4129,6 +4226,12 @@ class MainActivity : AppCompatActivity() {
                 NativeCoreBridge.setPspResolution(clamped)
                 composeState.menuSnapshot = buildQuickMenuSnapshot()
                 showToast(getString(R.string.notice_psp_res_applied, clamped))
+            },
+            onTogglePspAutoFrameskip = { enabled ->
+                getAppPreferences().edit().putBoolean("psp_auto_frameskip", enabled).apply()
+                NativeCoreBridge.setPspAutoFrameskip(enabled)
+                composeState.menuSnapshot = buildQuickMenuSnapshot()
+                showToast(getString(if (enabled) R.string.notice_psp_frameskip_on else R.string.notice_psp_frameskip_off))
             },
             onOpenPspLanguage = {
                 closeComposeOverlay(resumeGame = false)
@@ -4265,6 +4368,7 @@ class MainActivity : AppCompatActivity() {
             onTogglePsxDualAnalog = { enabled ->
                 binding.touchOverlay.isPsxDualAnalogActive = enabled
                 getAppPreferences().edit().putBoolean("psx_dual_analog", enabled).apply()
+                applyPsxControllerDevice(enabled)
                 binding.touchOverlay.loadLayout()
                 binding.touchOverlay.invalidate()
                 composeState.menuSnapshot = buildQuickMenuSnapshot()
@@ -4355,6 +4459,9 @@ class MainActivity : AppCompatActivity() {
                             closeComposeOverlay(resumeGame = false)
                             startLinkWithUri(Uri.parse(game.uriString), isSameGameClone = false, preferredTitle = game.title)
                         } else {
+                            // Explicit game selection from Library: NEVER carry over a temp resume state from another game/system
+                            launchGeneration++
+                            discardAllTempResumeState()
                             closeComposeOverlay(resumeGame = false)
                             try {
                                 loadRomFromUri(Uri.parse(game.uriString), game.title, game.console, game.crc32)
@@ -4456,6 +4563,13 @@ class MainActivity : AppCompatActivity() {
                         showToast(getString(R.string.about_github_coming_soon_notice))
                     }
                 },
+                onOpenUpdateUrl = { url ->
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: Exception) {
+                        showToast(getString(R.string.about_github_coming_soon_notice))
+                    }
+                },
                 onSelectN64TransferPakGame = { cart ->
                     connectGbCartridgeToTransferPak(cart)
                 },
@@ -4484,7 +4598,37 @@ class MainActivity : AppCompatActivity() {
                         if (composeState.p2SelectionMode) {
                             composeState.p2SelectionMode = false
                         }
-                        closeComposeOverlay(resumeGame = true)
+                        val proceedResume = {
+                            val snap = suspendedSession
+                            if (!NativeCoreBridge.isRomLoaded() && !is3dsActive() && snap != null) {
+                                suspendedSession = null
+                                launchGeneration++
+                                pendingTempResume = snap
+                                if (snap.console == ConsoleType.N3DS) {
+                                    closeComposeOverlay(resumeGame = false)
+                                    launch3dsGame(snap.uri, snap.title, snap.crc32, snap.rawFilename)
+                                } else {
+                                    closeComposeOverlay(resumeGame = false)
+                                    loadRomFromUri(snap.uri, snap.title, snap.console, snap.crc32)
+                                }
+                            } else {
+                                closeComposeOverlay(resumeGame = true)
+                            }
+                        }
+                        val inflight = pendingSuspendLatch
+                        if (inflight != null && inflight.count > 0L) {
+                            // Wait for in-flight SF-CoreSuspend to finish so it never kills the game right after resuming
+                            Thread({
+                                runCatching { inflight.await(4500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) {
+                                        proceedResume()
+                                    }
+                                }
+                            }, "SF-ResumeWait").apply { isDaemon = true; start() }
+                        } else {
+                            proceedResume()
+                        }
                     }
                 },
                 menuCallbacks = callbacks,
@@ -4653,7 +4797,11 @@ class MainActivity : AppCompatActivity() {
             n64TransferPakTitle = if (isTransferPakCartLinked()) prefs.getString(PREF_TP_TITLE, null) else null,
             n64TransferPakInUse = (console == ConsoleType.N64 && currentN64EffectivePak == N64_PAK_TRANSFER),
             ndsMpProfile = prefs.getInt("nds_mp_profile", 0),
+            n64Resolution = prefs.getInt("n64_resolution", 1).coerceIn(1, 3),
+            psxResolution = prefs.getInt("psx_resolution_factor", 1).coerceIn(1, 3),
+            ndsResolution = prefs.getInt("nds_resolution", 1).coerceIn(1, 3),
             pspResolution = prefs.getInt("psp_resolution", 1).coerceIn(1, 3),
+            pspAutoFrameskip = prefs.getBoolean("psp_auto_frameskip", false),
             pspLanguage = prefs.getString("psp_language", "automatic") ?: "automatic",
             n3dsResolution = com.retrosnes.emulator.core.AzaharRfEngine.getResolutionFactor(this),
             n3dsRegionLabel = regionLabelFor3ds(reg3ds),
@@ -4672,9 +4820,108 @@ class MainActivity : AppCompatActivity() {
     private fun openComposeLibrary(console: ConsoleType? = null, p2SelectionMode: Boolean = false) {
         if (isFinishing || isDestroyed) return
         isHomeLauncherOpen = true
-        pauseEmulation()
+        val canSuspendAndUnload = !p2SelectionMode &&
+            !NativeCoreBridge.isLinkActive() &&
+            !isWirelessMultiplayer &&
+            !binding.glSurface.renderer.isRemoteClientMode
+
+        val was3ds = is3dsActive()
+        val wasLibretro = NativeCoreBridge.isRomLoaded()
+        val activeUriSnap = currentRomUri
+        val activeTitleSnap = currentRomTitle
+        val activeFileSnap = currentRomFileName
+        val activeCrcSnap = currentRomCRC32
+        val activeConsoleSnap = runningRomConsole ?: activeConsole
+        val activeTid3dsSnap = if (was3ds) {
+            com.retrosnes.emulator.core.AzaharRfEngine.getRunningTitleId().takeIf { it != 0L } ?: current3dsProgramId
+        } else 0L
+
+        val willSuspend3ds = canSuspendAndUnload && was3ds && activeUriSnap != null
+        if (!willSuspend3ds) {
+            pauseEmulation()
+        }
+        if (canSuspendAndUnload && (was3ds || wasLibretro) && activeUriSnap != null) {
+            // Keep Resume FAB visible while freeing 100% of core RAM/GPU/threads in Library
+            // IMPORTANT: use RENDERMODE_WHEN_DIRTY (never glSurface.onPause) to avoid EGL teardown stutter!
+            val tempPath = if (wasLibretro && activeCrcSnap != 0L) {
+                CartridgeManager.getTempResumeStateFile(this, activeCrcSnap).absolutePath
+            } else null
+            val preservedRawName = currentRomRawFilename.ifBlank {
+                if (activeFileSnap.contains('.')) activeFileSnap else {
+                    val ext = activeConsoleSnap.extensions.firstOrNull()?.removePrefix(".").orEmpty()
+                    if (ext.isNotBlank()) "$activeFileSnap.$ext" else activeFileSnap
+                }
+            }
+            suspendedSession = SuspendedGameSession(
+                uri = activeUriSnap,
+                title = activeTitleSnap,
+                console = activeConsoleSnap,
+                crc32 = activeCrcSnap,
+                rawFilename = preservedRawName,
+                tempStatePath = tempPath,
+                tid3ds = activeTid3dsSnap
+            )
+            composeState.isRomLoaded = true
+            binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
+            audioDriver.pause()
+            val suspendGen = launchGeneration
+            val latch = java.util.concurrent.CountDownLatch(1)
+            pendingSuspendLatch = latch
+            Thread({
+                try {
+                    if (was3ds) {
+                        val savedTid = if (activeTid3dsSnap != 0L) {
+                            com.retrosnes.emulator.core.AzaharRfEngine.saveTempResumeState(this@MainActivity, activeTid3dsSnap)
+                        } else {
+                            com.retrosnes.emulator.core.AzaharRfEngine.saveTempResumeState(this@MainActivity, 0L)
+                        }
+                        suspendedSession = suspendedSession?.let { s ->
+                            if (s.uri == activeUriSnap && s.console == ConsoleType.N3DS) s.copy(tid3ds = savedTid) else s
+                        }
+                        if (launchGeneration == suspendGen) {
+                            stop3dsIfRunning()
+                            runOnUiThread {
+                                if (composeState.route == ComposeOverlayRoute.LIBRARY) {
+                                    activeAzaharSurface?.visibility = View.GONE
+                                    binding.azaharSurface.visibility = View.GONE
+                                }
+                            }
+                        }
+                    } else if (wasLibretro) {
+                        if (activeCrcSnap != 0L && activeTitleSnap.isNotBlank()) {
+                            CartridgeManager.autoSaveSRAM(this@MainActivity, activeConsoleSnap, activeTitleSnap, activeCrcSnap, activeFileSnap)
+                        }
+                        if (tempPath != null) {
+                            runCatching { NativeCoreBridge.saveStateFile(tempPath) }
+                        }
+                        if (launchGeneration == suspendGen) {
+                            // Destroy HW GL objects strictly on the GL thread before unloading core
+                            val glLatch = java.util.concurrent.CountDownLatch(1)
+                            binding.glSurface.queueEvent {
+                                runCatching { NativeCoreBridge.destroyHwGlResources() }
+                                glLatch.countDown()
+                            }
+                            binding.glSurface.requestRender()
+                            runCatching { glLatch.await(800L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                            NativeCoreBridge.unloadCore()
+                            audioDriver.stop()
+                            RetroAchievementsManager.stopActiveGameSession()
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.w("MainActivity", "Suspend/unload warning: ${t.message}")
+                } finally {
+                    latch.countDown()
+                }
+            }, "SF-CoreSuspend").start()
+        } else {
+            composeState.isRomLoaded = wasLibretro || was3ds || suspendedSession != null
+            if (!p2SelectionMode && !NativeCoreBridge.isLinkActive()) {
+                binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
+            }
+        }
+
         composeState.p2SelectionMode = p2SelectionMode
-        composeState.isRomLoaded = NativeCoreBridge.isRomLoaded() || is3dsActive()
         composeState.recentGamesVersion++
         if (console != null) composeState.selectedConsole = console
         composeState.isScanning = true
@@ -6090,6 +6337,29 @@ class MainActivity : AppCompatActivity() {
         }, android.os.Handler(android.os.Looper.getMainLooper()))
     }
 
+    private fun prepareFreshAzaharSurfaceForLaunch(): android.view.SurfaceView {
+        val oldSv = activeAzaharSurface ?: binding.azaharSurface
+        val rawIdx = binding.gameplayStage.indexOfChild(oldSv)
+        val overlayIdx = binding.gameplayStage.indexOfChild(binding.touchOverlay)
+        val insertIdx = if (rawIdx >= 0) rawIdx else if (overlayIdx > 0) overlayIdx else 1
+
+        if (rawIdx >= 0) {
+            binding.gameplayStage.removeViewAt(rawIdx)
+        }
+        val newSv = android.view.SurfaceView(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            visibility = View.VISIBLE
+        }
+        activeAzaharSurface = newSv
+        attachAzaharSurfaceCallback(newSv)
+        val safeIdx = insertIdx.coerceIn(0, binding.gameplayStage.childCount)
+        binding.gameplayStage.addView(newSv, safeIdx)
+        return newSv
+    }
+
     private fun launch3dsGame(uri: Uri, preferredTitle: String?, preferredCrc: Long, rawFilename: String) {
         if (!com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice()) {
             showToast(getString(R.string.qm_3ds_unsupported))
@@ -6097,10 +6367,37 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Stop any active libretro core cleanly before booting Azahar RF
-        if (NativeCoreBridge.isRomLoaded()) {
-            runCatching { NativeCoreBridge.resetCore() }
+        // Pause GL/audio instantaneously (never destroy EGL or block UI thread!)
+        binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        audioDriver.pause()
+        discardAllTempResumeState(exceptUri = uri, exceptConsole = ConsoleType.N3DS)
+
+        // Wait briefly for any in-flight SF-CoreSuspend and unload libretro cleanly on a background thread
+        val priorLatch = pendingSuspendLatch
+        if (priorLatch != null || NativeCoreBridge.isRomLoaded()) {
+            Thread({
+                runCatching { priorLatch?.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                if (NativeCoreBridge.isRomLoaded()) {
+                    val glLatch = java.util.concurrent.CountDownLatch(1)
+                    binding.glSurface.queueEvent {
+                        runCatching { NativeCoreBridge.destroyHwGlResources() }
+                        glLatch.countDown()
+                    }
+                    binding.glSurface.requestRender()
+                    runCatching { glLatch.await(800L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    NativeCoreBridge.unloadCore()
+                }
+                audioDriver.stop()
+                runOnUiThread {
+                    proceedLaunch3dsGame(uri, preferredTitle, preferredCrc, rawFilename)
+                }
+            }, "SF-3dsPrep").start()
+            return
         }
+        proceedLaunch3dsGame(uri, preferredTitle, preferredCrc, rawFilename)
+    }
+
+    private fun proceedLaunch3dsGame(uri: Uri, preferredTitle: String?, preferredCrc: Long, rawFilename: String) {
 
         // Handle installable .cia/.zcia/.bcia titles seamlessly first
         if (com.retrosnes.emulator.core.AzaharRfEngine.isCiaFilename(rawFilename) &&
@@ -6175,6 +6472,7 @@ class MainActivity : AppCompatActivity() {
         currentRomUri = uri
         currentRomTitle = title
         currentRomFileName = rawFilename.substringBeforeLast(".")
+        currentRomRawFilename = rawFilename
         currentRomCRC32 = crc
         currentRomPkVaultCompatible = false
         current3dsProgramId = 0L
@@ -6193,8 +6491,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.txtGameTitle.text = title
         binding.glSurface.renderer.isEmulationPaused = true
+        binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
         binding.glSurface.visibility = View.GONE
-        audioDriver.stop()
+        audioDriver.pause()
 
         val prefs = getAppPreferences()
         val savedThemeId = prefs.getString("theme_3ds", null)
@@ -6207,8 +6506,8 @@ class MainActivity : AppCompatActivity() {
         binding.touchOverlay.invalidateChassisCache()
         binding.touchOverlay.invalidate()
 
-        val sv = activeAzaharSurface ?: binding.azaharSurface
-        sv.visibility = View.VISIBLE
+        // Always create a fresh visible SurfaceView so Vulkan never receives a stale/destroyed surface on resume!
+        val sv = prepareFreshAzaharSurfaceForLaunch()
         closeComposeOverlay(resumeGame = false)
         CartridgeManager.recordRecentGame(this, GameCartridge(uri.toString(), title, crc, ConsoleType.N3DS))
         composeState.recentGamesVersion++
@@ -6228,6 +6527,7 @@ class MainActivity : AppCompatActivity() {
                 val maxRefresh = disp?.supportedModes?.maxOfOrNull { it.refreshRate } ?: refresh
 
                 Thread({
+                    runCatching { pendingSuspendLatch?.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
                     val ok = com.retrosnes.emulator.core.AzaharRfEngine.startGame(
                         this@MainActivity, uri, rawFilename, surf, w, h, ff, refresh, maxRefresh, preResolvedPath
                     )
@@ -6238,6 +6538,36 @@ class MainActivity : AppCompatActivity() {
                             binding.azaharSurface.visibility = View.GONE
                             openComposeLibrary(ConsoleType.N3DS)
                         } else {
+                            val myGen = launchGeneration
+                            val resumeSnap = pendingTempResume?.takeIf {
+                                it.console == ConsoleType.N3DS && it.uri == uri && it.tid3ds != 0L
+                            }
+                            pendingTempResume = null
+                            if (resumeSnap != null) {
+                                val resumeTid = resumeSnap.tid3ds
+                                Thread({
+                                    val deadline = System.currentTimeMillis() + 6000L
+                                    var ready = false
+                                    while (System.currentTimeMillis() < deadline && is3dsActive() && launchGeneration == myGen) {
+                                        if (com.retrosnes.emulator.core.AzaharRfEngine.isRunning() &&
+                                            com.retrosnes.emulator.core.AzaharRfEngine.getCurrentFps() > 1.0
+                                        ) {
+                                            ready = true
+                                            break
+                                        }
+                                        runCatching { Thread.sleep(150L) }
+                                    }
+                                    if (ready && is3dsActive() && launchGeneration == myGen &&
+                                        com.retrosnes.emulator.core.AzaharRfEngine.getTempResumeStateFile(this@MainActivity, resumeTid) != null
+                                    ) {
+                                        runCatching { Thread.sleep(600L) }
+                                        if (is3dsActive() && launchGeneration == myGen) {
+                                            com.retrosnes.emulator.core.AzaharRfEngine.loadTempResumeState(this@MainActivity, resumeTid)
+                                        }
+                                    }
+                                }, "SF-3dsTempResume").apply { isDaemon = true; start() }
+                            }
+                            RetroAchievementsManager.startActiveGameSession(this@MainActivity, ConsoleType.N3DS, title, uri)
                             updateMiniCartridgeIcon()
                             updateGameplayCutoutBackdrop()
                             startFpsUpdater()
@@ -6247,21 +6577,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val initialW = if (sv.width > 0) sv.width else binding.gameplayStage.width
-        val initialH = if (sv.height > 0) sv.height else binding.gameplayStage.height
-        if (sv.holder.surface.isValid && initialW > 0 && initialH > 0) {
-            startBlock()
-        } else {
-            pending3dsLaunch = startBlock
-            sv.postDelayed({
-                val curSv = activeAzaharSurface ?: binding.azaharSurface
-                val curW = if (curSv.width > 0) curSv.width else binding.gameplayStage.width
-                val curH = if (curSv.height > 0) curSv.height else binding.gameplayStage.height
-                if (!startedFlag.get() && curSv.holder.surface.isValid && curW > 0 && curH > 0) {
-                    pending3dsLaunch = null
-                    startBlock()
-                }
-            }, 600L)
+        // Wait cleanly for SurfaceHolder.Callback.surfaceChanged to supply the brand-new valid Surface
+        pending3dsLaunch = startBlock
+        sv.postDelayed({
+            val curSv = activeAzaharSurface ?: binding.azaharSurface
+            val curW = if (curSv.width > 0) curSv.width else binding.gameplayStage.width
+            val curH = if (curSv.height > 0) curSv.height else binding.gameplayStage.height
+            if (!startedFlag.get() && curSv.holder.surface.isValid && curW > 0 && curH > 0) {
+                pending3dsLaunch = null
+                startBlock()
+            }
+        }, 700L)
+    }
+
+    private fun applyPsxControllerDevice(analogEnabled: Boolean) {
+        if (NativeCoreBridge.isRomLoaded() && (runningRomConsole ?: activeConsole) == ConsoleType.PSX) {
+            // PCSX ReARMed: 517 = RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 2) DualShock; 1 = Standard Digital
+            NativeCoreBridge.setControllerPortDevice(0, if (analogEnabled) 517 else 1)
         }
     }
 
@@ -6294,10 +6626,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadRomFromUri(uri: Uri, preferredTitle: String? = null, preferredConsole: ConsoleType? = null, preferredCrc: Long = 0L) {
+        val myGen = launchGeneration
         pauseEmulation()
         applyFastForwardMultiplier(1)
         if (isWirelessMultiplayer) {
             stopWirelessSession(reason = null)
+        }
+        val expectedConsole = preferredConsole ?: runCatching { ConsoleType.fromExtension(getFileNameFromUri(uri)) }.getOrNull()
+        if (expectedConsole != null) {
+            discardAllTempResumeState(exceptUri = uri, exceptConsole = expectedConsole)
+        } else {
+            discardAllTempResumeState(exceptUri = uri, exceptConsole = null)
         }
         val prevConsole = activeConsole
         val prevTitle = currentRomTitle
@@ -6309,6 +6648,8 @@ class MainActivity : AppCompatActivity() {
 
         Thread({
             try {
+                // Ensure any previous SF-CoreSuspend finishes before touching cores or surfaces
+                runCatching { pendingSuspendLatch?.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS) }
                 if (wasLinkActive || isWirelessMultiplayer) {
                     stopLinkCableSessionInternal()
                     runOnUiThread {
@@ -6382,6 +6723,10 @@ class MainActivity : AppCompatActivity() {
                         val cueFile = File(filesDir, "running_disc.cue")
                         cueFile.writeText("FILE \"running_disc.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n")
 
+                        if (console == ConsoleType.PSX) {
+                            val psxRes = getAppPreferences().getInt("psx_resolution_factor", 1).coerceIn(1, 3)
+                            NativeCoreBridge.setPsxResolution(psxRes)
+                        }
                         CoreManager.prepareCore(this@MainActivity, console)
                         // Boot through the cue file so PCSX ReARMed gets track layout MODE2/2352 guaranteed!
                         success = NativeCoreBridge.loadRomFile(cueFile.absolutePath, effectiveFilename, console.id)
@@ -6419,9 +6764,18 @@ class MainActivity : AppCompatActivity() {
                         if (console == ConsoleType.PSP) {
                             val prefs = getAppPreferences()
                             val pspRes = prefs.getInt("psp_resolution", 1).coerceIn(1, 3)
+                            val pspFrameskip = prefs.getBoolean("psp_auto_frameskip", false)
                             val pspLang = prefs.getString("psp_language", "automatic") ?: "automatic"
                             NativeCoreBridge.setPspResolution(pspRes)
+                            NativeCoreBridge.setPspAutoFrameskip(pspFrameskip)
                             NativeCoreBridge.setPspLanguage(pspLang)
+                        } else if (console == ConsoleType.N64) {
+                            purgeStaleN64TextureCache()
+                            val n64Res = getAppPreferences().getInt("n64_resolution", 1).coerceIn(1, 3)
+                            NativeCoreBridge.setN64Resolution(n64Res)
+                        } else if (console == ConsoleType.PSX) {
+                            val psxRes = getAppPreferences().getInt("psx_resolution_factor", 1).coerceIn(1, 3)
+                            NativeCoreBridge.setPsxResolution(psxRes)
                         }
                         CoreManager.prepareCore(this@MainActivity, console)
                         var headerPkCompat = false
@@ -6514,6 +6868,11 @@ class MainActivity : AppCompatActivity() {
                             NativeCoreBridge.setNdsSavePath(ndsSave.absolutePath)
                         }
 
+                        if (console == ConsoleType.N64) {
+                            purgeStaleN64TextureCache()
+                            val n64Res = getAppPreferences().getInt("n64_resolution", 1).coerceIn(1, 3)
+                            NativeCoreBridge.setN64Resolution(n64Res)
+                        }
                         if (console == ConsoleType.GB) {
                             val mbcType = if (romBytes.size > 0x147) (romBytes[0x147].toInt() and 0xFF) else 0
                             val needsMgba = mbcType in setOf(0x1C, 0x1D, 0x1E, 0x22, 0xFC)
@@ -6581,6 +6940,7 @@ class MainActivity : AppCompatActivity() {
                         currentRomUri = uri
                         currentRomTitle = title
                         currentRomFileName = preloadedFileName
+                        currentRomRawFilename = effectiveFilename
                         currentRomCRC32 = crc
 
                         CartridgeManager.recordRecentGame(this, GameCartridge(uri.toString(), title, crc, console))
@@ -6656,6 +7016,9 @@ class MainActivity : AppCompatActivity() {
                         // Auto-configurar periféricos de acuerdo al título del juego y encabezado de la ROM
                         configurePeripheralsForGame(console, title, romBytes)
                         if (console == ConsoleType.PSX) {
+                            val psxAnalog = getAppPreferences().getBoolean("psx_dual_analog", false)
+                            binding.touchOverlay.isPsxDualAnalogActive = psxAnalog
+                            applyPsxControllerDevice(psxAnalog)
                             val savedDiscIdx = getAppPreferences().getInt("psx_last_disc_" + title, 0)
                             val numImgs = NativeCoreBridge.diskGetNumImages()
                             if (savedDiscIdx > 0 && numImgs > savedDiscIdx) {
@@ -6665,10 +7028,40 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
 
+                        discardAllTempResumeState(exceptUri = uri, exceptConsole = console)
+                        binding.glSurface.visibility = View.VISIBLE
+                        binding.glSurface.renderer.ndsResolutionFactor = getAppPreferences().getInt("nds_resolution", 1).coerceIn(1, 3)
+                        // Keep RENDERMODE_WHEN_DIRTY during insert animation so CPU/UI animates at full smooth 60/120 Hz!
+                        binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
+
                         // Animación de inserción física del cartucho en el gameplay
                         val animBmp = preloadedAnimBmp ?: CartridgeManager.getCartridgeBitmap(this, crc, title, console, 400)
                         playCartridgeInsertAnimation(animBmp) {
                             // Reiniciar audio y despausar emulación una vez que el cartucho ya quedó insertado
+                            val resumeSnap = pendingTempResume
+                            pendingTempResume = null
+                            if (resumeSnap != null &&
+                                resumeSnap.console == console &&
+                                resumeSnap.uri == uri &&
+                                (resumeSnap.crc32 == 0L || crc == 0L || resumeSnap.crc32 == crc) &&
+                                launchGeneration == myGen
+                            ) {
+                                val resumeStatePath = resumeSnap.tempStatePath
+                                if (!resumeStatePath.isNullOrBlank()) {
+                                    val sf = File(resumeStatePath)
+                                    if (sf.exists() && sf.length() > 0L) {
+                                        if (console == ConsoleType.N64 || console == ConsoleType.PSP) {
+                                            // Defer HW-core savestate restore until after context_reset() + initial frames render
+                                            binding.glSurface.renderer.schedulePostBootStateLoad(sf.absolutePath, delayFrames = 4)
+                                        } else {
+                                            runCatching { NativeCoreBridge.loadStateFile(sf.absolutePath) }
+                                            runCatching { sf.delete() }
+                                        }
+                                    }
+                                }
+                            } else if (resumeSnap?.tempStatePath != null && resumeSnap.uri != uri) {
+                                runCatching { File(resumeSnap.tempStatePath).delete() }
+                            }
                             val rate = NativeCoreBridge.getAudioSampleRate()
                             val effectiveRate = if (rate in 8000..96000) rate else console.defaultSampleRate
                             audioDriver.restart(effectiveRate)

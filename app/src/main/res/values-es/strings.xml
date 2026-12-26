@@ -198,6 +198,9 @@
     <string name="ach_loading">Consultando caché local / RetroAchievements...</string>
     <string name="ach_empty_game_title">Sin logros guardados para este juego</string>
     <string name="ach_empty_game_desc">Conecta tu cuenta de RetroAchievements o abre este juego con conexión una vez para guardarlo en caché local y usarlo sin internet.</string>
+    <string name="ach_3ds_tab_notice">Nintendo 3DS aún no tiene soporte oficial en RetroAchievements. SF-Pocket ya está preconfigurado para cuando se publiquen sus logros.</string>
+    <string name="ach_3ds_unsupported_title">3DS aún no disponible en RetroAchievements</string>
+    <string name="ach_3ds_unsupported_desc">RetroAchievements todavía no cuenta con sets de logros para Nintendo 3DS. Tu juego fue detectado correctamente y SF-Pocket los cargará automáticamente cuando RA añada soporte.</string>
     <string name="ach_progress">%1$d / %2$d logros</string>
     <string name="ach_points">%1$d pts</string>
 
@@ -383,4 +386,17 @@
     <string name="pkv_meta_lang_label">Idioma / Región:</string>
     <string name="pkv_meta_ability_label">ID Habilidad (máx %1$d):</string>
     <string name="pkv_meta_form_label">ID Forma (0 = base):</string>
+    <string name="lib_update_available">Actualización disponible</string>
+    <string name="lib_update_available_tag">Actualización %1$s disponible</string>
+    <string name="qm_psp_auto_frameskip">Salto de cuadros automático</string>
+    <string name="qm_psp_auto_frameskip_sub">Evita audio trabado en escenas pesadas</string>
+    <string name="qm_internal_res">Resolución interna</string>
+    <string name="qm_n64_specific">Opciones de video N64</string>
+    <string name="qm_nds_specific">Opciones de video NDS</string>
+    <string name="qm_res_restart_hint">Se aplica al reiniciar o volver a abrir el juego.</string>
+    <string name="notice_n64_res_applied">Resolución N64 ajustada a %1$dx (reinicia el juego)</string>
+    <string name="notice_psx_res_applied">Resolución PSX ajustada a %1$dx</string>
+    <string name="notice_nds_res_applied">Escalado nítido NDS ajustado a %1$dx</string>
+    <string name="notice_psp_frameskip_on">Salto automático PSP activado</string>
+    <string name="notice_psp_frameskip_off">Salto automático PSP desactivado</string>
 </resources>

@@ -806,6 +806,23 @@ object CartridgeManager {
         return File(getSavesDir(context), "state_${crc32}_slot${slot}.bin")
     }
 
+    fun getTempResumeStateFile(context: Context, crc32: Long): File {
+        val dir = File(context.filesDir, "states")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "temp_resume_${crc32}.state")
+    }
+
+    fun clearAllTempResumeStates(context: Context) {
+        runCatching {
+            val dir = File(context.filesDir, "states")
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.startsWith("temp_resume_") && f.name.endsWith(".state")) {
+                    f.delete()
+                }
+            }
+        }
+    }
+
     fun getStateThumbFile(context: Context, crc32: Long, slot: Int = 0): File {
         return File(getSavesDir(context), "state_${crc32}_slot${slot}.jpg")
     }

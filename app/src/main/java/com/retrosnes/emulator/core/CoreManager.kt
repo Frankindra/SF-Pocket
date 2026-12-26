@@ -28,7 +28,7 @@ object CoreManager {
 
     fun ensurePpssppAssets(context: Context) {
         val targetDir = File(context.filesDir, "PPSSPP")
-        val flag = File(targetDir, ".ppsspp_assets_v1.flag")
+        val flag = File(targetDir, ".ppsspp_assets_v2.flag")
         if (flag.exists() && File(targetDir, "ppge_atlas.zim").exists()) return
         try {
             if (!targetDir.exists()) targetDir.mkdirs()
@@ -74,12 +74,7 @@ object CoreManager {
 
         val corePath = getOrExtractCorePath(context, console.coreLibName)
         Log.i(TAG, "Setting core for ${console.displayName} (ABI=${getActiveAbi()}): $corePath")
-        var success = NativeCoreBridge.setCore(corePath)
-        if (!success && console == ConsoleType.N64) {
-            Log.w(TAG, "Mupen64Plus-Next GLES3 failed, falling back to GLES2 build")
-            val fallbackPath = getOrExtractCorePath(context, "mupen64plus_next_gles2_libretro_android.so")
-            success = NativeCoreBridge.setCore(fallbackPath)
-        }
+        val success = NativeCoreBridge.setCore(corePath)
         if (!success) {
             Log.e(TAG, "Failed to load core for ${console.displayName}")
         }

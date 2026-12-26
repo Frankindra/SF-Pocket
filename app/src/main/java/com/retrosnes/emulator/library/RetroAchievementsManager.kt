@@ -64,103 +64,110 @@ object RetroAchievementsManager {
     private const val BASE_URL = "https://retroachievements.org"
     private const val USER_AGENT = "RetroArch/1.19.1 (Android; rcheevos/11.5.0; SF-EMU/1.0)"
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val badgeCache = LruCache<String, Bitmap>(96)
 
-    val POPULAR_GAME_IDS: Map<String, Long> = mapOf(
-        // Nintendo DS
-        "heartgold" to 594L,
-        "soulsilver" to 595L,
-        "pokemon heartgold" to 594L,
-        "pokemon soulsilver" to 595L,
-        "pokemon soul silver" to 595L,
-        "pokemon heart gold" to 594L,
-        "pokemon platino" to 597L,
-        "pokemon platinum" to 597L,
-        "pokemon diamante" to 599L,
-        "pokemon diamond" to 599L,
-        "pokemon perla" to 600L,
-        "pokemon pearl" to 600L,
-        "pokemon blanco 2" to 1045L,
-        "pokemon white 2" to 1045L,
-        "pokemon negro 2" to 1044L,
-        "pokemon black 2" to 1044L,
-        "pokemon blanco" to 1043L,
-        "pokemon white" to 1043L,
-        "pokemon negro" to 1042L,
-        "pokemon black" to 1042L,
-        "new super mario bros" to 591L,
-        "mario kart ds" to 593L,
-        "zelda phantom hourglass" to 596L,
-        "phantom hourglass" to 596L,
-        "zelda spirit tracks" to 604L,
-        "spirit tracks" to 604L,
-        "chrono trigger ds" to 592L,
-        "super mario 64 ds" to 598L,
-
-        // Nintendo 64
-        "donkey kong 64" to 10075L,
-        "donkeykong64" to 10075L,
-        "dk64" to 10075L,
-        "super mario 64" to 10052L,
-        "mario 64" to 10052L,
-        "zelda ocarina of time" to 10061L,
-        "ocarina of time" to 10061L,
-        "zelda majoras mask" to 10063L,
-        "majoras mask" to 10063L,
-        "mario kart 64" to 10058L,
-        "super smash bros" to 10057L,
-        "banjo kazooie" to 10055L,
-        "banjo tooie" to 10056L,
-        "goldeneye 007" to 10054L,
-        "goldeneye" to 10054L,
-        "diddy kong racing" to 10060L,
-        "star fox 64" to 10059L,
-        "lylat wars" to 10059L,
-        "paper mario" to 10062L,
-
-        // SNES
-        "super mario world" to 228L,
-        "super metroid" to 242L,
-        "zelda a link to the past" to 236L,
-        "a link to the past" to 236L,
-        "link to the past" to 236L,
-        "chrono trigger" to 238L,
-        "donkey kong country 3" to 232L,
-        "donkey kong country 2" to 231L,
-        "donkey kong country" to 230L,
-        "super mario kart" to 229L,
-
-        // GBA
-        "pokemon rojo fuego" to 708L,
-        "pokemon fire red" to 708L,
-        "pokemon firered" to 708L,
-        "rojo fuego" to 708L,
-        "firered" to 708L,
-        "pokemon esmeralda" to 709L,
-        "pokemon emerald" to 709L,
-        "esmeralda" to 709L,
-        "pokemon rubi" to 710L,
-        "pokemon ruby" to 710L,
-        "pokemon zafiro" to 711L,
-        "pokemon sapphire" to 711L,
-        "zelda minish cap" to 716L,
-        "the minish cap" to 716L,
-        "minish cap" to 716L,
-
-        // PSX
-        "castlevania symphony of the night" to 11252L,
-        "symphony of the night" to 11252L,
-        "sotn" to 11252L,
-        "final fantasy vii" to 11251L,
-        "final fantasy 7" to 11251L,
-        "crash bandicoot" to 11260L,
-        "metal gear solid" to 11263L,
-        "resident evil 2" to 11270L,
-        "silent hill" to 11275L,
-        "tekken 3" to 11283L,
-        "gran turismo 2" to 11300L,
-        "spyro the dragon" to 11287L
+    val POPULAR_GAME_IDS_BY_CONSOLE: Map<ConsoleType, Map<String, Long>> = mapOf(
+        ConsoleType.NDS to mapOf(
+            "heartgold" to 594L,
+            "soulsilver" to 595L,
+            "pokemon heartgold" to 594L,
+            "pokemon soulsilver" to 595L,
+            "pokemon soul silver" to 595L,
+            "pokemon heart gold" to 594L,
+            "pokemon platino" to 597L,
+            "pokemon platinum" to 597L,
+            "pokemon diamante" to 599L,
+            "pokemon diamond" to 599L,
+            "pokemon perla" to 600L,
+            "pokemon pearl" to 600L,
+            "pokemon blanco 2" to 1045L,
+            "pokemon white 2" to 1045L,
+            "pokemon negro 2" to 1044L,
+            "pokemon black 2" to 1044L,
+            "pokemon blanco" to 1043L,
+            "pokemon white" to 1043L,
+            "pokemon negro" to 1042L,
+            "pokemon black" to 1042L,
+            "new super mario bros" to 591L,
+            "mario kart ds" to 593L,
+            "zelda phantom hourglass" to 596L,
+            "phantom hourglass" to 596L,
+            "zelda spirit tracks" to 604L,
+            "spirit tracks" to 604L,
+            "chrono trigger ds" to 592L,
+            "chrono trigger" to 592L,
+            "super mario 64 ds" to 598L,
+            "super mario 64" to 598L
+        ),
+        ConsoleType.N64 to mapOf(
+            "donkey kong 64" to 10075L,
+            "donkeykong64" to 10075L,
+            "dk64" to 10075L,
+            "super mario 64" to 10052L,
+            "mario 64" to 10052L,
+            "zelda ocarina of time" to 10061L,
+            "ocarina of time" to 10061L,
+            "zelda majoras mask" to 10063L,
+            "majoras mask" to 10063L,
+            "mario kart 64" to 10058L,
+            "super smash bros" to 10057L,
+            "banjo kazooie" to 10055L,
+            "banjo tooie" to 10056L,
+            "goldeneye 007" to 10054L,
+            "goldeneye" to 10054L,
+            "diddy kong racing" to 10060L,
+            "star fox 64" to 10059L,
+            "lylat wars" to 10059L,
+            "paper mario" to 10062L
+        ),
+        ConsoleType.SNES to mapOf(
+            "super mario world" to 228L,
+            "super metroid" to 242L,
+            "zelda a link to the past" to 236L,
+            "a link to the past" to 236L,
+            "link to the past" to 236L,
+            "chrono trigger" to 238L,
+            "donkey kong country 3" to 232L,
+            "donkey kong country 2" to 231L,
+            "donkey kong country" to 230L,
+            "super mario kart" to 229L
+        ),
+        ConsoleType.GBA to mapOf(
+            "pokemon rojo fuego" to 708L,
+            "pokemon fire red" to 708L,
+            "pokemon firered" to 708L,
+            "rojo fuego" to 708L,
+            "firered" to 708L,
+            "pokemon esmeralda" to 709L,
+            "pokemon emerald" to 709L,
+            "esmeralda" to 709L,
+            "pokemon rubi" to 710L,
+            "pokemon ruby" to 710L,
+            "pokemon zafiro" to 711L,
+            "pokemon sapphire" to 711L,
+            "zelda minish cap" to 716L,
+            "the minish cap" to 716L,
+            "minish cap" to 716L,
+            "zelda a link to the past" to 770L,
+            "a link to the past" to 770L,
+            "link to the past" to 770L,
+            "four swords" to 770L
+        ),
+        ConsoleType.PSX to mapOf(
+            "castlevania symphony of the night" to 11252L,
+            "symphony of the night" to 11252L,
+            "sotn" to 11252L,
+            "final fantasy vii" to 11251L,
+            "final fantasy 7" to 11251L,
+            "crash bandicoot" to 11260L,
+            "metal gear solid" to 11263L,
+            "resident evil 2" to 11270L,
+            "silent hill" to 11275L,
+            "tekken 3" to 11283L,
+            "gran turismo 2" to 11300L,
+            "spyro the dragon" to 11287L
+        )
     )
 
     private fun runOnMain(block: () -> Unit) {
@@ -272,11 +279,14 @@ object RetroAchievementsManager {
             .apply()
     }
 
-    fun getRaConsoleId(console: ConsoleType): Int {
+    fun getRaConsoleId(console: ConsoleType, uri: Uri? = null, title: String? = null): Int {
         return when (console) {
             ConsoleType.SNES -> 3
             ConsoleType.NES -> 7
-            ConsoleType.GB -> 4
+            ConsoleType.GB -> {
+                val hint = ((uri?.lastPathSegment ?: "") + " " + (title ?: "")).lowercase()
+                if (hint.contains(".gbc") || hint.contains("game boy color")) 6 else 4
+            }
             ConsoleType.GBA -> 5
             ConsoleType.GENESIS -> 1
             ConsoleType.PSX -> 12
@@ -465,8 +475,18 @@ object RetroAchievementsManager {
             val isZip = (magicLen == 4 && magic[0] == 0x50.toByte() && magic[1] == 0x4B.toByte() &&
                     magic[2] == 0x03.toByte() && magic[3] == 0x04.toByte())
 
+            if (console == ConsoleType.N3DS) {
+                // RetroAchievements currently exposes Console ID 62 metadata, but raw .cci MD5 is not an RA hash.
+                return null
+            }
             if (console == ConsoleType.NDS) {
                 return calculateNdsMd5(context, uri, isZip)
+            }
+            if (console == ConsoleType.PSP) {
+                return calculatePspMd5(context, uri)
+            }
+            if (console == ConsoleType.PSX) {
+                return calculatePsxMd5(context, uri)
             }
 
             if (isZip) {
@@ -685,6 +705,257 @@ object RetroAchievementsManager {
         return bytesToHex(digest.digest()).lowercase()
     }
 
+    /**
+     * rcheevos-compatible ISO9660 reader for PSP (PARAM.SFO + EBOOT.BIN) and PSX (SYSTEM.CNF + EXE).
+     * Supports raw 2048-byte/sector ISOs, raw 2352-byte/sector BINs, and compressed PSP CSO images.
+     */
+    private class DiscSectorReader(private val channel: java.nio.channels.FileChannel) {
+        private var sectorSize = 2048L
+        private var dataOffset = 0L
+        private var isCso = false
+        private var csoBlockSize = 2048
+        private var csoIndexShift = 0
+        private var csoOffsets = IntArray(0)
+        private val csoCache = HashMap<Int, ByteArray>()
+
+        init {
+            val head = ByteArray(24)
+            channel.position(0)
+            val n = channel.read(ByteBuffer.wrap(head))
+            if (n >= 24 && head[0] == 'C'.code.toByte() && head[1] == 'I'.code.toByte() &&
+                head[2] == 'S'.code.toByte() && head[3] == 'O'.code.toByte()
+            ) {
+                val bb = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN)
+                val totalBytes = bb.getLong(8)
+                csoBlockSize = bb.getInt(16).coerceAtLeast(2048)
+                csoIndexShift = head[21].toInt() and 0xFF
+                val numBlocks = ((totalBytes + csoBlockSize - 1) / csoBlockSize).toInt().coerceIn(0, 2_000_000)
+                if (numBlocks > 0) {
+                    val idxBytes = ByteBuffer.allocate((numBlocks + 1) * 4).order(ByteOrder.LITTLE_ENDIAN)
+                    channel.position(24)
+                    while (idxBytes.hasRemaining() && channel.read(idxBytes) > 0) {}
+                    idxBytes.flip()
+                    csoOffsets = IntArray(numBlocks + 1) { idxBytes.int }
+                    isCso = true
+                }
+            } else {
+                // Probe sector 16 for "CD001" ISO9660 signature (2048 raw ISO vs 2352 Mode1/Mode2 BIN)
+                val probe = ByteArray(8)
+                val candidates = listOf(2048L to 0L, 2352L to 24L, 2352L to 16L)
+                for ((ss, off) in candidates) {
+                    val pos = 16L * ss + off + 1L
+                    if (pos + 5 <= channel.size()) {
+                        channel.position(pos)
+                        channel.read(ByteBuffer.wrap(probe))
+                        if (String(probe, 0, 5, Charsets.US_ASCII) == "CD001") {
+                            sectorSize = ss
+                            dataOffset = off
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        fun readSector(lba: Int): ByteArray? {
+            if (lba < 0) return null
+            if (!isCso) {
+                val pos = lba.toLong() * sectorSize + dataOffset
+                if (pos < 0 || pos + 2048 > channel.size()) return null
+                val out = ByteArray(2048)
+                channel.position(pos)
+                var total = 0
+                while (total < 2048) {
+                    val r = channel.read(ByteBuffer.wrap(out, total, 2048 - total))
+                    if (r <= 0) break
+                    total += r
+                }
+                return out
+            }
+            csoCache[lba]?.let { return it }
+            if (lba + 1 >= csoOffsets.size) return null
+            val rawStart = csoOffsets[lba]
+            val rawEnd = csoOffsets[lba + 1]
+            val uncompressed = (rawStart and 0x80000000.toInt()) != 0
+            val startPos = (rawStart and 0x7FFFFFFF).toLong() shl csoIndexShift
+            val endPos = (rawEnd and 0x7FFFFFFF).toLong() shl csoIndexShift
+            val len = (endPos - startPos).toInt().coerceIn(0, 65536)
+            if (len <= 0) return null
+            val comp = ByteArray(len)
+            channel.position(startPos)
+            var total = 0
+            while (total < len) {
+                val r = channel.read(ByteBuffer.wrap(comp, total, len - total))
+                if (r <= 0) break
+                total += r
+            }
+            val block = if (uncompressed) {
+                comp.copyOf(csoBlockSize)
+            } else {
+                val inflater = java.util.zip.Inflater(true)
+                try {
+                    inflater.setInput(comp)
+                    val out = ByteArray(csoBlockSize)
+                    val outLen = inflater.inflate(out)
+                    if (outLen <= 0) return null
+                    out
+                } finally {
+                    inflater.end()
+                }
+            }
+            if (csoCache.size > 64) csoCache.clear()
+            csoCache[lba] = block
+            return block
+        }
+
+        fun readFileBytes(lba: Int, size: Int, maxBytes: Int = 16 * 1024 * 1024): ByteArray? {
+            if (lba < 0 || size <= 0) return null
+            val target = size.coerceAtMost(maxBytes)
+            val out = ByteArray(target)
+            var written = 0
+            var curLba = lba
+            while (written < target) {
+                val sec = readSector(curLba++) ?: break
+                val copy = (target - written).coerceAtMost(2048)
+                System.arraycopy(sec, 0, out, written, copy)
+                written += copy
+            }
+            return if (written > 0) out.copyOf(written) else null
+        }
+
+        fun findIsoEntry(pathParts: List<String>): Pair<Int, Int>? {
+            val pvd = readSector(16) ?: return null
+            if (String(pvd, 1, 5, Charsets.US_ASCII) != "CD001") return null
+            val bb = ByteBuffer.wrap(pvd).order(ByteOrder.LITTLE_ENDIAN)
+            var dirLba = bb.getInt(156 + 2)
+            var dirSize = bb.getInt(156 + 10)
+            for (idx in pathParts.indices) {
+                val targetName = pathParts[idx].uppercase()
+                val dirBytes = readFileBytes(dirLba, dirSize, 256 * 1024) ?: return null
+                var pos = 0
+                var found: Pair<Int, Int>? = null
+                while (pos < dirBytes.size) {
+                    val recLen = dirBytes[pos].toInt() and 0xFF
+                    if (recLen == 0) {
+                        pos = ((pos / 2048) + 1) * 2048
+                        continue
+                    }
+                    if (pos + recLen > dirBytes.size) break
+                    val nameLen = dirBytes[pos + 32].toInt() and 0xFF
+                    val rawName = if (nameLen > 0 && pos + 33 + nameLen <= dirBytes.size) {
+                        String(dirBytes, pos + 33, nameLen, Charsets.US_ASCII).substringBefore(';').uppercase()
+                    } else ""
+                    if (rawName == targetName) {
+                        val entryBb = ByteBuffer.wrap(dirBytes).order(ByteOrder.LITTLE_ENDIAN)
+                        found = entryBb.getInt(pos + 2) to entryBb.getInt(pos + 10)
+                        break
+                    }
+                    pos += recLen
+                }
+                if (found == null) return null
+                if (idx == pathParts.lastIndex) return found
+                dirLba = found.first
+                dirSize = found.second
+            }
+            return null
+        }
+    }
+
+    internal fun hashPspChannel(ch: java.nio.channels.FileChannel): String? {
+        return try {
+            val reader = DiscSectorReader(ch)
+            val sfo = reader.findIsoEntry(listOf("PSP_GAME", "PARAM.SFO")) ?: return null
+            val eboot = reader.findIsoEntry(listOf("PSP_GAME", "SYSDIR", "EBOOT.BIN")) ?: return null
+            val sfoBytes = reader.readFileBytes(sfo.first, sfo.second) ?: return null
+            val ebootBytes = reader.readFileBytes(eboot.first, eboot.second, 32 * 1024 * 1024) ?: return null
+            val digest = MessageDigest.getInstance("MD5")
+            digest.update(sfoBytes)
+            digest.update(ebootBytes)
+            bytesToHex(digest.digest()).lowercase()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun hashPsxChannel(ch: java.nio.channels.FileChannel): String? {
+        return try {
+            val reader = DiscSectorReader(ch)
+            val cnf = reader.findIsoEntry(listOf("SYSTEM.CNF")) ?: return null
+            val cnfBytes = reader.readFileBytes(cnf.first, cnf.second, 16 * 1024) ?: return null
+            val cnfText = String(cnfBytes, Charsets.US_ASCII)
+            val bootLine = cnfText.lineSequence()
+                .firstOrNull { it.trim().startsWith("BOOT", ignoreCase = true) } ?: return null
+            val exePath = bootLine.substringAfter("=", "")
+                .substringAfter(":", "")
+                .trim()
+                .trimStart('\\', '/')
+                .substringBefore(';')
+            if (exePath.isBlank()) return null
+            val exeParts = exePath.split('\\', '/').filter { it.isNotBlank() }
+            val exeName = exeParts.last()
+            val exeEntry = reader.findIsoEntry(exeParts) ?: return null
+            val exeBytes = reader.readFileBytes(exeEntry.first, exeEntry.second, 16 * 1024 * 1024) ?: return null
+            val digest = MessageDigest.getInstance("MD5")
+            digest.update(exeName.toByteArray(Charsets.US_ASCII))
+            digest.update(exeBytes)
+            bytesToHex(digest.digest()).lowercase()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun calculatePspMd5(context: Context, uri: Uri): String? {
+        val fromUri = try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    hashPspChannel(ch)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "calculatePspMd5 URI failed: ${e.message}")
+            null
+        }
+        if (fromUri != null) return fromUri
+        // Fallback to local staged running_disc image if SAF descriptor wasn't seekable
+        for (name in listOf("running_disc.iso", "running_disc.cso")) {
+            val f = File(context.filesDir, name)
+            if (f.isFile && f.length() > 64 * 1024L) {
+                runCatching {
+                    FileInputStream(f).channel.use { ch ->
+                        hashPspChannel(ch)?.let { return it }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun calculatePsxMd5(context: Context, uri: Uri): String? {
+        val fromUri = try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    hashPsxChannel(ch)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "calculatePsxMd5 URI failed: ${e.message}")
+            null
+        }
+        if (fromUri != null) return fromUri
+        // Fallback to local staged running_disc image if SAF descriptor wasn't seekable
+        for (name in listOf("running_disc.bin", "running_disc.img", "running_disc.iso")) {
+            val f = File(context.filesDir, name)
+            if (f.isFile && f.length() > 64 * 1024L) {
+                runCatching {
+                    FileInputStream(f).channel.use { ch ->
+                        hashPsxChannel(ch)?.let { return it }
+                    }
+                }
+            }
+        }
+        return null
+    }
+
     fun normalizeTitle(title: String): String {
         val noAccents = Normalizer.normalize(title, Normalizer.Form.NFD)
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
@@ -721,38 +992,27 @@ object RetroAchievementsManager {
             .trim()
     }
 
-    private fun matchPopularGameId(title: String, console: ConsoleType): Long {
+    internal fun matchPopularGameId(title: String, console: ConsoleType): Long {
+        val consoleMap = POPULAR_GAME_IDS_BY_CONSOLE[console] ?: return 0L
         val norm = normalizeTitle(title)
         if (norm.isBlank()) return 0L
-
-        // Ajuste específico por consola cuando un título existe tanto en NDS como en SNES/N64
-        if (console == ConsoleType.NDS) {
-            if (norm == "chrono trigger" || norm.contains("chrono trigger")) return 592L
-            if (norm == "super mario 64" || norm == "mario 64" || norm.contains("mario 64")) return 598L
-        } else if (console == ConsoleType.SNES && norm.contains("chrono trigger")) {
-            return 238L
-        } else if (console == ConsoleType.N64 && norm.contains("mario 64")) {
-            return 10052L
-        }
-
-        POPULAR_GAME_IDS[norm]?.let { return it }
         val eng = translateSpanishTitleToEnglish(norm)
-        POPULAR_GAME_IDS[eng]?.let { return it }
 
-        // Ordenar claves de mayor a menor longitud para que "pokemon blanco 2" o "donkey kong country 2"
-        // coincidan antes que "pokemon blanco" o "donkey kong country"
-        val sortedEntries = POPULAR_GAME_IDS.entries.sortedByDescending { it.key.length }
-        for ((key, id) in sortedEntries) {
-            if (norm.contains(key) || eng.contains(key)) {
-                if (console == ConsoleType.SNES && id == 592L) return 238L
-                if (console == ConsoleType.N64 && id == 598L) return 10052L
+        val normalizedEntries = consoleMap.entries
+            .map { (k, id) -> normalizeTitle(k) to id }
+            .filter { it.first.isNotBlank() }
+            .sortedByDescending { it.first.length }
+
+        for ((normKey, id) in normalizedEntries) {
+            if (norm == normKey || eng == normKey) return id
+        }
+        for ((normKey, id) in normalizedEntries) {
+            if (norm.contains(normKey) || eng.contains(normKey)) {
                 return id
             }
         }
-        for ((key, id) in sortedEntries) {
-            if (norm.length >= 4 && key.contains(norm)) {
-                if (console == ConsoleType.SNES && id == 592L) return 238L
-                if (console == ConsoleType.N64 && id == 598L) return 10052L
+        for ((normKey, id) in normalizedEntries) {
+            if (norm.length >= 4 && normKey.contains(norm)) {
                 return id
             }
         }
@@ -776,7 +1036,7 @@ object RetroAchievementsManager {
             }
         }
 
-        val consoleId = getRaConsoleId(console)
+        val consoleId = getRaConsoleId(console, uri, queryTitle)
         val normQuery = normalizeTitle(queryTitle)
         val engQuery = translateSpanishTitleToEnglish(normQuery)
         val engSpaced = engQuery.replace("firered", "fire red").replace("leafgreen", "leaf green")
@@ -814,6 +1074,76 @@ object RetroAchievementsManager {
         }
 
         return 0L
+    }
+
+    /**
+     * Queries and caches (7 days) the official RetroAchievements game catalog for a console
+     * using Web API Key credentials so PSP/PSX/NDS/N64/GBA/etc. match cleanly by title even
+     * for compressed .chd/.pbp discs without raw ISO hashes.
+     */
+    private fun findGameIdInConsoleCatalog(
+        context: Context,
+        console: ConsoleType,
+        title: String,
+        user: String,
+        token: String
+    ): Long {
+        if (user.isBlank() || token.isBlank() || title.isBlank()) return 0L
+        val consoleId = getRaConsoleId(console, title = title)
+        val cacheDir = File(context.filesDir, "ra_cache").apply { if (!exists()) mkdirs() }
+        val catalogFile = File(cacheDir, "catalog_${consoleId}.json")
+        val maxAgeMs = 7L * 24L * 60L * 60L * 1000L
+
+        val jsonText = if (catalogFile.exists() && catalogFile.length() > 10L &&
+            (System.currentTimeMillis() - catalogFile.lastModified()) < maxAgeMs
+        ) {
+            runCatching { catalogFile.readText() }.getOrNull()
+        } else {
+            try {
+                val encU = URLEncoder.encode(user, "UTF-8")
+                val encT = URLEncoder.encode(token, "UTF-8")
+                val url = "$BASE_URL/API/API_GetGameList.php?z=$encU&y=$encT&i=$consoleId&f=1"
+                val (code, body) = readHttpResponse(openConnection(url))
+                if (code == 200 && body.trim().startsWith("[")) {
+                    catalogFile.writeText(body)
+                    body
+                } else {
+                    if (catalogFile.exists()) catalogFile.readText() else null
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Catalog lookup failed for console $consoleId: ${e.message}")
+                if (catalogFile.exists()) runCatching { catalogFile.readText() }.getOrNull() else null
+            }
+        } ?: return 0L
+
+        val targetNorm = normalizeTitle(title)
+        if (targetNorm.isBlank()) return 0L
+        val targetEng = translateSpanishTitleToEnglish(targetNorm)
+
+        return try {
+            val arr = JSONArray(jsonText)
+            var bestPartialId = 0L
+            var bestPartialLen = 0
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optLong("ID", 0L)
+                val gTitle = obj.optString("Title", "")
+                if (id <= 0L || gTitle.isBlank()) continue
+                val gNorm = normalizeTitle(gTitle)
+                if (gNorm == targetNorm || gNorm == targetEng) {
+                    return id
+                }
+                if (gNorm.length >= 6 && (targetNorm.contains(gNorm) || targetEng.contains(gNorm) || gNorm.contains(targetNorm))) {
+                    if (gNorm.length > bestPartialLen) {
+                        bestPartialLen = gNorm.length
+                        bestPartialId = id
+                    }
+                }
+            }
+            bestPartialId
+        } catch (_: Exception) {
+            0L
+        }
     }
 
     private fun queryOnlineGameIdByMd5(md5: String?): Long {
@@ -1154,12 +1484,28 @@ object RetroAchievementsManager {
                     calculateRomMd5(context, uri, console)
                 } else null
 
-                // 1. RESOLUCIÓN OFFLINE INSTANTÁNEA VÍA SQLITE VAULT LOCAL Y DICCIONARIO DE JUEGOS
+                // 1. RESOLUCIÓN EXACTA POR HASH MD5 PRIMERO (evita cruzar logros entre consolas como GBA vs SNES)
+                var gameIdFromMd5 = false
+                if (gameId <= 0L && !md5.isNullOrBlank()) {
+                    val vaultMd5Id = try { OfflineVaultManager.findGameIdByMd5(context, md5) } catch (_: Exception) { 0L }
+                    if (vaultMd5Id > 0L) {
+                        gameId = vaultMd5Id
+                        gameIdFromMd5 = true
+                    } else if (hasAccount) {
+                        val onlineHashId = queryOnlineGameIdByMd5(md5)
+                        if (onlineHashId > 0L) {
+                            gameId = onlineHashId
+                            gameIdFromMd5 = true
+                        }
+                    }
+                }
+
+                // 2. Fallback offline por título estrictamente filtrado a la consola actual
                 if (gameId <= 0L) {
                     gameId = resolveLocalVaultGameId(context, console, queryTitle, gameTitle, uri, md5)
                 }
 
-                Log.d("RA_DEBUG", "ROM MD5 calculado: $md5 -> GameID local: $gameId")
+                Log.d("RA_DEBUG", "ROM MD5 calculado: $md5 -> GameID: $gameId (fromMd5=$gameIdFromMd5, console=${console.id})")
 
                 // Si encontramos el juego en el SQLite Vault local, entregamos la lista de logros DE INMEDIATO
                 val initialVaultInfo = buildVaultGameAchievementsInfo(context, gameId, console, queryTitle, user)
@@ -1172,24 +1518,20 @@ object RetroAchievementsManager {
                         return@Thread
                     }
 
-                    // Si el usuario tiene cuenta de RetroAchievements, sincronizar en segundo plano con el servidor
+                    // Sincronizar unlocks SIEMPRE usando el mismo gameId del set cargado (jamás mezclar IDs de juegos distintos)
                     try {
-                        val onlineId = queryOnlineGameIdByMd5(md5).takeIf { it > 0L } ?: gameId
-                        val freshUnlocks = fetchOnlineUnlocksSet(user, token, onlineId, isHardcore(context))
-                            ?: if (onlineId != gameId) fetchOnlineUnlocksSet(user, token, gameId, isHardcore(context)) else null
-
+                        val freshUnlocks = fetchOnlineUnlocksSet(user, token, gameId, isHardcore(context))
                         if (freshUnlocks != null) {
-                            saveCachedUnlocks(getUnlocksCacheFile(context, gameId, user), freshUnlocks)
-                            if (onlineId != gameId) {
-                                saveCachedUnlocks(getUnlocksCacheFile(context, onlineId, user), freshUnlocks)
-                            }
+                            val validAchIds = initialVaultInfo.achievements.map { it.id }.toSet()
+                            val filteredUnlocks = freshUnlocks.filter { it in validAchIds }.toSet()
+                            saveCachedUnlocks(getUnlocksCacheFile(context, gameId, user), filteredUnlocks)
                             val updatedVaultInfo = buildVaultGameAchievementsInfo(
                                 context = context,
                                 gameId = gameId,
                                 console = console,
                                 fallbackTitle = queryTitle,
                                 user = user,
-                                extraOnlineUnlocks = freshUnlocks
+                                extraOnlineUnlocks = filteredUnlocks
                             )
                             if (updatedVaultInfo != null) {
                                 deliver(updatedVaultInfo)
@@ -1247,6 +1589,13 @@ object RetroAchievementsManager {
                             deliver(vaultByOnlineId)
                             if (!hasAccount) return@Thread
                         }
+                    }
+                }
+
+                if (gameId <= 0L && hasAccount) {
+                    gameId = findGameIdInConsoleCatalog(context, console, queryTitle, user, token)
+                    if (gameId > 0L) {
+                        Log.i(TAG, "Matched official GameID via RA console catalog (${console.id}): $gameId")
                     }
                 }
 
@@ -1319,6 +1668,18 @@ object RetroAchievementsManager {
                     fallbackTitle = queryTitle,
                     fallbackConsoleName = console.displayName
                 )
+                if (info != null && info.achievements.isNotEmpty()) {
+                    runCatching {
+                        OfflineVaultManager.cacheGameAchievementSet(
+                            context = context,
+                            gameId = info.gameId,
+                            consoleId = getRaConsoleId(console, uri, queryTitle),
+                            title = info.gameTitle,
+                            md5 = md5,
+                            achievements = info.achievements
+                        )
+                    }
+                }
                 if (info != null || !deliveredAny) {
                     deliver(info)
                 }
@@ -1599,27 +1960,29 @@ object RetroAchievementsManager {
                     info.achievements.filter { it.isUnlocked }.forEach { currentUnlockedIds.add(it.id) }
                 }
 
-                // Inicializar evaluador de memoria RAM en vivo (desbloqueo instantáneo frame a frame)
-                AchievementEvaluator.loadSessionAchievements(activeGameId, info.achievements)
-                AchievementEvaluator.onAchievementTriggered = { achId, achTitle, achPoints ->
-                    val curGameId = activeGameId
-                    if (curGameId > 0L) {
-                        unlockAchievementOffline(context, curGameId, achId)
-                        synchronized(currentUnlockedIds) {
-                            currentUnlockedIds.add(achId)
-                        }
-                        runOnMain {
-                            onAchievementUnlockedListener?.invoke(achTitle, achPoints)
-                        }
-                        if (isConfigured(context)) {
-                            awardOnlineAchievement(context, curGameId, achId)
+                // Inicializar evaluador de memoria RAM en vivo (solo cores Libretro; 3DS corre aislado en Azahar RF)
+                if (console != ConsoleType.N3DS) {
+                    AchievementEvaluator.loadSessionAchievements(activeGameId, info.achievements)
+                    AchievementEvaluator.onAchievementTriggered = { achId, achTitle, achPoints ->
+                        val curGameId = activeGameId
+                        if (curGameId > 0L && achTitle.isNotBlank()) {
+                            unlockAchievementOffline(context, curGameId, achId)
+                            synchronized(currentUnlockedIds) {
+                                currentUnlockedIds.add(achId)
+                            }
+                            runOnMain {
+                                onAchievementUnlockedListener?.invoke(achTitle, achPoints)
+                            }
+                            if (isConfigured(context)) {
+                                awardOnlineAchievement(context, curGameId, achId)
+                            }
                         }
                     }
+                } else {
+                    AchievementEvaluator.stopSession()
                 }
 
                 if (!isConfigured(context)) {
-                    // Si no tiene cuenta RA configurada, la sesión local se mantiene activa
-                    // para evaluar logros en RAM e interactuar con la mascota virtual
                     return@Thread
                 }
 
@@ -1630,6 +1993,7 @@ object RetroAchievementsManager {
                 var isFirstCheck = true
                 while (isSessionRunning && activeGameId > 0L) {
                     Thread.sleep(if (isFirstCheck) 2_500L else 4_500L)
+                    val silentInitialSync = isFirstCheck
                     isFirstCheck = false
                     if (!isSessionRunning || !isConfigured(context)) break
 
@@ -1642,17 +2006,19 @@ object RetroAchievementsManager {
                         var anyNew = false
                         val currentAchList = latestInfo?.achievements ?: info.achievements
                         for (id in freshSet) {
+                            val item = currentAchList.find { it.id == id }
+                            // Jamás mostrar alertas fantasma con números sin logro válido en la lista del juego
+                            if (item == null || item.title.isBlank()) continue
                             val wasNew: Boolean
                             synchronized(currentUnlockedIds) {
-                                wasNew = id > 0L && currentUnlockedIds.add(id)
+                                wasNew = currentUnlockedIds.add(id)
                             }
                             if (wasNew) {
                                 anyNew = true
-                                val item = currentAchList.find { it.id == id }
-                                val achTitle = item?.title ?: "Logro #$id"
-                                val achPoints = item?.points ?: 10
-                                runOnMain {
-                                    onAchievementUnlockedListener?.invoke(achTitle, achPoints)
+                                if (!silentInitialSync) {
+                                    runOnMain {
+                                        onAchievementUnlockedListener?.invoke(item.title, item.points)
+                                    }
                                 }
                             }
                         }

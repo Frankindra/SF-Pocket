@@ -165,6 +165,9 @@ static std::string s_loadedFilename;
 static std::string s_loadedSystem;
 static std::string s_ndsLanguage = "Spanish";
 static std::atomic<int> s_pspResolutionFactor{1};
+static std::atomic<bool> s_pspAutoFrameskip{false};
+static std::atomic<int> s_n64ResolutionFactor{1};
+static std::atomic<int> s_psxResolutionFactor{1};
 static std::string s_pspLanguage = "automatic";
 static std::atomic<unsigned> s_retroLanguageId{3};
 
@@ -1708,7 +1711,24 @@ static retro_proc_address_t cb_hw_get_proc_address(const char *sym) {
     return reinterpret_cast<retro_proc_address_t>(p);
 }
 
+static void hwDestroyGlObjects() {
+    if (s_hwContextReady && s_hwCallback.context_destroy) {
+        SAFE_NATIVE_EXEC({
+            s_hwCallback.context_destroy();
+        }, {});
+    }
+    if (s_hwFbo) { glDeleteFramebuffers(1, &s_hwFbo); s_hwFbo = 0; }
+    if (s_hwTex) { glDeleteTextures(1, &s_hwTex); s_hwTex = 0; }
+    if (s_hwDepth) { glDeleteRenderbuffers(1, &s_hwDepth); s_hwDepth = 0; }
+    s_hwFboW = 0;
+    s_hwFboH = 0;
+    s_hwContextReady = false;
+}
+
 static void hwResetCoreState() {
+    if (s_hwContextReady && eglGetCurrentContext() != EGL_NO_CONTEXT) {
+        hwDestroyGlObjects();
+    }
     s_hwContextLost.store(true);
     s_hwCallback = retro_hw_render_callback{};
     s_hwRenderEnabled.store(false);
@@ -2034,6 +2054,26 @@ static bool cb_environment(unsigned cmd, void *data) {
                 var->value = "dualshock";
                 return true;
             }
+            if (strcmp(var->key, "pcsx_rearmed_drc") == 0) {
+                var->value = "enabled";
+                return true;
+            }
+            if (strcmp(var->key, "pcsx_rearmed_neon_interlace_enable_v2") == 0) {
+                var->value = "disabled";
+                return true;
+            }
+            if (strcmp(var->key, "pcsx_rearmed_neon_enhancement_enable") == 0) {
+                var->value = (s_psxResolutionFactor.load(std::memory_order_relaxed) >= 2) ? "enabled" : "disabled";
+                return true;
+            }
+            if (strcmp(var->key, "pcsx_rearmed_neon_enhancement_tex_adj_v2") == 0) {
+                var->value = (s_psxResolutionFactor.load(std::memory_order_relaxed) >= 3) ? "enabled" : "disabled";
+                return true;
+            }
+            if (strcmp(var->key, "pcsx_rearmed_scale_hires") == 0) {
+                var->value = (s_psxResolutionFactor.load(std::memory_order_relaxed) >= 3) ? "enabled" : "disabled";
+                return true;
+            }
             if (strcmp(var->key, "pcsx_rearmed_frameskip") == 0) {
                 var->value = "0";
                 return true;
@@ -2061,68 +2101,6 @@ static bool cb_environment(unsigned cmd, void *data) {
             if (strcmp(var->key, "pcsx_rearmed_multitap2") == 0) {
                 var->value = "disabled";
                 return true;
-            }
-            if (strncmp(var->key, "parallel-n64-", 13) == 0) {
-                if (strcmp(var->key, "parallel-n64-astick-deadzone") == 0) {
-                    var->value = "15";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-astick-sensitivity") == 0) {
-                    var->value = "100";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-gfxplugin") == 0) {
-                    var->value = "angrylion";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-rspplugin") == 0) {
-                    var->value = "parallel";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-angrylion-multithread") == 0) {
-                    var->value = "all threads";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-angrylion-sync") == 0) {
-                    var->value = "all threads";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-angrylion-vioverlay") == 0) {
-                    var->value = "Disabled";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-angrylion-overscan") == 0) {
-                    var->value = "hide";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-framerate") == 0) {
-                    var->value = "original";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-screensize") == 0) {
-                    var->value = "320x240";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-disable_expmem") == 0) {
-                    var->value = "disabled";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-expansion-pak") == 0) {
-                    var->value = "enabled";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-allow-large-roms") == 0) {
-                    var->value = "enabled";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-cpucore") == 0) {
-                    var->value = "cached_interpreter";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-pak1") == 0) {
-                    var->value = currentN64Pak1Value();
-                    return true;
-                }
             }
             if (strncmp(var->key, "mupen64plus-", 12) == 0) {
                 if (strcmp(var->key, "mupen64plus-astick-deadzone") == 0) {
@@ -2173,7 +2151,12 @@ static bool cb_environment(unsigned cmd, void *data) {
                     return true;
                 }
                 if (strcmp(var->key, "mupen64plus-43screensize") == 0) {
-                    var->value = "320x240";
+                    int f = s_n64ResolutionFactor.load(std::memory_order_relaxed);
+                    var->value = (f >= 3) ? "960x720" : (f == 2) ? "640x480" : "320x240";
+                    return true;
+                }
+                if (strcmp(var->key, "mupen64plus-EnableNativeResFactor") == 0) {
+                    var->value = "0";
                     return true;
                 }
                 if (strcmp(var->key, "mupen64plus-FrameDuping") == 0) {
@@ -2225,33 +2208,54 @@ static bool cb_environment(unsigned cmd, void *data) {
                     var->value = "opengl";
                     return true;
                 }
-                if (strcmp(var->key, "ppsspp_gpu_hardware_transform") == 0 ||
-                    strcmp(var->key, "ppsspp_vertex_cache") == 0 ||
-                    strcmp(var->key, "ppsspp_fast_memory") == 0 ||
-                    strcmp(var->key, "ppsspp_block_transfer_gpu") == 0 ||
-                    strcmp(var->key, "ppsspp_threading_io") == 0 ||
-                    strcmp(var->key, "ppsspp_ignore_bad_memory_access") == 0) {
+                if (strcmp(var->key, "ppsspp_fast_memory") == 0 ||
+                    strcmp(var->key, "ppsspp_ignore_bad_memory_access") == 0 ||
+                    strcmp(var->key, "ppsspp_frame_duplication") == 0) {
                     var->value = "enabled";
                     return true;
                 }
-                if (strcmp(var->key, "ppsspp_rendering_mode") == 0) {
-                    var->value = "buffered";
+                if (strcmp(var->key, "ppsspp_io_timing_method") == 0) {
+                    var->value = "Fast (lag on slow storage)";
                     return true;
                 }
-                if (strcmp(var->key, "ppsspp_auto_frameskip") == 0) {
+                if (strcmp(var->key, "ppsspp_lower_resolution_for_effects") == 0) {
+                    var->value = "Balanced";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_inflight_frames") == 0) {
+                    var->value = "Up to 2";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_force_lag_sync") == 0 ||
+                    strcmp(var->key, "ppsspp_skip_buffer_effects") == 0 ||
+                    strcmp(var->key, "ppsspp_texture_deposterize") == 0 ||
+                    strcmp(var->key, "ppsspp_depth_raster") == 0 ||
+                    strcmp(var->key, "ppsspp_cache_iso") == 0) {
                     var->value = "disabled";
                     return true;
                 }
+                if (strcmp(var->key, "ppsspp_auto_frameskip") == 0) {
+                    var->value = s_pspAutoFrameskip.load(std::memory_order_relaxed) ? "enabled" : "disabled";
+                    return true;
+                }
                 if (strcmp(var->key, "ppsspp_frameskip") == 0) {
-                    var->value = "0";
+                    var->value = s_pspAutoFrameskip.load(std::memory_order_relaxed) ? "1" : "0";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_frameskiptype") == 0) {
+                    var->value = "Number of frames";
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_texture_scaling_level") == 0) {
                     var->value = "1";
                     return true;
                 }
-                if (strcmp(var->key, "ppsspp_anisotropic_filtering") == 0) {
+                if (strcmp(var->key, "ppsspp_texture_anisotropic_filtering") == 0) {
                     var->value = "off";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_mulitsample_level") == 0) {
+                    var->value = "0";
                     return true;
                 }
             }
@@ -2901,9 +2905,22 @@ static size_t cb_audio_sample_batch(const int16_t *data, size_t frames) {
         if ((w - r) >= 4096) return frames;
     }
     size_t samples = frames * 2;
+    if (samples == 0) return frames;
+    if (samples >= AUDIO_BUFFER_SIZE) {
+        data += (samples - (AUDIO_BUFFER_SIZE - 2));
+        samples = AUDIO_BUFFER_SIZE - 2;
+    }
     size_t w = s_audioWriteHead.load(std::memory_order_relaxed);
-    for (size_t i = 0; i < samples; ++i) {
-        s_audioRingBuffer[(w + i) & (AUDIO_BUFFER_SIZE - 1)] = data[i];
+    size_t r = s_audioReadHead.load(std::memory_order_acquire);
+    if ((w - r) + samples >= AUDIO_BUFFER_SIZE) {
+        size_t newR = (w + samples) - (AUDIO_BUFFER_SIZE - 2);
+        s_audioReadHead.store(newR, std::memory_order_release);
+    }
+    size_t idx = w & (AUDIO_BUFFER_SIZE - 1);
+    size_t first = std::min(samples, AUDIO_BUFFER_SIZE - idx);
+    std::memcpy(&s_audioRingBuffer[idx], data, first * sizeof(int16_t));
+    if (samples > first) {
+        std::memcpy(&s_audioRingBuffer[0], data + first, (samples - first) * sizeof(int16_t));
     }
     s_audioWriteHead.store(w + samples, std::memory_order_release);
     return frames;
@@ -3014,6 +3031,26 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                 var->value = "dualshock";
                 return true;
             }
+            if (strcmp(var->key, "pcsx_rearmed_drc") == 0) {
+                var->value = "enabled";
+                return true;
+            }
+            if (strcmp(var->key, "pcsx_rearmed_neon_interlace_enable_v2") == 0) {
+                var->value = "disabled";
+                return true;
+            }
+            if (strcmp(var->key, "pcsx_rearmed_neon_enhancement_enable") == 0) {
+                var->value = (s_psxResolutionFactor.load(std::memory_order_relaxed) >= 2) ? "enabled" : "disabled";
+                return true;
+            }
+            if (strcmp(var->key, "pcsx_rearmed_neon_enhancement_tex_adj_v2") == 0) {
+                var->value = (s_psxResolutionFactor.load(std::memory_order_relaxed) >= 3) ? "enabled" : "disabled";
+                return true;
+            }
+            if (strcmp(var->key, "pcsx_rearmed_scale_hires") == 0) {
+                var->value = (s_psxResolutionFactor.load(std::memory_order_relaxed) >= 3) ? "enabled" : "disabled";
+                return true;
+            }
             if (strcmp(var->key, "pcsx_rearmed_frameskip") == 0) {
                 var->value = "0";
                 return true;
@@ -3041,68 +3078,6 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
             if (strcmp(var->key, "pcsx_rearmed_multitap2") == 0) {
                 var->value = "disabled";
                 return true;
-            }
-            if (strncmp(var->key, "parallel-n64-", 13) == 0) {
-                if (strcmp(var->key, "parallel-n64-astick-deadzone") == 0) {
-                    var->value = "15";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-astick-sensitivity") == 0) {
-                    var->value = "100";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-gfxplugin") == 0) {
-                    var->value = "angrylion";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-rspplugin") == 0) {
-                    var->value = "parallel";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-angrylion-multithread") == 0) {
-                    var->value = "all threads";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-angrylion-sync") == 0) {
-                    var->value = "all threads";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-angrylion-vioverlay") == 0) {
-                    var->value = "Disabled";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-angrylion-overscan") == 0) {
-                    var->value = "hide";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-framerate") == 0) {
-                    var->value = "original";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-screensize") == 0) {
-                    var->value = "320x240";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-disable_expmem") == 0) {
-                    var->value = "disabled";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-expansion-pak") == 0) {
-                    var->value = "enabled";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-allow-large-roms") == 0) {
-                    var->value = "enabled";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-cpucore") == 0) {
-                    var->value = "cached_interpreter";
-                    return true;
-                }
-                if (strcmp(var->key, "parallel-n64-pak1") == 0) {
-                    var->value = currentN64Pak1Value();
-                    return true;
-                }
             }
             if (strncmp(var->key, "mupen64plus-", 12) == 0) {
                 if (strcmp(var->key, "mupen64plus-astick-deadzone") == 0) {
@@ -3153,7 +3128,12 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                     return true;
                 }
                 if (strcmp(var->key, "mupen64plus-43screensize") == 0) {
-                    var->value = "320x240";
+                    int f = s_n64ResolutionFactor.load(std::memory_order_relaxed);
+                    var->value = (f >= 3) ? "960x720" : (f == 2) ? "640x480" : "320x240";
+                    return true;
+                }
+                if (strcmp(var->key, "mupen64plus-EnableNativeResFactor") == 0) {
+                    var->value = "0";
                     return true;
                 }
                 if (strcmp(var->key, "mupen64plus-FrameDuping") == 0) {
@@ -3205,33 +3185,54 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                     var->value = "opengl";
                     return true;
                 }
-                if (strcmp(var->key, "ppsspp_gpu_hardware_transform") == 0 ||
-                    strcmp(var->key, "ppsspp_vertex_cache") == 0 ||
-                    strcmp(var->key, "ppsspp_fast_memory") == 0 ||
-                    strcmp(var->key, "ppsspp_block_transfer_gpu") == 0 ||
-                    strcmp(var->key, "ppsspp_threading_io") == 0 ||
-                    strcmp(var->key, "ppsspp_ignore_bad_memory_access") == 0) {
+                if (strcmp(var->key, "ppsspp_fast_memory") == 0 ||
+                    strcmp(var->key, "ppsspp_ignore_bad_memory_access") == 0 ||
+                    strcmp(var->key, "ppsspp_frame_duplication") == 0) {
                     var->value = "enabled";
                     return true;
                 }
-                if (strcmp(var->key, "ppsspp_rendering_mode") == 0) {
-                    var->value = "buffered";
+                if (strcmp(var->key, "ppsspp_io_timing_method") == 0) {
+                    var->value = "Fast (lag on slow storage)";
                     return true;
                 }
-                if (strcmp(var->key, "ppsspp_auto_frameskip") == 0) {
+                if (strcmp(var->key, "ppsspp_lower_resolution_for_effects") == 0) {
+                    var->value = "Balanced";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_inflight_frames") == 0) {
+                    var->value = "Up to 2";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_force_lag_sync") == 0 ||
+                    strcmp(var->key, "ppsspp_skip_buffer_effects") == 0 ||
+                    strcmp(var->key, "ppsspp_texture_deposterize") == 0 ||
+                    strcmp(var->key, "ppsspp_depth_raster") == 0 ||
+                    strcmp(var->key, "ppsspp_cache_iso") == 0) {
                     var->value = "disabled";
                     return true;
                 }
+                if (strcmp(var->key, "ppsspp_auto_frameskip") == 0) {
+                    var->value = s_pspAutoFrameskip.load(std::memory_order_relaxed) ? "enabled" : "disabled";
+                    return true;
+                }
                 if (strcmp(var->key, "ppsspp_frameskip") == 0) {
-                    var->value = "0";
+                    var->value = s_pspAutoFrameskip.load(std::memory_order_relaxed) ? "1" : "0";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_frameskiptype") == 0) {
+                    var->value = "Number of frames";
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_texture_scaling_level") == 0) {
                     var->value = "1";
                     return true;
                 }
-                if (strcmp(var->key, "ppsspp_anisotropic_filtering") == 0) {
+                if (strcmp(var->key, "ppsspp_texture_anisotropic_filtering") == 0) {
                     var->value = "off";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_mulitsample_level") == 0) {
+                    var->value = "0";
                     return true;
                 }
             }
@@ -3431,9 +3432,22 @@ static size_t cb_audio_sample_batch_p2(const int16_t *data, size_t frames) {
     }
     if (s_activeScreen.load(std::memory_order_relaxed) != 1) return frames;
     size_t samples = frames * 2;
+    if (samples == 0) return frames;
+    if (samples >= AUDIO_BUFFER_SIZE) {
+        data += (samples - (AUDIO_BUFFER_SIZE - 2));
+        samples = AUDIO_BUFFER_SIZE - 2;
+    }
     size_t w = s_audioWriteHead.load(std::memory_order_relaxed);
-    for (size_t i = 0; i < samples; ++i) {
-        s_audioRingBuffer[(w + i) & (AUDIO_BUFFER_SIZE - 1)] = data[i];
+    size_t r = s_audioReadHead.load(std::memory_order_acquire);
+    if ((w - r) + samples >= AUDIO_BUFFER_SIZE) {
+        size_t newR = (w + samples) - (AUDIO_BUFFER_SIZE - 2);
+        s_audioReadHead.store(newR, std::memory_order_release);
+    }
+    size_t idx = w & (AUDIO_BUFFER_SIZE - 1);
+    size_t first = std::min(samples, AUDIO_BUFFER_SIZE - idx);
+    std::memcpy(&s_audioRingBuffer[idx], data, first * sizeof(int16_t));
+    if (samples > first) {
+        std::memcpy(&s_audioRingBuffer[0], data + first, (samples - first) * sizeof(int16_t));
     }
     s_audioWriteHead.store(w + samples, std::memory_order_release);
     return frames;
@@ -3922,7 +3936,7 @@ private:
 
 static P2Worker s_p2Worker;
 
-static void unloadActiveCoreInternal() {
+static void unloadActiveCoreInternal(bool clearRomBuffers = false) {
     stopGbLinkWorkers();
     s_gbPrinterEnabled.store(false, std::memory_order_release);
     detachGbPrinterSioDriver();
@@ -3954,9 +3968,26 @@ static void unloadActiveCoreInternal() {
         dlclose(s_activeCore.handle);
         s_activeCore = CoreDispatch{};
     }
+    if (clearRomBuffers) {
+        cleanupMmap();
+        s_romData.clear();
+        s_romData.shrink_to_fit();
+    }
+    s_audioWriteHead.store(0, std::memory_order_release);
+    s_audioReadHead.store(0, std::memory_order_release);
+    s_audioWriteHeadP2.store(0, std::memory_order_release);
+    s_audioReadHeadP2.store(0, std::memory_order_release);
     clearCoreMemoryDescriptors();
     hwResetCoreState();
     clearVideoBuffers();
+    if (clearRomBuffers) {
+#if defined(__GLIBC__)
+        malloc_trim(0);
+#elif defined(__ANDROID__)
+        // Trigger jemalloc/Scudo page purge on Android (M_PURGE = -101)
+        if (mallopt) mallopt(-101, 0);
+#endif
+    }
 }
 
 static bool switchCoreInternal(const std::string& coreLibPath) {
@@ -3997,9 +4028,8 @@ static bool switchCoreInternal(const std::string& coreLibPath) {
         if (coreLibPath.find("parallel_n64") != std::string::npos ||
             coreLibPath.find("mupen64plus") != std::string::npos ||
             coreLibPath.find("pcsx_rearmed") != std::string::npos ||
-            coreLibPath.find("melonds") != std::string::npos ||
-                        coreLibPath.find("melonds") != std::string::npos) {
-            // Mupen64plus/Angrylion, PCSX ReARMed y melonDS requieren descarga limpia entre juegos para resetear hilos, JIT y estados internos
+            coreLibPath.find("melonds") != std::string::npos) {
+            // Mupen64plus, PCSX ReARMed y melonDS requieren descarga limpia entre juegos para resetear hilos, JIT y estados internos
             unloadActiveCoreInternal();
         } else {
             return true; // Already loaded
@@ -4093,6 +4123,27 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_initCore(JNIEnv *env, jobject 
     std::lock_guard<std::mutex> lock(s_coreMutex);
     clearVideoBuffers();
     return switchCoreInternal("builtin") ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_unloadCore(JNIEnv *env, jobject thiz) {
+    (void)env; (void)thiz;
+    std::lock_guard<std::mutex> lock(s_coreMutex);
+    unloadActiveCoreInternal(true);
+    s_loadedSystem.clear();
+    s_loadedFilename.clear();
+    s_romCrc32 = 0;
+    s_romTitle = "SF-EMU Standby";
+    LOGI("Active Libretro core completely unloaded and memory trimmed");
+}
+
+JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_destroyHwGlResources(JNIEnv *env, jobject thiz) {
+    (void)env; (void)thiz;
+    std::lock_guard<std::mutex> lock(s_coreMutex);
+    if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
+        hwDestroyGlObjects();
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -4847,10 +4898,13 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_getVideoFrame(JNIEnv *env, job
     if (!s_affinityP1Set) {
         s_affinityP1Set = true;
         nice(-4);
-        cpu_set_t cpuset;
-        CPU_ZERO(&cpuset);
-        for (int i = 4; i <= 7; i++) CPU_SET(i, &cpuset);
-        sched_setaffinity(0, sizeof(cpu_set_t), &cpuset);
+        long ncpus = sysconf(_SC_NPROCESSORS_CONF);
+        if (ncpus >= 8) {
+            cpu_set_t cpuset;
+            CPU_ZERO(&cpuset);
+            for (int i = 4; i < std::min(ncpus, 8L); i++) CPU_SET(i, &cpuset);
+            sched_setaffinity(0, sizeof(cpu_set_t), &cpuset);
+        }
     }
 #endif
 
@@ -6404,6 +6458,29 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_setPspResolution(JNIEnv *env, 
         s_hwMaxW = tw;
         s_hwMaxH = th;
     }
+    s_variableUpdated.store(true, std::memory_order_release);
+}
+
+JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_setPspAutoFrameskip(JNIEnv *env, jobject thiz, jboolean enabled) {
+    (void)env; (void)thiz;
+    s_pspAutoFrameskip.store(enabled == JNI_TRUE, std::memory_order_relaxed);
+    s_variableUpdated.store(true, std::memory_order_release);
+}
+
+JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_setN64Resolution(JNIEnv *env, jobject thiz, jint factor) {
+    (void)env; (void)thiz;
+    int f = (factor >= 3) ? 3 : (factor == 2) ? 2 : 1;
+    s_n64ResolutionFactor.store(f, std::memory_order_relaxed);
+    s_variableUpdated.store(true, std::memory_order_release);
+}
+
+JNIEXPORT void JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_setPsxResolution(JNIEnv *env, jobject thiz, jint factor) {
+    (void)env; (void)thiz;
+    int f = (factor >= 3) ? 3 : (factor == 2) ? 2 : 1;
+    s_psxResolutionFactor.store(f, std::memory_order_relaxed);
     s_variableUpdated.store(true, std::memory_order_release);
 }
 

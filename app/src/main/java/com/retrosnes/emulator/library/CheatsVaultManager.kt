@@ -15,9 +15,9 @@ import java.util.zip.GZIPInputStream
  */
 object CheatsVaultManager {
     private const val TAG = "CheatsVaultManager"
-    private const val DB_FILE_NAME = "cheats_offline_vault_v2.db"
-    private const val LEGACY_DB_FILE_NAME = "cheats_offline_vault.db"
-    private const val ASSET_NAME = "cheats_offline_vault.sqlite.gz"
+    private const val DB_FILE_NAME = "cheats_offline_vault_v3.db"
+    private const val LEGACY_DB_FILE_NAME = "cheats_offline_vault_v2.db"
+    private const val ASSET_NAME = "cheats_offline_vault.dbz"
     private const val MIN_EXPECTED_SIZE = 500 * 1024L
 
     private val isExtracting = AtomicBoolean(false)
@@ -68,7 +68,7 @@ object CheatsVaultManager {
                 val assetStream: InputStream? = try {
                     context.assets.open(ASSET_NAME)
                 } catch (_: Exception) {
-                    null
+                    try { context.assets.open("cheats_offline_vault.sqlite.gz") } catch (_: Exception) { null }
                 }
                 if (assetStream != null) {
                     GZIPInputStream(assetStream).use { gzipIn ->

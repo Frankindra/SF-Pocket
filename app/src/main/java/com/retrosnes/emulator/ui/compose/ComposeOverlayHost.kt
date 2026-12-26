@@ -73,6 +73,8 @@ class ComposeUiState {
     var n64TransferPakLinkedTitle by mutableStateOf<String?>(null)
     var n64TransferPakRestartPrompt by mutableStateOf<Pair<String, Int>?>(null)
     var n64TransferPakNoSaveDialog by mutableStateOf<String?>(null)
+    var availableUpdateTag by mutableStateOf<String?>(null)
+    var availableUpdateUrl by mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -95,6 +97,7 @@ fun ComposeOverlayHost(
     onOpenRaAccountDialog: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenGithubUrl: () -> Unit,
+    onOpenUpdateUrl: (String) -> Unit = {},
     onSelectN64TransferPakGame: (GameCartridge) -> Unit,
     onUnlinkN64TransferPak: () -> Unit,
     onConfirmN64RestartForPak: () -> Unit,
@@ -119,6 +122,9 @@ fun ComposeOverlayHost(
                     coverScrapeRunning = state.coverScrapeRunning,
                     coverScrapeProgress = state.coverScrapeProgress,
                     p2SelectionMode = state.p2SelectionMode,
+                    availableUpdateTag = state.availableUpdateTag,
+                    availableUpdateUrl = state.availableUpdateUrl,
+                    onOpenUpdateUrl = onOpenUpdateUrl,
                     onSelectConsole = {
                         state.showFavoritesOnly = false
                         state.selectedConsole = it

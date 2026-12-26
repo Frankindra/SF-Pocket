@@ -76,8 +76,12 @@ data class QuickMenuCallbacks(
     val onSelectShader: (ShaderType) -> Unit,
     val onSelectAspect: (AspectRatio) -> Unit,
     val onOpenPsxResolution: () -> Unit,
+    val onSelectPsxResolution: (Int) -> Unit = {},
+    val onSelectN64Resolution: (Int) -> Unit = {},
+    val onSelectNdsResolution: (Int) -> Unit = {},
     val onOpenNdsLanguage: () -> Unit,
     val onSelectPspResolution: (Int) -> Unit = {},
+    val onTogglePspAutoFrameskip: (Boolean) -> Unit = {},
     val onOpenPspLanguage: () -> Unit = {},
     val onSelect3dsResolution: (Int) -> Unit = {},
     val onOpen3dsRegion: () -> Unit = {},
@@ -145,7 +149,11 @@ data class QuickMenuSnapshot(
     val n64TransferPakTitle: String? = null,
     val n64TransferPakInUse: Boolean = false,
     val ndsMpProfile: Int = 0,
+    val n64Resolution: Int = 1,
+    val psxResolution: Int = 1,
+    val ndsResolution: Int = 1,
     val pspResolution: Int = 1,
+    val pspAutoFrameskip: Boolean = false,
     val pspLanguage: String = "automatic",
     val n3dsResolution: Int = 1,
     val n3dsRegionLabel: String = "Auto",
@@ -919,71 +927,98 @@ private fun VideoTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
         }
     }
 
+    if (s.console == ConsoleType.N64) {
+        val brand = ConsoleType.N64.brandStyle()
+        PocketSectionTitle(stringResource(R.string.qm_n64_specific))
+        PocketPanel {
+            ResolutionSelectorRow(
+                label = stringResource(R.string.qm_internal_res),
+                currentFactor = s.n64Resolution,
+                labels = listOf(1 to "1x (240p)", 2 to "2x (480p)", 3 to "3x (720p)"),
+                accentColor = brand.accent,
+                onAccentColor = brand.onAccent,
+                onSelect = cb.onSelectN64Resolution
+            )
+            Text(
+                text = stringResource(R.string.qm_res_restart_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = SFPocketColors.TextMuted,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+            )
+        }
+    }
     if (s.console == ConsoleType.PSX) {
+        val brand = ConsoleType.PSX.brandStyle()
         PocketSectionTitle(stringResource(R.string.qm_psx_specific))
         PocketPanel {
-            PocketActionRow(
-                icon = Icons.Rounded.HighQuality,
-                title = stringResource(R.string.qm_psx_res),
-                onClick = cb.onOpenPsxResolution
+            ResolutionSelectorRow(
+                label = stringResource(R.string.qm_psx_res),
+                currentFactor = s.psxResolution,
+                labels = listOf(1 to "1x (240p)", 2 to "2x (NEON)", 3 to "3x (Hi-Res)"),
+                accentColor = brand.accent,
+                onAccentColor = brand.onAccent,
+                onSelect = cb.onSelectPsxResolution
+            )
+        }
+    }
+    if (s.console == ConsoleType.NDS) {
+        val brand = ConsoleType.NDS.brandStyle()
+        PocketSectionTitle(stringResource(R.string.qm_nds_specific))
+        PocketPanel {
+            ResolutionSelectorRow(
+                label = stringResource(R.string.qm_internal_res),
+                currentFactor = s.ndsResolution,
+                labels = listOf(1 to "1x", 2 to "2x", 3 to "3x"),
+                accentColor = brand.accent,
+                onAccentColor = brand.onAccent,
+                onSelect = cb.onSelectNdsResolution
             )
         }
     }
     if (s.console == ConsoleType.PSP) {
+        val brand = ConsoleType.PSP.brandStyle()
         PocketSectionTitle(stringResource(R.string.qm_psp_specific))
         PocketPanel {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    text = stringResource(R.string.qm_psp_res),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = SFPocketColors.TextSecondary
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        1 to R.string.qm_psp_res_1x,
-                        2 to R.string.qm_psp_res_2x,
-                        3 to R.string.qm_psp_res_3x
-                    ).forEach { (factor, labelRes) ->
-                        PocketBadgeChip(
-                            label = stringResource(labelRes),
-                            selected = s.pspResolution == factor,
-                            accentColor = ConsoleType.PSP.brandStyle().accent,
-                            onAccentColor = ConsoleType.PSP.brandStyle().onAccent,
-                            onClick = { cb.onSelectPspResolution(factor) }
-                        )
-                    }
-                }
-            }
+            ResolutionSelectorRow(
+                label = stringResource(R.string.qm_psp_res),
+                currentFactor = s.pspResolution,
+                labels = listOf(
+                    1 to stringResource(R.string.qm_psp_res_1x),
+                    2 to stringResource(R.string.qm_psp_res_2x),
+                    3 to stringResource(R.string.qm_psp_res_3x)
+                ),
+                accentColor = brand.accent,
+                onAccentColor = brand.onAccent,
+                onSelect = cb.onSelectPspResolution
+            )
+            PocketDivider()
+            PocketToggleRow(
+                icon = Icons.Rounded.FastForward,
+                title = stringResource(R.string.qm_psp_auto_frameskip),
+                subtitle = stringResource(R.string.qm_psp_auto_frameskip_sub),
+                checked = s.pspAutoFrameskip,
+                iconTint = brand.accent,
+                onCheckedChange = cb.onTogglePspAutoFrameskip
+            )
         }
     }
     if (s.console == ConsoleType.N3DS) {
         val brand3ds = ConsoleType.N3DS.brandStyle()
         PocketSectionTitle(stringResource(R.string.qm_3ds_specific))
         PocketPanel {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    text = stringResource(R.string.qm_3ds_res),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = SFPocketColors.TextSecondary
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        1 to R.string.qm_3ds_res_1x,
-                        2 to R.string.qm_3ds_res_2x,
-                        3 to R.string.qm_3ds_res_3x
-                    ).forEach { (factor, labelRes) ->
-                        PocketBadgeChip(
-                            label = stringResource(labelRes),
-                            selected = s.n3dsResolution == factor,
-                            accentColor = brand3ds.accent,
-                            onAccentColor = brand3ds.onAccent,
-                            onClick = { cb.onSelect3dsResolution(factor) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+            ResolutionSelectorRow(
+                label = stringResource(R.string.qm_3ds_res),
+                currentFactor = s.n3dsResolution,
+                labels = listOf(
+                    1 to stringResource(R.string.qm_3ds_res_1x),
+                    2 to stringResource(R.string.qm_3ds_res_2x),
+                    3 to stringResource(R.string.qm_3ds_res_3x)
+                ),
+                accentColor = brand3ds.accent,
+                onAccentColor = brand3ds.onAccent,
+                onSelect = cb.onSelect3dsResolution
+            )
+            Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
                 Text(
                     text = stringResource(R.string.qm_3ds_driver),
                     style = MaterialTheme.typography.labelMedium,
@@ -1011,6 +1046,39 @@ private fun VideoTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
                     text = stringResource(R.string.qm_3ds_driver_restart, s.n3dsActiveDriverLabel),
                     style = MaterialTheme.typography.labelSmall,
                     color = SFPocketColors.TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResolutionSelectorRow(
+    label: String,
+    currentFactor: Int,
+    labels: List<Pair<Int, String>>,
+    accentColor: Color,
+    onAccentColor: Color,
+    onSelect: (Int) -> Unit
+) {
+    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = SFPocketColors.TextSecondary
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            labels.forEach { (factor, text) ->
+                PocketBadgeChip(
+                    label = text,
+                    selected = currentFactor == factor,
+                    accentColor = accentColor,
+                    onAccentColor = onAccentColor,
+                    onClick = { onSelect(factor) }
                 )
             }
         }

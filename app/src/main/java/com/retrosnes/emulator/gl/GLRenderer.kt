@@ -39,6 +39,24 @@ class GLRenderer : GLSurfaceView.Renderer {
             updateProjection()
         }
 
+    @Volatile
+    var ndsResolutionFactor: Int = 1
+
+    @Volatile
+    private var pendingPostBootStatePath: String? = null
+    @Volatile
+    private var pendingPostBootCountdown: Int = 0
+
+    fun schedulePostBootStateLoad(path: String, delayFrames: Int = 4) {
+        pendingPostBootCountdown = delayFrames.coerceAtLeast(1)
+        pendingPostBootStatePath = path
+    }
+
+    fun clearPostBootStateLoad() {
+        pendingPostBootStatePath = null
+        pendingPostBootCountdown = 0
+    }
+
     var activeCoreWidth: Int = 256
     var activeCoreHeight: Int = 224
 
@@ -588,7 +606,9 @@ class GLRenderer : GLSurfaceView.Renderer {
                     GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
                 } catch (_: Exception) {}
                 emulatedFrames++
-            if (emulatedFrames % 3 == 0 && !NativeCoreBridge.isLinkActive()) {
+            if (emulatedFrames % 3 == 0 && !NativeCoreBridge.isLinkActive() &&
+                com.retrosnes.emulator.library.AchievementEvaluator.hasActiveAchievements()
+            ) {
                 com.retrosnes.emulator.library.AchievementEvaluator.evaluateFrame()
             }
             }
@@ -682,7 +702,24 @@ class GLRenderer : GLSurfaceView.Renderer {
             }
 
             emulatedFrames++
-            if (emulatedFrames % 3 == 0 && !NativeCoreBridge.isLinkActive()) {
+            val deferredPath = pendingPostBootStatePath
+            if (deferredPath != null) {
+                val left = pendingPostBootCountdown - 1
+                if (left <= 0) {
+                    pendingPostBootStatePath = null
+                    pendingPostBootCountdown = 0
+                    val sf = java.io.File(deferredPath)
+                    if (sf.exists() && sf.length() > 0L) {
+                        runCatching { NativeCoreBridge.loadStateFile(sf.absolutePath) }
+                        runCatching { sf.delete() }
+                    }
+                } else {
+                    pendingPostBootCountdown = left
+                }
+            }
+            if (emulatedFrames % 3 == 0 && !NativeCoreBridge.isLinkActive() &&
+                com.retrosnes.emulator.library.AchievementEvaluator.hasActiveAchievements()
+            ) {
                 com.retrosnes.emulator.library.AchievementEvaluator.evaluateFrame()
             }
             val activeRumble = NativeCoreBridge.getActiveRumbleStrength()

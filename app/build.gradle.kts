@@ -13,8 +13,8 @@ android {
         applicationId = "com.superfrank.pocket"
         minSdk = 24
         targetSdk = 30
-        versionCode = 5
-        versionName = "0.0.5"
+        versionCode = 6
+        versionName = "0.0.6"
         resourceConfigurations += listOf("en", "es")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -84,6 +84,7 @@ android {
     buildFeatures {
         viewBinding = true
         compose = true
+        buildConfig = true
     }
 }
 
@@ -94,9 +95,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
-    implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
-    implementation("androidx.viewpager2:viewpager2:1.1.0")
 
     // Jetpack Compose + Material 3 (Única corriente de diseño SF-Pocket Obsidian & Crystal)
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))

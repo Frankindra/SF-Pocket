@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object AchievementEvaluator {
 
     private const val TAG = "AchievementEvaluator"
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     @Volatile
     private var activeGameId: Long = 0L
@@ -104,6 +104,13 @@ object AchievementEvaluator {
         val coreGroup: ParsedGroup,
         val altGroups: List<ParsedGroup>
     )
+
+    /**
+     * O(1) guard checked from the GL loop so zero work runs when no achievements are active.
+     */
+    fun hasActiveAchievements(): Boolean {
+        return activeGameId > 0L && activeAchievements.isNotEmpty()
+    }
 
     /**
      * Inicializa los logros activos del juego actual para su evaluación en memoria.

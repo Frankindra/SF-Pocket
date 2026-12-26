@@ -169,6 +169,35 @@ fun AchievementsComposeScreen(
             }
             HorizontalDivider(color = SFPocketColors.BorderSubtle)
 
+            if (selectedConsole == ConsoleType.N3DS) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = SFPocketColors.SurfaceElevated,
+                    border = BorderStroke(1.dp, SFPocketColors.BorderSubtle)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = SFPocketColors.AccentGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.ach_3ds_tab_notice),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SFPocketColors.TextSecondary
+                        )
+                    }
+                }
+            }
+
             if (consoleGames.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -314,13 +343,19 @@ private fun GameAchievementsDetailView(
                         modifier = Modifier.size(44.dp)
                     )
                     Text(
-                        text = stringResource(R.string.ach_empty_game_title),
+                        text = stringResource(
+                            if (game.console == ConsoleType.N3DS) R.string.ach_3ds_unsupported_title
+                            else R.string.ach_empty_game_title
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         color = SFPocketColors.TextPrimary,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = stringResource(R.string.ach_empty_game_desc),
+                        text = stringResource(
+                            if (game.console == ConsoleType.N3DS) R.string.ach_3ds_unsupported_desc
+                            else R.string.ach_empty_game_desc
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = SFPocketColors.TextSecondary,
                         textAlign = TextAlign.Center
