@@ -1,13 +1,15 @@
 # SF-Pocket
 
-> **v0.0.5 (Alpha)** — Fifth public alpha release with verified **PK-Vault Gen 1–7 cross-generation transfers (Yellow → Ultra Moon)** powered by pure-Kotlin **3DS `MemeCrypto` V1** signing, exact per-sub-version legality caps, full metadata editing (Gender, Pokérus, Origin, Met Date), per-game **NDS (`melonDS`)** save routing with safe legacy migration, **save-state slot thumbnails & timestamps**, dynamic Library console tabs / Top-6 Recent Games / right-side A–Z jump bar, and redesigned **PSP UMD** cartridges.
+> **v0.0.7 (Alpha)** — Seventh public alpha release fixing the **3DS Software Keyboard** (`Dual`/`Triple` button mapping & inline validation for *Zelda: Majora's Mask 3D* and other titles), adding universal clean-room **3DS Personal Mii auto-injection** (`CFL_DB.dat` bound to each device's `consoleId`/`MAC` with a lightweight **Mii Profile** editor in the 3DS Quick Menu for *Super Mario Maker for Nintendo 3DS*, *Mario Kart 7*, and more), and building on **v0.0.6's sub-50 MB APK**, unified temp resume savestates, N64/PSX/3DS fixes, internal resolution scaling up to 3x, RetroAchievements fixes, and discrete GitHub Releases update notification.
 
 Independent multi-system retro handheld emulator for Android, built with **Jetpack Compose (Obsidian & Crystal)** UI, tactile skins with **Crystal** color palettes, and responsive layouts for **portrait, square (1:1), and landscape** screens.
+
+![SF-Pocket Showcase](docs/sf-pocket-showcase.jpg)
 
 ## Download
 
 Get the latest APK from **[Releases](https://github.com/Frankindra/SF-Pocket/releases)**:
-- File: `SF-Pocket-v0.0.5-alpha.apk` (`~51.65 MB`)
+- File: `SF-Pocket-v0.0.7-alpha.apk` (`~41.8 MiB` / `43.83 MB`)
 - Requirements: **Android 7.0+ (API 24)**, **64-bit (`arm64-v8a`)** (3DS with embedded Turnip Adreno Vulkan driver recommended on **Android 10+ / API 29+**)
 
 ## Supported Systems

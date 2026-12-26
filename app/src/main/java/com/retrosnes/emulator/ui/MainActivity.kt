@@ -4249,6 +4249,10 @@ class MainActivity : AppCompatActivity() {
                 closeComposeOverlay(resumeGame = false)
                 show3dsLanguageDialog()
             },
+            onOpen3dsMiiProfile = {
+                closeComposeOverlay(resumeGame = false)
+                show3dsMiiProfileDialog()
+            },
             onSelect3dsDriverMode = { mode ->
                 com.retrosnes.emulator.core.AzaharRfEngine.setDriverMode(this, mode)
                 composeState.menuSnapshot = buildQuickMenuSnapshot()
@@ -4806,6 +4810,7 @@ class MainActivity : AppCompatActivity() {
             n3dsResolution = com.retrosnes.emulator.core.AzaharRfEngine.getResolutionFactor(this),
             n3dsRegionLabel = regionLabelFor3ds(reg3ds),
             n3dsLanguageLabel = languageLabelFor3ds(lang3ds),
+            n3dsMiiName = com.retrosnes.emulator.core.AzaharRfEngine.getMiiProfile(this).name,
             n3dsDriverMode = com.retrosnes.emulator.core.AzaharRfEngine.getDriverMode(this),
             n3dsActiveDriverLabel = com.retrosnes.emulator.core.AzaharRfEngine.activeGpuDriverLabel,
             n3dsSwapScreens = com.retrosnes.emulator.core.AzaharRfEngine.isSwapScreens(this),
@@ -6214,44 +6219,211 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun show3dsMiiProfileDialog() {
+        val current = com.retrosnes.emulator.core.AzaharRfEngine.getMiiProfile(this)
+        val isEs = resources.configuration.locales[0].language.startsWith("es")
+        val colorLabels = if (isEs) {
+            com.retrosnes.emulator.core.AzaharMiiDbGenerator.COLOR_LABELS_ES
+        } else {
+            com.retrosnes.emulator.core.AzaharMiiDbGenerator.COLOR_LABELS_EN
+        }
+        val padPx = (20 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padPx, (12 * resources.displayMetrics.density).toInt(), padPx, 0)
+        }
+        val nameInput = android.widget.EditText(this).apply {
+            setText(current.name)
+            hint = getString(R.string.qm_3ds_mii_name_hint)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#8892A6"))
+            isSingleLine = true
+            filters = arrayOf(
+                android.text.InputFilter.LengthFilter(
+                    com.retrosnes.emulator.core.AzaharMiiDbGenerator.MAX_NAME_LEN
+                )
+            )
+        }
+        val genderLabel = TextView(this).apply {
+            text = getString(R.string.qm_3ds_mii_gender)
+            setTextColor(Color.parseColor("#B0B8C8"))
+            textSize = 12f
+            setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, 4)
+        }
+        val genderGroup = android.widget.RadioGroup(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val radioMale = android.widget.RadioButton(this).apply {
+            id = View.generateViewId()
+            text = getString(R.string.qm_3ds_mii_male)
+            setTextColor(Color.WHITE)
+            isChecked = !current.isFemale
+        }
+        val radioFemale = android.widget.RadioButton(this).apply {
+            id = View.generateViewId()
+            text = getString(R.string.qm_3ds_mii_female)
+            setTextColor(Color.WHITE)
+            isChecked = current.isFemale
+        }
+        genderGroup.addView(radioMale)
+        genderGroup.addView(radioFemale)
+
+        val colorLabel = TextView(this).apply {
+            text = getString(R.string.qm_3ds_mii_color)
+            setTextColor(Color.parseColor("#B0B8C8"))
+            textSize = 12f
+            setPadding(0, (12 * resources.displayMetrics.density).toInt(), 0, 4)
+        }
+        val colorSpinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                colorLabels
+            )
+            setSelection(current.favoriteColor.coerceIn(0, colorLabels.lastIndex))
+        }
+
+        container.addView(nameInput)
+        container.addView(genderLabel)
+        container.addView(genderGroup)
+        container.addView(colorLabel)
+        container.addView(colorSpinner)
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.qm_3ds_mii_dialog_title))
+            .setView(container)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val updated = com.retrosnes.emulator.core.AzaharMiiDbGenerator.MiiProfile(
+                    name = nameInput.text?.toString() ?: "SF-EMU",
+                    isFemale = radioFemale.isChecked,
+                    favoriteColor = colorSpinner.selectedItemPosition.coerceIn(0, 11)
+                )
+                com.retrosnes.emulator.core.AzaharRfEngine.saveMiiProfile(this, updated)
+                showToast(getString(R.string.notice_3ds_mii_saved, updated.name))
+                composeState.menuSnapshot = buildQuickMenuSnapshot()
+                if (is3dsActive()) resumeEmulation()
+            }
+            .setNegativeButton(getString(R.string.common_cancel)) { _, _ ->
+                if (is3dsActive()) resumeEmulation()
+            }
+            .setOnCancelListener {
+                if (is3dsActive()) resumeEmulation()
+            }
+            .create()
+        dlg.window?.setBackgroundDrawable(ColorDrawable(Color.parseColor("#1C1C28")))
+        dlg.show()
+    }
+
     private fun show3dsSwkbdBlocking(
         config: org.citra.citra_emu.applets.SoftwareKeyboard.KeyboardConfig
     ): org.citra.citra_emu.applets.SoftwareKeyboard.KeyboardData {
+        val swkbd = org.citra.citra_emu.applets.SoftwareKeyboard
+        val okBtn = swkbd.okButtonIndex(config.buttonConfig)
+        val hasCancel = swkbd.hasCancelButton(config.buttonConfig)
+        val cancelBtn = swkbd.cancelButtonIndex(config.buttonConfig)
+
         val latch = java.util.concurrent.CountDownLatch(1)
-        var resultText = "SF-EMU"
-        var resultBtn = 0
+        var resultText = ""
+        var resultBtn = okBtn
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun finishWith(text: String, btn: Int) {
+            if (finished.compareAndSet(false, true)) {
+                resultText = text
+                resultBtn = btn
+                latch.countDown()
+            }
+        }
+
         runOnUiThread {
             if (isFinishing || isDestroyed) {
-                latch.countDown()
+                finishWith("SF-EMU", okBtn)
                 return@runOnUiThread
+            }
+            val padPx = (20 * resources.displayMetrics.density).toInt()
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(padPx, (12 * resources.displayMetrics.density).toInt(), padPx, 0)
             }
             val input = android.widget.EditText(this).apply {
                 setText("")
                 hint = config.hintText.ifBlank { "SF-EMU" }
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#8892A6"))
+                isSingleLine = !config.multilineMode
                 if (config.maxTextLength > 0) {
                     filters = arrayOf(android.text.InputFilter.LengthFilter(config.maxTextLength))
                 }
             }
-            val dlg = AlertDialog.Builder(this)
+            val errorText = TextView(this).apply {
+                setTextColor(Color.parseColor("#FF6B6B"))
+                textSize = 12f
+                visibility = View.GONE
+                setPadding(0, (8 * resources.displayMetrics.density).toInt(), 0, 0)
+            }
+            container.addView(input)
+            container.addView(errorText)
+
+            val okLabel = config.buttonText.getOrNull(okBtn)?.takeIf { it.isNotBlank() }
+                ?: getString(android.R.string.ok)
+            val cancelLabel = config.buttonText.getOrNull(0)?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.common_cancel)
+            val midLabel = if (config.buttonConfig == 2) {
+                config.buttonText.getOrNull(1)?.takeIf { it.isNotBlank() }
+            } else null
+
+            val builder = AlertDialog.Builder(this)
                 .setTitle(getString(R.string.qm_3ds_swkbd_title))
-                .setView(input)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    resultText = input.text?.toString()?.takeIf { it.isNotBlank() } ?: "SF-EMU"
-                    resultBtn = 0
-                    latch.countDown()
+                .setView(container)
+                .setCancelable(hasCancel)
+                .setPositiveButton(okLabel, null)
+
+            if (hasCancel) {
+                builder.setNegativeButton(cancelLabel) { _, _ ->
+                    finishWith("", cancelBtn)
                 }
-                .setNegativeButton(getString(R.string.common_cancel)) { _, _ ->
-                    resultText = "SF-EMU"
-                    resultBtn = 1
-                    latch.countDown()
+                builder.setOnCancelListener {
+                    finishWith("", cancelBtn)
                 }
-                .setOnCancelListener {
-                    resultText = "SF-EMU"
-                    resultBtn = 1
-                    latch.countDown()
+            }
+            if (midLabel != null) {
+                builder.setNeutralButton(midLabel) { _, _ ->
+                    finishWith(input.text?.toString() ?: "", 1)
                 }
-                .create()
+            }
+
+            val dlg = builder.create()
+            dlg.window?.apply {
+                setBackgroundDrawable(ColorDrawable(Color.parseColor("#1C1C28")))
+                setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            }
+            dlg.setOnDismissListener {
+                if (!finished.get()) {
+                    finishWith("", if (hasCancel) cancelBtn else okBtn)
+                }
+            }
             dlg.show()
+            input.requestFocus()
+
+            // Validate before dismissing so invalid inputs stay editable and never abort the game
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+                val candidate = input.text?.toString() ?: ""
+                val inputErr = runCatching { swkbd.ValidateInput(candidate) }
+                    .getOrDefault(org.citra.citra_emu.applets.SoftwareKeyboard.ValidationError.None)
+                val filterErr = if (inputErr == org.citra.citra_emu.applets.SoftwareKeyboard.ValidationError.None) {
+                    runCatching { swkbd.ValidateFilters(candidate) }
+                        .getOrDefault(org.citra.citra_emu.applets.SoftwareKeyboard.ValidationError.None)
+                } else inputErr
+
+                if (filterErr != org.citra.citra_emu.applets.SoftwareKeyboard.ValidationError.None) {
+                    errorText.text = getString(R.string.qm_3ds_swkbd_invalid, filterErr.name)
+                    errorText.visibility = View.VISIBLE
+                } else {
+                    errorText.visibility = View.GONE
+                    finishWith(candidate, okBtn)
+                    dlg.dismiss()
+                }
+            }
         }
         runCatching { latch.await() }
         return org.citra.citra_emu.applets.SoftwareKeyboard.KeyboardData(resultText, resultBtn)

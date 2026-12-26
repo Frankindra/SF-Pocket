@@ -86,6 +86,7 @@ data class QuickMenuCallbacks(
     val onSelect3dsResolution: (Int) -> Unit = {},
     val onOpen3dsRegion: () -> Unit = {},
     val onOpen3dsLanguage: () -> Unit = {},
+    val onOpen3dsMiiProfile: () -> Unit = {},
     val onSelect3dsDriverMode: (String) -> Unit = {},
     val onToggle3dsSwapScreens: (Boolean) -> Unit = {},
     val onToggleZapper: (Boolean) -> Unit,
@@ -158,6 +159,7 @@ data class QuickMenuSnapshot(
     val n3dsResolution: Int = 1,
     val n3dsRegionLabel: String = "Auto",
     val n3dsLanguageLabel: String = "English",
+    val n3dsMiiName: String = "SF-EMU",
     val n3dsDriverMode: String = "auto",
     val n3dsActiveDriverLabel: String = "System Vulkan",
     val n3dsSwapScreens: Boolean = false,
@@ -870,6 +872,14 @@ private fun ControlsTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
                     badge = s.n3dsLanguageLabel,
                     iconTint = ConsoleType.N3DS.brandStyle().accent,
                     onClick = cb.onOpen3dsLanguage
+                )
+                PocketDivider()
+                PocketActionRow(
+                    icon = Icons.Rounded.Face,
+                    title = stringResource(R.string.qm_3ds_mii_profile),
+                    badge = s.n3dsMiiName,
+                    iconTint = ConsoleType.N3DS.brandStyle().accent,
+                    onClick = cb.onOpen3dsMiiProfile
                 )
             }
         }

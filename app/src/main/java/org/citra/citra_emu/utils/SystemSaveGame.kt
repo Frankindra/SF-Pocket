@@ -12,4 +12,6 @@ object SystemSaveGame {
     external fun setSystemLanguage(language: Int)
     external fun getIsSystemSetupNeeded(): Boolean
     external fun setSystemSetupNeeded(needed: Boolean)
+    external fun getConsoleId(): Long
+    external fun getMac(): String
 }

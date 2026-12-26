@@ -28,7 +28,8 @@ object MiiSelector {
     @Keep
     @JvmStatic
     fun execute(config: MiiSelectorConfig): MiiSelectorData {
-        // Headless auto-selection of Standard Mii (index 0, returnCode 0 = OK)
-        return MiiSelectorData(0L, 0)
+        // Index 0 is the built-in guest Standard Mii; index 1+ are personal Miis loaded from CFL_DB.dat
+        val selectedIndex = if (config.miiNames.size > 1) 1 else 0
+        return MiiSelectorData(0L, selectedIndex)
     }
 }

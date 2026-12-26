@@ -359,6 +359,15 @@
     <string name="qm_3ds_res_3x">3x (720p)</string>
     <string name="qm_3ds_region">System Region</string>
     <string name="qm_3ds_lang">System Language</string>
+    <string name="qm_3ds_mii_profile">Mii Profile</string>
+    <string name="qm_3ds_mii_dialog_title">3DS Mii Profile</string>
+    <string name="qm_3ds_mii_name_hint">Mii name (max 10 chars)</string>
+    <string name="qm_3ds_mii_gender">Style</string>
+    <string name="qm_3ds_mii_male">Male</string>
+    <string name="qm_3ds_mii_female">Female</string>
+    <string name="qm_3ds_mii_color">Favorite Color</string>
+    <string name="notice_3ds_mii_saved">3DS Mii profile saved (%1$s)</string>
+    <string name="qm_3ds_swkbd_invalid">Invalid input: %1$s</string>
     <string name="qm_3ds_driver">GPU Driver</string>
     <string name="qm_3ds_driver_auto">Auto (Turnip v53)</string>
     <string name="qm_3ds_driver_system">System Vulkan</string>

@@ -39,6 +39,9 @@ object AzaharRfEngine {
     const val PREF_LANGUAGE = "pref_3ds_language"
     const val PREF_DRIVER_MODE = "pref_3ds_driver_mode"
     const val PREF_SWAP_SCREENS = "pref_3ds_swap_screens"
+    const val PREF_MII_NAME = "pref_3ds_mii_name"
+    const val PREF_MII_FEMALE = "pref_3ds_mii_female"
+    const val PREF_MII_COLOR = "pref_3ds_mii_color"
 
     const val DRIVER_AUTO = "auto"
     const val DRIVER_SYSTEM = "system"
@@ -407,21 +410,84 @@ object AzaharRfEngine {
         Log.i(TAG, "Using System Vulkan driver (useTurnip=$useTurnip, mode=$driverMode)")
     }
 
+    fun getMiiProfile(context: Context): AzaharMiiDbGenerator.MiiProfile {
+        val p = prefs(context)
+        val name = AzaharMiiDbGenerator.sanitizeName(p.getString(PREF_MII_NAME, DEFAULT_USERNAME) ?: DEFAULT_USERNAME)
+        val female = p.getBoolean(PREF_MII_FEMALE, false)
+        val color = p.getInt(PREF_MII_COLOR, 5).coerceIn(0, 11)
+        return AzaharMiiDbGenerator.MiiProfile(name = name, isFemale = female, favoriteColor = color)
+    }
+
+    fun saveMiiProfile(context: Context, profile: AzaharMiiDbGenerator.MiiProfile): Boolean {
+        val clean = profile.copy(
+            name = AzaharMiiDbGenerator.sanitizeName(profile.name),
+            favoriteColor = profile.favoriteColor.coerceIn(0, 11)
+        )
+        prefs(context).edit()
+            .putString(PREF_MII_NAME, clean.name)
+            .putBoolean(PREF_MII_FEMALE, clean.isFemale)
+            .putInt(PREF_MII_COLOR, clean.favoriteColor)
+            .apply()
+        var cid = 0L
+        var mac: String? = null
+        if (NativeLibrary.isLibraryLoaded()) {
+            runCatching {
+                SystemSaveGame.load()
+                SystemSaveGame.setUsername(clean.name)
+                SystemSaveGame.setSystemSetupNeeded(false)
+                SystemSaveGame.save()
+                cid = runCatching { SystemSaveGame.getConsoleId() }.getOrDefault(0L)
+                mac = runCatching { SystemSaveGame.getMac() }.getOrNull()
+            }
+        }
+        val ok = AzaharMiiDbGenerator.ensureDefaultMiiDatabase(
+            getUserDir(context),
+            clean,
+            consoleId = cid,
+            macAddress = mac,
+            overwrite = true
+        )
+        Log.i(
+            TAG,
+            "3DS Mii profile saved: name='${clean.name}' female=${clean.isFemale} color=${clean.favoriteColor} " +
+                "consoleId=${String.format(Locale.US, "%016x", cid)} mac=$mac ok=$ok"
+        )
+        return ok
+    }
+
     private fun applySystemSaveGameProfile(app: Context) {
+        val miiProfile = getMiiProfile(app)
+        var cid = 0L
+        var mac: String? = null
         runCatching {
             SystemSaveGame.load()
             val curName = runCatching { SystemSaveGame.getUsername() }.getOrDefault("").trim()
             if (curName.isEmpty() || curName.equals("CITRA", ignoreCase = true) ||
                 curName.equals("AZAHAR", ignoreCase = true) || curName.equals("USER", ignoreCase = true)
             ) {
-                SystemSaveGame.setUsername(DEFAULT_USERNAME)
+                SystemSaveGame.setUsername(miiProfile.name)
             }
             SystemSaveGame.setSystemSetupNeeded(false)
             SystemSaveGame.setSystemLanguage(getLanguage(app))
             SystemSaveGame.save()
+            cid = runCatching { SystemSaveGame.getConsoleId() }.getOrDefault(0L)
+            mac = runCatching { SystemSaveGame.getMac() }.getOrNull()
         }.onFailure {
             Log.w(TAG, "SystemSaveGame init deferred: ${it.message}")
         }
+        val dbOk = AzaharMiiDbGenerator.ensureDefaultMiiDatabase(
+            getUserDir(app),
+            miiProfile,
+            consoleId = cid,
+            macAddress = mac,
+            overwrite = false
+        )
+        val cflDbFile = AzaharMiiDbGenerator.getCflDbFile(getUserDir(app))
+        Log.i(
+            TAG,
+            "3DS CFL_DB ready=$dbOk path=${cflDbFile.absolutePath} size=${cflDbFile.length()} " +
+                "consoleId=${String.format(Locale.US, "%016x", cid)} mac=$mac"
+        )
     }
 
     fun computeScreenRects(
