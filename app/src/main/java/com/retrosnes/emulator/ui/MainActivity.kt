@@ -2659,11 +2659,8 @@ class MainActivity : AppCompatActivity() {
                 val n64Key = if (crc != 0L) "n64_cover_captured_${crc}" else "n64_cover_captured_${CartridgeManager.sanitizeKey(title)}"
                 val alreadyCapturedN64 = prefs.getBoolean(n64Key, false)
 
-                val shouldCapture = if (isN64) {
-                    !alreadyCapturedN64
-                } else {
-                    !CartridgeManager.hasCover(this@MainActivity, crc, title)
-                }
+                val shouldCapture = !CartridgeManager.hasCover(this@MainActivity, crc, title) &&
+                    (!isN64 || !alreadyCapturedN64)
 
                 if (shouldCapture) {
                     val cw = NativeCoreBridge.getVideoWidth().coerceIn(160, 1024)
@@ -5063,6 +5060,9 @@ class MainActivity : AppCompatActivity() {
                         val onlineBmp = CartridgeManager.downloadConsoleCover(game.console, game.title)
                         if (onlineBmp != null) {
                             savedThisGame = CartridgeManager.saveCoverBitmap(this@MainActivity, game.crc32, game.title, onlineBmp)
+                            if (savedThisGame) {
+                                CartridgeManager.markCoverAsDownloaded(this@MainActivity, game.crc32, game.title)
+                            }
                             onlineBmp.recycle()
                         }
                     }
@@ -6508,6 +6508,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }.getOrDefault(bmp)
                 CartridgeManager.saveCoverBitmap(this, crc, title, cropped)
+                CartridgeManager.markCoverAsDownloaded(this, crc, title)
                 if (cropped !== bmp) cropped.recycle()
                 bmp.recycle()
                 CartridgeManager.clearCache()

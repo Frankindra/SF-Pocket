@@ -109,6 +109,28 @@ object CartridgeManager {
         return File(getCoversDir(context), "cover_title_${sanitized}.png")
     }
 
+    internal fun computeTitleCrc(title: String): Long = title.hashCode().toLong() and 0xFFFFFFFFL
+
+    fun markCoverAsDownloaded(context: Context, crc32: Long, title: String?) {
+        val editor = getPrefs(context).edit()
+        if (crc32 != 0L) editor.putBoolean("cover_downloaded_$crc32", true)
+        if (!title.isNullOrBlank()) {
+            editor.putBoolean("cover_downloaded_title_${sanitizeKey(title)}", true)
+            editor.putBoolean("cover_downloaded_${computeTitleCrc(title)}", true)
+        }
+        editor.apply()
+    }
+
+    fun isDownloadedCover(context: Context, crc32: Long, title: String?): Boolean {
+        val prefs = getPrefs(context)
+        if (crc32 != 0L && prefs.getBoolean("cover_downloaded_$crc32", false)) return true
+        if (!title.isNullOrBlank()) {
+            if (prefs.getBoolean("cover_downloaded_title_${sanitizeKey(title)}", false)) return true
+            if (prefs.getBoolean("cover_downloaded_${computeTitleCrc(title)}", false)) return true
+        }
+        return false
+    }
+
     fun findCoverFile(context: Context, crc32: Long, title: String? = null): File? {
         if (crc32 != 0L) {
             val byCrc = getCoverFileByCRC(context, crc32)
@@ -122,6 +144,22 @@ object CartridgeManager {
                 if (subTitle.isNotBlank()) {
                     val bySub = getCoverFileByTitle(context, subTitle)
                     if (bySub.exists() && bySub.length() > 0) return bySub
+                }
+            }
+            // Fallback al CRC provisional por título (conserva portadas descargadas antes de abrir el juego por primera vez)
+            val titleCrc = computeTitleCrc(title)
+            if (titleCrc != crc32) {
+                val byTitleCrc = getCoverFileByCRC(context, titleCrc)
+                if (byTitleCrc.exists() && byTitleCrc.length() > 0) return byTitleCrc
+            }
+            if (title.contains(" - ")) {
+                val subTitle = title.substringAfter(" - ").trim()
+                if (subTitle.isNotBlank()) {
+                    val subCrc = computeTitleCrc(subTitle)
+                    if (subCrc != crc32) {
+                        val bySubCrc = getCoverFileByCRC(context, subCrc)
+                        if (bySubCrc.exists() && bySubCrc.length() > 0) return bySubCrc
+                    }
                 }
             }
         }
@@ -1996,6 +2034,7 @@ object CartridgeManager {
         val prefs = getPrefs(context)
         val verKey = "${console.id}_cover_version_$crc"
         val requiredVer = if (console == ConsoleType.PSP) 2 else 1
+        if (hasCover(context, crc, cleanTitle) && isDownloadedCover(context, crc, cleanTitle)) return true
         if (hasCover(context, crc, cleanTitle) && prefs.getInt(verKey, 0) >= requiredVer) return true
         if (prefs.getBoolean("${console.id}_icon_missing_$crc", false)) return false
 
@@ -2923,6 +2962,21 @@ object CartridgeManager {
     }
 
     fun addGameToLibrary(context: Context, game: GameCartridge) {
+        if (game.crc32 != 0L && game.title.isNotBlank()) {
+            val target = getCoverFileByCRC(context, game.crc32)
+            if (!target.exists() || target.length() == 0L) {
+                val prev = findCoverFile(context, 0L, game.title)
+                if (prev != null && prev.exists() && prev.length() > 0L && prev.absolutePath != target.absolutePath) {
+                    try {
+                        prev.copyTo(target, overwrite = false)
+                        if (isDownloadedCover(context, 0L, game.title)) {
+                            markCoverAsDownloaded(context, game.crc32, game.title)
+                        }
+                        clearCache()
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
         if (!hasCover(context, game.crc32, game.title)) {
             try {
                 val uri = Uri.parse(game.uriString)

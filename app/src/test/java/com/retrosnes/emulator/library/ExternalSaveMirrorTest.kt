@@ -107,4 +107,12 @@ class ExternalSaveMirrorTest {
         assertFalse("gba" in CartridgeManager.IGNORED_SCAN_DIRS)
         assertFalse("snes" in CartridgeManager.IGNORED_SCAN_DIRS)
     }
+
+    @Test
+    fun computeTitleCrcMatchesScannerUnsignedHash() {
+        val title = "Super Mario 64"
+        val expected = title.hashCode().toLong() and 0xFFFFFFFFL
+        org.junit.Assert.assertEquals(expected, CartridgeManager.computeTitleCrc(title))
+        org.junit.Assert.assertTrue(CartridgeManager.computeTitleCrc("NegativeHashTest_123456") >= 0L)
+    }
 }
