@@ -40,12 +40,21 @@ object UpdateChecker {
     ) {
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val currentVersion = BuildConfig.VERSION_NAME
+        val currentVersion = runCatching {
+            @Suppress("DEPRECATION")
+            appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
 
         val cachedTag = prefs.getString(KEY_CACHED_TAG, null)
         val cachedUrl = prefs.getString(KEY_CACHED_URL, null)
         val cachedApk = prefs.getString(KEY_CACHED_APK, null)
-        if (!cachedTag.isNullOrBlank() && !cachedUrl.isNullOrBlank() && isRemoteNewer(cachedTag, currentVersion)) {
+        if (!cachedTag.isNullOrBlank() && !isRemoteNewer(cachedTag, currentVersion)) {
+            prefs.edit()
+                .remove(KEY_CACHED_TAG)
+                .remove(KEY_CACHED_URL)
+                .remove(KEY_CACHED_APK)
+                .apply()
+        } else if (!cachedTag.isNullOrBlank() && !cachedUrl.isNullOrBlank()) {
             mainHandler.post { onResult(AppUpdateInfo(cachedTag, cachedUrl, cachedApk)) }
         }
 
