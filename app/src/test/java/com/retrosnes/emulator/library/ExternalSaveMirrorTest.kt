@@ -71,4 +71,40 @@ class ExternalSaveMirrorTest {
             )
         )
     }
+
+    @Test
+    fun is3dsSaveCandidateExcludesExtdataAndTempFiles() {
+        assertTrue(
+            CartridgeManager.is3dsSaveCandidate(
+                "/000000/000000/title/00040000/001b5100/data/00000001/main",
+                "main"
+            )
+        )
+        assertFalse(
+            CartridgeManager.is3dsSaveCandidate(
+                "/000000/000000/extdata/00000000/00001b51/user/cache",
+                "cache"
+            )
+        )
+        assertFalse(
+            CartridgeManager.is3dsSaveCandidate(
+                "/000000/000000/title/00040000/001b5100/data/00000001/main.bak",
+                "main.bak"
+            )
+        )
+    }
+
+    @Test
+    fun ignoredScanDirsSkipsNonRomFoldersButKeepsConsoles() {
+        assertTrue("saves" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertTrue("states" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertTrue("bios" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertTrue("shaders" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertTrue("covers" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertFalse("n3ds" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertFalse("nds" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertFalse("psp" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertFalse("gba" in CartridgeManager.IGNORED_SCAN_DIRS)
+        assertFalse("snes" in CartridgeManager.IGNORED_SCAN_DIRS)
+    }
 }

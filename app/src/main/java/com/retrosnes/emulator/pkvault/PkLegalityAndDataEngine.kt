@@ -873,6 +873,79 @@ object PkLegalityAndDataEngine {
     private val moveInfoMap = HashMap<Int, MoveInfo>(360)
     private val speciesDataMap = HashMap<Int, SpeciesRomData>(400)
 
+    @Volatile
+    private var loadedActiveGbaUri: String? = null
+
+    fun ensureFallbackTablesReady() {
+        initFallbackTables()
+    }
+
+    /**
+     * Carga tablas/textos ÚNICAMENTE desde la ROM actualmente abierta (cero escaneo de biblioteca).
+     */
+    fun ensureLoadedForActiveGame(
+        context: Context,
+        console: ConsoleType?,
+        romUri: Uri?,
+        romTitle: String?,
+        onComplete: (() -> Unit)? = null
+    ) {
+        initFallbackTables()
+        if (console == null || romUri == null) {
+            if (onComplete != null) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { onComplete.invoke() }
+            }
+            return
+        }
+        val uriStr = romUri.toString()
+        val needsGba = console == ConsoleType.GBA && (!tablesExtracted || loadedActiveGbaUri != uriStr)
+        val needs3ds = console == ConsoleType.N3DS && !rom3dsTextLoaded
+        if (!needsGba && !needs3ds) {
+            if (onComplete != null) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { onComplete.invoke() }
+            }
+            return
+        }
+        if (extractionInProgress) return
+        extractionInProgress = true
+        val appContext = context.applicationContext
+        Thread({
+            try {
+                if (needsGba) {
+                    val raw = readUriBytes(appContext, romUri)
+                    if (raw != null) {
+                        val rom = unpackIfZip(raw)
+                        if (rom.size >= 0x400000 && (rom[0xB2].toInt() and 0xFF) == 0x96) {
+                            if (extractAllTablesFromGbaRom(rom)) {
+                                tablesExtracted = true
+                                loadedActiveGbaUri = uriStr
+                                Log.i(TAG, "Tablas GBA extraídas del juego activo (${romTitle ?: "GBA"}).")
+                            }
+                        }
+                    }
+                }
+                if (needs3ds) {
+                    val preferEs = java.util.Locale.getDefault().language.equals("es", ignoreCase = true)
+                    val cachedCia = com.retrosnes.emulator.core.AzaharRfEngine.getCachedCiaAppPath(appContext, romUri)
+                    val catalog = Pk3dsIconExtractor.extractGameTextFromUriOrFile(appContext, romUri, cachedCia, preferEs)
+                    if (catalog != null && (catalog.moveNames.isNotEmpty() || catalog.itemNames.isNotEmpty())) {
+                        if (catalog.moveNames.isNotEmpty()) rom3dsMoveNames = catalog.moveNames
+                        if (catalog.itemNames.isNotEmpty()) rom3dsItemNames = catalog.itemNames
+                        rom3dsTextLoaded = true
+                        Log.i(TAG, "3DS GameText cargado del juego activo ($romTitle): moves=${catalog.moveNames.size}, items=${catalog.itemNames.size}")
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.e(TAG, "Error extrayendo tablas desde juego activo: ${e.message}")
+            } finally {
+                extractionInProgress = false
+                if (onComplete != null) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { onComplete.invoke() }
+                }
+            }
+        }, "PKVault-ActiveLegalityExtractor").start()
+    }
+
     fun ensureLoaded(context: Context, preferredRomTitle: String? = null, onComplete: (() -> Unit)? = null) {
         if (tablesExtracted && rom3dsTextLoaded && preferredRomTitle.isNullOrBlank()) {
             onComplete?.invoke()

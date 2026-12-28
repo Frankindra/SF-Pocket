@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
@@ -36,6 +37,7 @@ class PkVaultDialog(
     private val activeSaveFile: File? = null,
     private val activeConsole: ConsoleType? = null,
     private val activeRomTitle: String? = null,
+    private val activeRomUri: Uri? = null,
     private val onSaveModified: ((File) -> Unit)? = null,
     private val onDismiss: (() -> Unit)? = null
 ) {
@@ -165,17 +167,23 @@ class PkVaultDialog(
 
         bindViews(view)
 
-        // Inicializar extracción de datos y sprites desde la ROM del usuario en segundo plano
-        PkLegalityAndDataEngine.ensureLoaded(context, activeRomTitle) {
-            getCurrentSelectedMonster()?.let { inspectMonster(it) }
+        // Extraer sprites/textos ÚNICAMENTE cuando se abre desde un juego Pokémon activo.
+        // En modo Solo Bóveda (Biblioteca), usar solo caché existente sin escanear ROMs.
+        if (isVaultOnlyMode) {
+            PkLegalityAndDataEngine.ensureFallbackTablesReady()
+        } else {
+            PkLegalityAndDataEngine.ensureLoadedForActiveGame(
+                context, activeConsole, activeRomUri, activeRomTitle
+            ) {
+                getCurrentSelectedMonster()?.let { inspectMonster(it) }
+            }
+            PkRomIconRenderer.setOnSpritesExtractedListener {
+                gameAdapter.notifyDataSetChanged()
+                vaultAdapter.notifyDataSetChanged()
+                getCurrentSelectedMonster()?.let { inspectMonster(it) }
+            }
+            PkRomIconRenderer.triggerActiveGameExtraction(context, activeConsole, activeRomUri, activeRomTitle)
         }
-        PkRomIconRenderer.setOnSpritesExtractedListener {
-            gameAdapter.notifyDataSetChanged()
-            vaultAdapter.notifyDataSetChanged()
-            getCurrentSelectedMonster()?.let { inspectMonster(it) }
-        }
-        PkRomIconRenderer.resetExtractionSession()
-        PkRomIconRenderer.triggerBackgroundExtraction(context)
 
         if (isVaultOnlyMode) {
             selectedIsGame = false

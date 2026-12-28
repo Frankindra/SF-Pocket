@@ -1,6 +1,6 @@
 # SF-Pocket
 
-> **v0.0.8 (Alpha)** — Eighth public alpha release focused on **general stabilization**: smoother NDS/PSP frame pacing, **async audio resampling (DRC + anti-pop)** across Libretro cores, N64/3DS shader stability (plus a manual **Clear Shader Cache** option and clean GL context reset between HW cores), complete **English / Spanish** localization, automatic external save mirroring in `saves/` (**3DS, PSP & PK-Vault**), **permanent Release signing** with minimal permissions, and new **32-bit (`armeabi-v7a`)** support alongside 64-bit (`arm64-v8a`) as separate APKs (both `< 50 MB`).
+> **v0.0.9 (Alpha)** — Ninth public alpha release delivering **instant, freeze-free PK-Vault** (no main-thread SAF calls; sprites & GameText extracted **only** from the active Pokémon game), **much faster `DocumentsContract` ROM scanning** (preserving all supported formats while skipping unnecessary folders/files), **lightweight external save mirroring** in `saves/` (3DS title saves, PSP, & PK-Vault DB without `/extdata/` spam), **async audio resampling (DRC + anti-pop)**, N64/3DS shader stability, complete **EN / ES** localization, **permanent Release signing**, and **64-bit / 32-bit** split APKs (both `< 50 MB`).
 
 Independent multi-system retro handheld emulator for Android, built with **Jetpack Compose (Obsidian & Crystal)** UI, tactile skins with **Crystal** color palettes, and responsive layouts for **portrait, square (1:1), and landscape** screens.
 
@@ -9,9 +9,9 @@ Independent multi-system retro handheld emulator for Android, built with **Jetpa
 ## Download
 
 Get the latest APKs from **[Releases](https://github.com/Frankindra/SF-Pocket/releases)**:
-- **64-bit (`arm64-v8a` — Recommended):** `SF-Pocket-v0.0.8-alpha-arm64.apk` (`~41.95 MB`, all 10 systems including **Nintendo 3DS** with embedded Turnip Adreno Vulkan driver on Android 10+ / API 29+)
-- **32-bit (`armeabi-v7a`):** `SF-Pocket-v0.0.8-alpha-arm32.apk` (`~25.30 MB`, 9 systems — **does not include Nintendo 3DS**)
-- Requirements: **Android 7.0+ (API 24)**. *(Note: upgrading from `v0.0.7` requires a one-time uninstall because `v0.0.8` introduces permanent Release signing; future updates install directly on top.)*
+- **64-bit (`arm64-v8a` — Recommended):** `SF-Pocket-v0.0.9-alpha-arm64.apk` (`~41.96 MB`, all 10 systems including **Nintendo 3DS** with embedded Turnip Adreno Vulkan driver on Android 10+ / API 29+)
+- **32-bit (`armeabi-v7a`):** `SF-Pocket-v0.0.9-alpha-arm32.apk` (`~25.30 MB`, 9 systems — **does not include Nintendo 3DS**)
+- Requirements: **Android 7.0+ (API 24)**. *(Note: upgrading from `v0.0.7` or older requires a one-time uninstall because `v0.0.8+` uses permanent Release signing; updates from `v0.0.8` onward install directly on top.)*
 
 ## Supported Systems
 

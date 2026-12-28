@@ -419,6 +419,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             val games = CartridgeManager.scanMasterFolderForRoms(this@MainActivity, masterUri)
             CartridgeManager.setLibraryGames(this@MainActivity, games)
+            CartridgeManager.restoreExternalSavesOnceIfNeededAsync(this@MainActivity)
             runOnUiThread {
                 try {
                     if (loadingDialog.isShowing) loadingDialog.dismiss()
@@ -642,6 +643,9 @@ class MainActivity : AppCompatActivity() {
 
         // Inicializar base de datos local de RetroAchievements en segundo plano (Zero Latency)
         OfflineVaultManager.ensureDatabaseReadyAsync(this)
+        if (CartridgeManager.getMasterFolderUri(this) != null) {
+            CartridgeManager.restoreExternalSavesOnceIfNeededAsync(this)
+        }
 
         // Check GitHub Releases silently (max every 12h) for discrete Library header update badge
         com.retrosnes.emulator.library.UpdateChecker.checkForUpdate(this) { info ->
@@ -2690,10 +2694,6 @@ class MainActivity : AppCompatActivity() {
         cancelContinuousRumble()
         if (is3dsActive()) {
             com.retrosnes.emulator.core.AzaharRfEngine.pause()
-            CartridgeManager.sync3dsSavesToExternalAsync(this)
-        }
-        if (activeConsole == ConsoleType.PSP) {
-            CartridgeManager.syncPspSavesToExternalAsync(this)
         }
         binding.glSurface.renderer.isEmulationPaused = true
         audioDriver.pause()
@@ -4105,15 +4105,12 @@ class MainActivity : AppCompatActivity() {
                         f
                     } else null
                     var activeGameSaveModified = false
-                    runCatching { CartridgeManager.restorePkVaultDbFromExternalIfEmpty(this) }
-                    if (is3dsActive()) {
-                        runCatching { CartridgeManager.restore3dsSavesFromExternal(this) }
-                    }
                     com.retrosnes.emulator.pkvault.PkVaultDialog(
                         context = this,
                         activeSaveFile = activeSav,
                         activeConsole = activeCons,
                         activeRomTitle = currentRomTitle.ifBlank { null },
+                        activeRomUri = currentRomUri,
                         onSaveModified = { modifiedFile ->
                             if (activeSav != null && modifiedFile.absolutePath == activeSav.absolutePath) {
                                 activeGameSaveModified = true
@@ -4563,12 +4560,6 @@ class MainActivity : AppCompatActivity() {
                 },
                 onOpenPkVault = {
                     try {
-                        runCatching { CartridgeManager.restorePkVaultDbFromExternalIfEmpty(this) }
-                        if (composeState.selectedConsole == ConsoleType.N3DS ||
-                            com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(this)
-                        ) {
-                            runCatching { CartridgeManager.restore3dsSavesFromExternal(this) }
-                        }
                         com.retrosnes.emulator.pkvault.PkVaultDialog(
                             context = this,
                             activeSaveFile = null,
@@ -5011,6 +5002,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             if (needsIcons.isNotEmpty()) {
+                var pendingBatch = 0
                 for (g in needsIcons) {
                     if (isFinishing || isDestroyed) break
                     val extracted = runCatching {
@@ -5024,11 +5016,20 @@ class MainActivity : AppCompatActivity() {
                         )
                     }.getOrDefault(false)
                     if (extracted) {
-                        runOnUiThread {
-                            CartridgeManager.clearCache()
-                            com.retrosnes.emulator.ui.compose.LibraryCoverCache.clear()
-                            composeState.coverCacheVersion++
+                        pendingBatch++
+                        if (pendingBatch >= 4) {
+                            pendingBatch = 0
+                            runOnUiThread {
+                                CartridgeManager.clearCache()
+                                composeState.coverCacheVersion++
+                            }
                         }
+                    }
+                }
+                if (pendingBatch > 0) {
+                    runOnUiThread {
+                        CartridgeManager.clearCache()
+                        composeState.coverCacheVersion++
                     }
                 }
             }

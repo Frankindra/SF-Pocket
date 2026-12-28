@@ -22,8 +22,8 @@ android {
         applicationId = "com.superfrank.pocket"
         minSdk = 24
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.0.8"
+        versionCode = 9
+        versionName = "0.0.9"
         resourceConfigurations += listOf("en", "es")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

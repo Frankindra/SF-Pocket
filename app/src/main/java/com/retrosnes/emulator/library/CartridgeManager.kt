@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.*
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.retrosnes.emulator.R
@@ -12,6 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 data class GameCartridge(
     val uriString: String,
@@ -161,9 +164,8 @@ object CartridgeManager {
         return false
     }
 
-    fun isValidPsxRomFile(f: DocumentFile, name: String, lower: String): Boolean {
+    fun isValidPsxRomFile(size: Long, name: String, lower: String): Boolean {
         if (isBogusPsxTitle(name)) return false
-        val size = try { f.length() } catch (_: Exception) { -1L }
         // Cualquier disco de PSX comercial o homebrew jugable pesa más de 8 MB (las BIOS son de 512KB o 1MB)
         if (size in 1 until (8 * 1024 * 1024L)) {
             return false
@@ -174,6 +176,11 @@ object CartridgeManager {
             }
         }
         return true
+    }
+
+    fun isValidPsxRomFile(f: DocumentFile, name: String, lower: String): Boolean {
+        val size = try { f.length() } catch (_: Exception) { -1L }
+        return isValidPsxRomFile(size, name, lower)
     }
 
     fun evaluateFrameQuality(pixels: IntArray, width: Int, height: Int): Float {
@@ -461,13 +468,72 @@ object CartridgeManager {
         }
     }
 
-    private fun is3dsSaveCandidate(relPathLower: String, nameLower: String): Boolean {
+    private val sync3dsInFlight = AtomicBoolean(false)
+    private val sync3dsLastMs = AtomicLong(0L)
+    private val syncPspInFlight = AtomicBoolean(false)
+    private val syncPspLastMs = AtomicLong(0L)
+    private val syncPkVaultInFlight = AtomicBoolean(false)
+    private val syncPkVaultLastMs = AtomicLong(0L)
+    private val restoreOnceTriggered = AtomicBoolean(false)
+    private const val MIRROR_SYNC_COOLDOWN_MS = 15_000L
+
+    internal fun is3dsSaveCandidate(relPathLower: String, nameLower: String): Boolean {
         if (nameLower.endsWith(".tmp") || nameLower.endsWith(".bak") ||
             nameLower.endsWith(".pkvtmp") || nameLower.endsWith(".sfptmp")
         ) return false
-        val inTitleData = relPathLower.contains("/title/00040000/") && relPathLower.contains("/data/")
-        val inExtData = relPathLower.contains("/extdata/")
-        return inTitleData || inExtData
+        // Solo guardados reales de juegos (/title/00040000/.../data/); excluye /extdata/ para no saturar SAF
+        return relPathLower.contains("/title/00040000/") && relPathLower.contains("/data/")
+    }
+
+    private fun hasLocal3dsTitleSaves(context: Context): Boolean {
+        val localRoot = File(com.retrosnes.emulator.core.AzaharRfEngine.getUserDir(context), "sdmc/Nintendo 3DS")
+        if (!localRoot.isDirectory) return false
+        var found = false
+        fun walk(dir: File, depth: Int) {
+            if (found || depth > 10) return
+            val children = dir.listFiles() ?: return
+            for (child in children) {
+                if (found) return
+                val lower = child.name.lowercase()
+                if (child.isDirectory) {
+                    if (lower == "shaders" || lower == "cache" || lower == "gpu" || lower == "log" || lower == "extdata") continue
+                    walk(child, depth + 1)
+                } else if (child.isFile && child.length() > 0L) {
+                    val rel = "/" + child.absolutePath.removePrefix(localRoot.absolutePath).trimStart('\\', '/').replace('\\', '/').lowercase()
+                    if (is3dsSaveCandidate(rel, lower)) {
+                        found = true
+                        return
+                    }
+                }
+            }
+        }
+        walk(localRoot, 0)
+        return found
+    }
+
+    private fun hasLocalPspSaves(context: Context): Boolean {
+        val localRoot = File(context.filesDir, "PPSSPP/PSP/SAVEDATA")
+        return localRoot.isDirectory && (localRoot.listFiles()?.isNotEmpty() == true)
+    }
+
+    fun restoreExternalSavesOnceIfNeededAsync(context: Context) {
+        if (!restoreOnceTriggered.compareAndSet(false, true)) return
+        val appCtx = context.applicationContext
+        safSyncExecutor.execute {
+            runCatching { restorePkVaultDbFromExternalIfEmpty(appCtx) }
+            runCatching {
+                if (!hasLocalPspSaves(appCtx)) {
+                    restorePspSavesFromExternal(appCtx)
+                }
+            }
+            runCatching {
+                if (com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(appCtx) &&
+                    !hasLocal3dsTitleSaves(appCtx)
+                ) {
+                    restore3dsSavesFromExternal(appCtx)
+                }
+            }
+        }
     }
 
     fun sync3dsSavesToExternal(context: Context): Int {
@@ -481,9 +547,9 @@ object CartridgeManager {
             for (child in children) {
                 val lower = child.name.lowercase()
                 if (child.isDirectory) {
-                    if (lower == "shaders" || lower == "cache" || lower == "gpu" || lower == "log") continue
+                    if (lower == "shaders" || lower == "cache" || lower == "gpu" || lower == "log" || lower == "extdata") continue
                     val rel = child.absolutePath.removePrefix(localRoot.absolutePath).replace('\\', '/').lowercase()
-                    val isUsefulPrefix = depth <= 4 || rel.contains("/title") || rel.contains("/extdata") || rel.contains("/data")
+                    val isUsefulPrefix = depth <= 4 || rel.contains("/title") || rel.contains("/data")
                     if (!isUsefulPrefix) continue
                     val subDoc = findOrCreateSubdir(docDir, child.name) ?: continue
                     walk(child, subDoc, depth + 1)
@@ -500,10 +566,18 @@ object CartridgeManager {
         return copied
     }
 
-    fun sync3dsSavesToExternalAsync(context: Context) {
+    fun sync3dsSavesToExternalAsync(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - sync3dsLastMs.get()) < MIRROR_SYNC_COOLDOWN_MS) return
+        if (!sync3dsInFlight.compareAndSet(false, true)) return
+        sync3dsLastMs.set(now)
         val appCtx = context.applicationContext
         safSyncExecutor.execute {
-            runCatching { sync3dsSavesToExternal(appCtx) }
+            try {
+                runCatching { sync3dsSavesToExternal(appCtx) }
+            } finally {
+                sync3dsInFlight.set(false)
+            }
         }
     }
 
@@ -558,10 +632,18 @@ object CartridgeManager {
         return copied
     }
 
-    fun syncPspSavesToExternalAsync(context: Context) {
+    fun syncPspSavesToExternalAsync(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - syncPspLastMs.get()) < MIRROR_SYNC_COOLDOWN_MS) return
+        if (!syncPspInFlight.compareAndSet(false, true)) return
+        syncPspLastMs.set(now)
         val appCtx = context.applicationContext
         safSyncExecutor.execute {
-            runCatching { syncPspSavesToExternal(appCtx) }
+            try {
+                runCatching { syncPspSavesToExternal(appCtx) }
+            } finally {
+                syncPspInFlight.set(false)
+            }
         }
     }
 
@@ -600,10 +682,18 @@ object CartridgeManager {
         return ok
     }
 
-    fun syncPkVaultDbToExternalAsync(context: Context) {
+    fun syncPkVaultDbToExternalAsync(context: Context, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - syncPkVaultLastMs.get()) < MIRROR_SYNC_COOLDOWN_MS) return
+        if (!syncPkVaultInFlight.compareAndSet(false, true)) return
+        syncPkVaultLastMs.set(now)
         val appCtx = context.applicationContext
         safSyncExecutor.execute {
-            runCatching { syncPkVaultDbToExternal(appCtx) }
+            try {
+                runCatching { syncPkVaultDbToExternal(appCtx) }
+            } finally {
+                syncPkVaultInFlight.set(false)
+            }
         }
     }
 
@@ -2497,93 +2587,141 @@ object CartridgeManager {
         return if (str != null) Uri.parse(str) else getMasterFolderUri(context)
     }
 
+    internal val IGNORED_SCAN_DIRS = setOf(
+        "saves", "states", "savestates", "shaders", "covers",
+        "bios", "firmware", "system", "cache", "temp", "tmp",
+        "logs", "log", "screenshots", "cheats", "pkvault",
+        "android", "lost.dir"
+    )
+
+    private data class FastSafEntry(
+        val docId: String,
+        val uri: Uri,
+        val name: String,
+        val isDirectory: Boolean,
+        val size: Long
+    )
+
+    private fun listSafChildrenFast(context: Context, treeUri: Uri, parentDocId: String): List<FastSafEntry>? {
+        val childrenUri = try {
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        } catch (_: Throwable) {
+            return null
+        }
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+        return try {
+            val out = mutableListOf<FastSafEntry>()
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                while (cursor.moveToNext()) {
+                    val docId = if (idIdx >= 0 && !cursor.isNull(idIdx)) cursor.getString(idIdx) else continue
+                    val name = if (nameIdx >= 0 && !cursor.isNull(nameIdx)) cursor.getString(nameIdx) else continue
+                    val mime = if (mimeIdx >= 0 && !cursor.isNull(mimeIdx)) cursor.getString(mimeIdx) else ""
+                    val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else -1L
+                    val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    out.add(FastSafEntry(docId, docUri, name, isDir, size))
+                }
+            }
+            out
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     fun scanMasterFolderForRoms(context: Context, masterUri: Uri): List<GameCartridge> {
         val list = mutableListOf<GameCartridge>()
         val savedGames = getSavedGames(context)
         val savedByUri = savedGames.associateBy { it.uriString }
         val savedByClean = savedGames.associateBy { "${it.console.id}_${sanitizeKey(it.title)}" }
+        val is3dsSupported = com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(context)
 
         val extMap = mutableMapOf<String, ConsoleType>()
         for (c in ConsoleType.entries) {
+            if (c == ConsoleType.N3DS && !is3dsSupported) continue
             for (ext in c.extensions) {
                 extMap[ext.lowercase()] = c
             }
         }
 
-        try {
-            val rootDoc = DocumentFile.fromTreeUri(context, masterUri) ?: return emptyList()
-
-            fun scanDir(dir: DocumentFile, depth: Int) {
-                if (depth > 5) return
-                val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
-                for (f in children) {
-                    if (f.isDirectory) {
-                        val dName = f.name?.lowercase()?.trim() ?: ""
-                        if (dName == "saves" || dName.startsWith(".")) continue
-                        if (dName == "bios" || dName == "firmware" || dName == "system") continue
-                        scanDir(f, depth + 1)
-                    } else {
-                        val name = f.name ?: continue
-                        val lower = name.lowercase().trim()
-                        val matchedConsole = if (lower.endsWith(".zip") || lower.endsWith(".7z")) {
-                            detectZipConsole(context, f.uri) ?: continue
-                        } else if (lower.endsWith(".chd") && (dir.name?.lowercase()?.contains("psp") == true)) {
-                            ConsoleType.PSP
-                        } else {
-                            extMap.entries.firstOrNull { lower.endsWith(it.key) }?.value ?: continue
-                        }
-
-                        if (matchedConsole == ConsoleType.N3DS &&
-                            !com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(context)
-                        ) {
-                            continue
-                        }
-
-                        // Filtro inteligente para excluir BIOS, firmwares, audio tracks y archivos que no son PSX
-                        if (matchedConsole == ConsoleType.PSX && !isValidPsxRomFile(f, name, lower)) {
-                            continue
-                        }
-                        if (matchedConsole == ConsoleType.PSP && lower.endsWith(".pbp")) {
-                            val sz = try { f.length() } catch (_: Exception) { -1L }
-                            if (lower.contains("update") || (sz in 1 until (2 * 1024 * 1024L))) continue
-                        }
-
-                        val cleanTitle = name.substringBeforeLast(".")
-                            .replace("_", " ")
-                            .replace(Regex("\\[.*?\\]|\\(.*?\\)"), "")
-                            .trim()
-
-                        val uriStr = f.uri.toString()
-                        val sanitized = sanitizeKey(cleanTitle)
-
-                        val known = savedByUri[uriStr] ?: savedByClean["${matchedConsole.id}_$sanitized"]
-                        val titleCrc = (cleanTitle.hashCode().toLong() and 0xFFFFFFFFL)
-                        val crc = if (matchedConsole == ConsoleType.PSX || matchedConsole == ConsoleType.PSP || matchedConsole == ConsoleType.N3DS) titleCrc else (known?.crc32 ?: titleCrc)
-
-                        if (matchedConsole == ConsoleType.NDS) {
-                            val prefs = getPrefs(context)
-                            val v = prefs.getInt("nds_cover_version_${crc}", 0)
-                            val existing = findCoverFile(context, crc, cleanTitle)
-                            if (existing == null || v < 3) {
-                                val icon = extractNdsIcon(context, f.uri)
-                                if (icon != null) {
-                                    val cover = createNdsCartridgeCover(icon, cleanTitle)
-                                    saveCoverBitmap(context, crc, cleanTitle, cover)
-                                    prefs.edit().putInt("nds_cover_version_${crc}", 3).commit()
-                                    cover.recycle()
-                                    icon.recycle()
-                                }
-                            }
-                        } else if (matchedConsole == ConsoleType.PSP || matchedConsole == ConsoleType.N3DS) {
-                            tryAutoExtractEmbeddedCover(context, matchedConsole, f.uri, name, crc, cleanTitle)
-                        }
-
-                        list.add(GameCartridge(uriStr, cleanTitle, crc, matchedConsole))
-                    }
-                }
+        fun processEntry(entryUri: Uri, name: String, size: Long, parentDirLower: String) {
+            val lower = name.lowercase().trim()
+            val uriStr = entryUri.toString()
+            val isArchive = lower.endsWith(".zip") || lower.endsWith(".7z")
+            val matchedConsole = if (isArchive) {
+                // Reutilizar consola de archivos comprimidos ya indexados (evita reabrir cientos de ZIPs)
+                savedByUri[uriStr]?.console ?: detectZipConsole(context, entryUri) ?: return
+            } else if (lower.endsWith(".chd") && parentDirLower.contains("psp")) {
+                ConsoleType.PSP
+            } else {
+                extMap.entries.firstOrNull { lower.endsWith(it.key) }?.value ?: return
             }
 
-            scanDir(rootDoc, 0)
+            if (matchedConsole == ConsoleType.N3DS && !is3dsSupported) return
+            if (matchedConsole == ConsoleType.PSX && !isValidPsxRomFile(size, name, lower)) return
+            if (matchedConsole == ConsoleType.PSP && lower.endsWith(".pbp")) {
+                if (lower.contains("update") || (size in 1 until (2 * 1024 * 1024L))) return
+            }
+
+            val cleanTitle = name.substringBeforeLast(".")
+                .replace("_", " ")
+                .replace(Regex("\\[.*?\\]|\\(.*?\\)"), "")
+                .trim()
+
+            val sanitized = sanitizeKey(cleanTitle)
+            val known = savedByUri[uriStr] ?: savedByClean["${matchedConsole.id}_$sanitized"]
+            val titleCrc = (cleanTitle.hashCode().toLong() and 0xFFFFFFFFL)
+            val crc = if (matchedConsole == ConsoleType.PSX || matchedConsole == ConsoleType.PSP || matchedConsole == ConsoleType.N3DS) titleCrc else (known?.crc32 ?: titleCrc)
+
+            // Iconos embebidos (NDS/PSP/3DS) se extraen perezosamente en segundo plano al abrir la Biblioteca
+            list.add(GameCartridge(uriStr, cleanTitle, crc, matchedConsole))
+        }
+
+        try {
+            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(masterUri) }.getOrNull()
+            if (rootDocId != null) {
+                fun scanFast(parentDocId: String, parentDirLower: String, depth: Int) {
+                    if (depth > 5) return
+                    val children = listSafChildrenFast(context, masterUri, parentDocId) ?: return
+                    for (entry in children) {
+                        val lowerName = entry.name.lowercase().trim()
+                        if (entry.isDirectory) {
+                            if (lowerName.startsWith(".") || lowerName in IGNORED_SCAN_DIRS) continue
+                            scanFast(entry.docId, lowerName, depth + 1)
+                        } else {
+                            processEntry(entry.uri, entry.name, entry.size, parentDirLower)
+                        }
+                    }
+                }
+                scanFast(rootDocId, "", 0)
+            } else {
+                val rootDoc = DocumentFile.fromTreeUri(context, masterUri) ?: return emptyList()
+                fun scanFallback(dir: DocumentFile, depth: Int) {
+                    if (depth > 5) return
+                    val dirLower = dir.name?.lowercase()?.trim() ?: ""
+                    val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
+                    for (f in children) {
+                        val name = f.name ?: continue
+                        val lower = name.lowercase().trim()
+                        if (f.isDirectory) {
+                            if (lower.startsWith(".") || lower in IGNORED_SCAN_DIRS) continue
+                            scanFallback(f, depth + 1)
+                        } else {
+                            val sz = try { f.length() } catch (_: Exception) { -1L }
+                            processEntry(f.uri, name, sz, dirLower)
+                        }
+                    }
+                }
+                scanFallback(rootDoc, 0)
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -2600,69 +2738,67 @@ object CartridgeManager {
         val savedGames = getSavedGames(context).filter { it.console == console }
         val savedByUri = savedGames.associateBy { it.uriString }
         val savedByClean = savedGames.associateBy { sanitizeKey(it.title) }
+        val allowedExts = console.extensions
+
+        fun processEntry(entryUri: Uri, name: String, size: Long) {
+            val lower = name.lowercase().trim()
+            if (!(allowedExts.any { lower.endsWith(it) } || (console == ConsoleType.PSP && lower.endsWith(".chd")))) {
+                return
+            }
+            if (console == ConsoleType.PSX && !isValidPsxRomFile(size, name, lower)) return
+            if (console == ConsoleType.PSP && lower.endsWith(".pbp")) {
+                if (lower.contains("update") || (size in 1 until (2 * 1024 * 1024L))) return
+            }
+            val cleanTitle = name.substringBeforeLast(".")
+                .replace("_", " ")
+                .replace(Regex("\\[.*?\\]|\\(.*?\\)"), "")
+                .trim()
+
+            val uriStr = entryUri.toString()
+            val sanitized = sanitizeKey(cleanTitle)
+            val known = savedByUri[uriStr] ?: savedByClean[sanitized]
+            val titleCrc = (cleanTitle.hashCode().toLong() and 0xFFFFFFFFL)
+            // En PSX/PSP/3DS forzar CRC derivado del título para prevenir colisiones del archivo temporal
+            val crc = if (console == ConsoleType.PSX || console == ConsoleType.PSP || console == ConsoleType.N3DS) titleCrc else (known?.crc32 ?: titleCrc)
+            list.add(GameCartridge(uriStr, cleanTitle, crc, console))
+        }
 
         try {
-            val rootDoc = DocumentFile.fromTreeUri(context, folderUri) ?: return emptyList()
-            val allowedExts = console.extensions
-
-            fun scanDir(dir: DocumentFile, depth: Int) {
-                if (depth > 5) return
-                val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
-                for (f in children) {
-                    if (f.isDirectory) {
-                        val dName = f.name?.lowercase()?.trim() ?: ""
-                        if (dName == "saves" || dName.startsWith(".")) continue
-                        if (dName == "bios" || dName == "firmware" || dName == "system") continue
-                        scanDir(f, depth + 1)
-                    } else {
-                        val name = f.name ?: continue
-                        val lower = name.lowercase().trim()
-                        if (allowedExts.any { lower.endsWith(it) } || (console == ConsoleType.PSP && lower.endsWith(".chd"))) {
-                            if (console == ConsoleType.PSX && !isValidPsxRomFile(f, name, lower)) {
-                                continue
-                            }
-                            if (console == ConsoleType.PSP && lower.endsWith(".pbp")) {
-                                val sz = try { f.length() } catch (_: Exception) { -1L }
-                                if (lower.contains("update") || (sz in 1 until (2 * 1024 * 1024L))) continue
-                            }
-                            val cleanTitle = name.substringBeforeLast(".")
-                                .replace("_", " ")
-                                .replace(Regex("\\[.*?\\]|\\(.*?\\)"), "")
-                                .trim()
-
-                            val uriStr = f.uri.toString()
-                            val sanitized = sanitizeKey(cleanTitle)
-
-                            val known = savedByUri[uriStr] ?: savedByClean[sanitized]
-                            val titleCrc = (cleanTitle.hashCode().toLong() and 0xFFFFFFFFL)
-                            // En PSX/PSP forzar CRC derivado del título para prevenir colisiones del archivo temporal
-                            val crc = if (console == ConsoleType.PSX || console == ConsoleType.PSP || console == ConsoleType.N3DS) titleCrc else (known?.crc32 ?: titleCrc)
-
-                            if (console == ConsoleType.NDS) {
-                                val prefs = getPrefs(context)
-                                val v = prefs.getInt("nds_cover_version_${crc}", 0)
-                                val existing = findCoverFile(context, crc, cleanTitle)
-                                if (existing == null || v < 3) {
-                                    val icon = extractNdsIcon(context, f.uri)
-                                    if (icon != null) {
-                                        val cover = createNdsCartridgeCover(icon, cleanTitle)
-                                        saveCoverBitmap(context, crc, cleanTitle, cover)
-                                        prefs.edit().putInt("nds_cover_version_${crc}", 3).commit()
-                                        cover.recycle()
-                                        icon.recycle()
-                                    }
-                                }
-                            } else if (console == ConsoleType.PSP || console == ConsoleType.N3DS) {
-                                tryAutoExtractEmbeddedCover(context, console, f.uri, name, crc, cleanTitle)
-                            }
-
-                            list.add(GameCartridge(uriStr, cleanTitle, crc, console))
+            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(folderUri) }.getOrNull()
+            if (rootDocId != null) {
+                fun scanFast(parentDocId: String, depth: Int) {
+                    if (depth > 5) return
+                    val children = listSafChildrenFast(context, folderUri, parentDocId) ?: return
+                    for (entry in children) {
+                        val lowerName = entry.name.lowercase().trim()
+                        if (entry.isDirectory) {
+                            if (lowerName.startsWith(".") || lowerName in IGNORED_SCAN_DIRS) continue
+                            scanFast(entry.docId, depth + 1)
+                        } else {
+                            processEntry(entry.uri, entry.name, entry.size)
                         }
                     }
                 }
+                scanFast(rootDocId, 0)
+            } else {
+                val rootDoc = DocumentFile.fromTreeUri(context, folderUri) ?: return emptyList()
+                fun scanFallback(dir: DocumentFile, depth: Int) {
+                    if (depth > 5) return
+                    val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
+                    for (f in children) {
+                        val name = f.name ?: continue
+                        val lower = name.lowercase().trim()
+                        if (f.isDirectory) {
+                            if (lower.startsWith(".") || lower in IGNORED_SCAN_DIRS) continue
+                            scanFallback(f, depth + 1)
+                        } else {
+                            val sz = try { f.length() } catch (_: Exception) { -1L }
+                            processEntry(f.uri, name, sz)
+                        }
+                    }
+                }
+                scanFallback(rootDoc, 0)
             }
-
-            scanDir(rootDoc, 0)
         } catch (e: Exception) {
             e.printStackTrace()
         }

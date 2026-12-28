@@ -241,6 +241,90 @@ object PkRomIconRenderer {
         canvas.drawPath(path, strokePaint)
     }
 
+    private val attemptedActiveUris = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * Extrae sprites ÚNICAMENTE desde la ROM actualmente abierta por el usuario,
+     * evitando escanear toda la biblioteca al abrir PK-Vault.
+     */
+    fun triggerActiveGameExtraction(
+        context: Context,
+        console: ConsoleType?,
+        romUri: Uri?,
+        romTitle: String?
+    ) {
+        if (console == null || romUri == null) return
+        if (console != ConsoleType.N3DS && console != ConsoleType.NDS && console != ConsoleType.GBA) return
+        ensureCleanCache(context)
+        if (isExtractionRunning) return
+
+        val spritesDir = File(context.cacheDir, "pkvault_sprites").apply { if (!exists()) mkdirs() }
+        val alreadyComplete = when (console) {
+            ConsoleType.N3DS -> File(spritesDir, "mon_807.png").exists()
+            ConsoleType.NDS -> File(spritesDir, "mon_649.png").exists() && File(spritesDir, "mon_493.png").exists()
+            ConsoleType.GBA -> File(spritesDir, "mon_386.png").exists() && File(spritesDir, "mon_1.png").exists()
+            else -> true
+        }
+        if (alreadyComplete) return
+
+        val uriKey = "${console.id}:$romUri"
+        if (!attemptedActiveUris.add(uriKey)) return
+
+        isExtractionRunning = true
+        val appContext = context.applicationContext
+        Thread({
+            try {
+                var extractedAny = false
+                when (console) {
+                    ConsoleType.N3DS -> {
+                        val cachedCia = com.retrosnes.emulator.core.AzaharRfEngine.getCachedCiaAppPath(appContext, romUri)
+                        val res = try {
+                            Pk3dsIconExtractor.extractFromUriOrFile(appContext, romUri, cachedCia, spritesDir)
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "Active 3DS icon extraction failed for $romTitle: ${t.message}")
+                            null
+                        }
+                        if (res != null && res.savedCount > 0) {
+                            extractedAny = true
+                            Log.i(TAG, "Extracted ${res.savedCount} 3DS icons (${res.totalPresent}/${res.maxDex}) from active game $romTitle")
+                        }
+                    }
+                    ConsoleType.NDS -> {
+                        val res = runCatching { extractSpritesFromNdsUri(appContext, romUri, spritesDir) }.getOrNull()
+                        if (res != null && res.first > 0) {
+                            extractedAny = true
+                            Log.i(TAG, "Extracted ${res.first} NDS icons (1..${res.second}) from active game $romTitle")
+                        }
+                    }
+                    ConsoleType.GBA -> {
+                        val bytes = readBytesFromUriOrFile(appContext, romUri)
+                        if (bytes != null) {
+                            val (romBytes, _) = extractRomBytes(bytes, romTitle ?: "game.gba")
+                            if (romBytes.size >= 0x400000 && isLikelyGbaRom(romBytes)) {
+                                val count = extractSpritesFromGbaRom(appContext, romBytes)
+                                if (count > 0) {
+                                    extractedAny = true
+                                    Log.i(TAG, "Extracted $count GBA icons from active game $romTitle")
+                                }
+                            }
+                        }
+                    }
+                    else -> {}
+                }
+                if (extractedAny) {
+                    memoryCache.evictAll()
+                    Handler(Looper.getMainLooper()).post {
+                        onSpritesExtractedListener?.invoke()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error during active-game PK-Vault sprite extraction: ${e.message}")
+            } finally {
+                isExtractionRunning = false
+            }
+        }, "PKVault-ActiveSpriteExtractor").start()
+    }
+
     fun triggerBackgroundExtraction(context: Context) {
         ensureCleanCache(context)
         if (isExtractionRunning || hasAttemptedExtractionThisSession) return
