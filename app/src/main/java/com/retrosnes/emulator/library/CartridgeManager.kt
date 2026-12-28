@@ -1430,7 +1430,88 @@ object CartridgeManager {
         }
     }
 
+    private fun decodeNdsBannerIcon(bannerData: ByteArray): Bitmap? {
+        if (bannerData.size < 32 + 512 + 32) return null
+        val iconDataOffset = 32
+        val paletteOffset = 32 + 512
+
+        val palette = IntArray(16)
+        for (i in 0 until 16) {
+            val cLo = bannerData[paletteOffset + i * 2].toInt() and 0xFF
+            val cHi = bannerData[paletteOffset + i * 2 + 1].toInt() and 0xFF
+            val raw = cLo or (cHi shl 8)
+            if (i == 0) {
+                palette[0] = Color.TRANSPARENT
+            } else {
+                val r5 = raw and 0x1F
+                val g5 = (raw shr 5) and 0x1F
+                val b5 = (raw shr 10) and 0x1F
+                palette[i] = Color.rgb((r5 * 255) / 31, (g5 * 255) / 31, (b5 * 255) / 31)
+            }
+        }
+
+        val pixels = IntArray(32 * 32)
+        for (tileY in 0 until 4) {
+            for (tileX in 0 until 4) {
+                val tileIndex = tileY * 4 + tileX
+                val tileBase = iconDataOffset + tileIndex * 32
+                for (row in 0 until 8) {
+                    val py = tileY * 8 + row
+                    for (col in 0 until 4) {
+                        val byteVal = bannerData[tileBase + row * 4 + col].toInt() and 0xFF
+                        val pxLeft = tileX * 8 + col * 2
+                        val p0 = byteVal and 0x0F
+                        val p1 = (byteVal shr 4) and 0x0F
+                        pixels[py * 32 + pxLeft] = palette[p0]
+                        pixels[py * 32 + pxLeft + 1] = palette[p1]
+                    }
+                }
+            }
+        }
+
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, 32, 0, 0, 32, 32)
+        return bitmap
+    }
+
     fun extractNdsIcon(context: Context, uri: Uri): Bitmap? {
+        // Fast random-access seek via FileChannel (avoids reading megabytes sequentially via SAF skip)
+        try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                java.io.FileInputStream(pfd.fileDescriptor).channel.use { ch ->
+                    val fileSize = ch.size()
+                    if (fileSize <= 512L + 576L) return null
+                    val hdrBuf = java.nio.ByteBuffer.allocate(512)
+                    var read = 0
+                    ch.position(0L)
+                    while (read < 512) {
+                        val n = ch.read(hdrBuf)
+                        if (n <= 0) return null
+                        read += n
+                    }
+                    val header = hdrBuf.array()
+                    val b0 = header[0x68].toInt() and 0xFF
+                    val b1 = header[0x69].toInt() and 0xFF
+                    val b2 = header[0x6A].toInt() and 0xFF
+                    val b3 = header[0x6B].toInt() and 0xFF
+                    val bannerOffset = (b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)).toLong() and 0xFFFFFFFFL
+                    if (bannerOffset <= 512L || bannerOffset + 576L > fileSize) return null
+
+                    ch.position(bannerOffset)
+                    val bannerBuf = java.nio.ByteBuffer.allocate(576)
+                    var bRead = 0
+                    while (bRead < 576) {
+                        val n = ch.read(bannerBuf)
+                        if (n <= 0) return null
+                        bRead += n
+                    }
+                    return decodeNdsBannerIcon(bannerBuf.array())
+                }
+            }
+        } catch (_: Throwable) {
+            // Fall through to stream fallback
+        }
+
         return try {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 extractNdsIcon(stream)
@@ -1482,46 +1563,7 @@ object CartridgeManager {
             }
             if (totalBannerRead < bannerData.size) return null
 
-            val iconDataOffset = 32
-            val paletteOffset = 32 + 512
-
-            val palette = IntArray(16)
-            for (i in 0 until 16) {
-                val cLo = bannerData[paletteOffset + i * 2].toInt() and 0xFF
-                val cHi = bannerData[paletteOffset + i * 2 + 1].toInt() and 0xFF
-                val raw = cLo or (cHi shl 8)
-                if (i == 0) {
-                    palette[0] = Color.TRANSPARENT
-                } else {
-                    val r5 = raw and 0x1F
-                    val g5 = (raw shr 5) and 0x1F
-                    val b5 = (raw shr 10) and 0x1F
-                    palette[i] = Color.rgb((r5 * 255) / 31, (g5 * 255) / 31, (b5 * 255) / 31)
-                }
-            }
-
-            val pixels = IntArray(32 * 32)
-            for (tileY in 0 until 4) {
-                for (tileX in 0 until 4) {
-                    val tileIndex = tileY * 4 + tileX
-                    val tileBase = iconDataOffset + tileIndex * 32
-                    for (row in 0 until 8) {
-                        val py = tileY * 8 + row
-                        for (col in 0 until 4) {
-                            val byteVal = bannerData[tileBase + row * 4 + col].toInt() and 0xFF
-                            val pxLeft = tileX * 8 + col * 2
-                            val p0 = byteVal and 0x0F
-                            val p1 = (byteVal shr 4) and 0x0F
-                            pixels[py * 32 + pxLeft] = palette[p0]
-                            pixels[py * 32 + pxLeft + 1] = palette[p1]
-                        }
-                    }
-                }
-            }
-
-            val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
-            bitmap.setPixels(pixels, 0, 32, 0, 0, 32, 32)
-            bitmap
+            decodeNdsBannerIcon(bannerData)
         } catch (e: Exception) {
             e.printStackTrace()
             null

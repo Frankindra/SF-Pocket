@@ -918,6 +918,16 @@ private fun GameCartridgeCard(
         }
         val loaded = withContext(Dispatchers.IO) {
             try {
+                if (game.console == ConsoleType.NDS ||
+                    game.console == ConsoleType.PSP ||
+                    game.console == ConsoleType.N3DS
+                ) {
+                    val uri = android.net.Uri.parse(game.uriString)
+                    val hintName = uri.lastPathSegment?.substringAfterLast('/') ?: game.title
+                    CartridgeManager.tryAutoExtractEmbeddedCover(
+                        context, game.console, uri, hintName, game.crc32, game.title
+                    )
+                }
                 CartridgeManager.getCartridgeBitmap(context, game.crc32, game.title, game.console, 280)
             } catch (_: Throwable) {
                 null

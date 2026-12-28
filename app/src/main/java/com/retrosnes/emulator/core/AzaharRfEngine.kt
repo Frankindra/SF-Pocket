@@ -371,7 +371,6 @@ object AzaharRfEngine {
             "config", "sdmc", "nand", "states", "shaders", "log", "gpu/vk_file_redirect"
         )
         subDirs.forEach { File(root, it).mkdirs() }
-        runCatching { com.retrosnes.emulator.library.CartridgeManager.restore3dsSavesFromExternal(app) }
 
         NativeLibrary.userDirPath = root.absolutePath
         if (!initialized) {

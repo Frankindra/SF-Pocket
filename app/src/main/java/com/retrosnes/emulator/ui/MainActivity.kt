@@ -4989,50 +4989,6 @@ class MainActivity : AppCompatActivity() {
                 composeState.games = loaded
                 composeState.isScanning = false
             }
-
-            // Lazily auto-extract embedded icons for existing NDS / 3DS / PSP games missing covers (or outdated PSP square covers)
-            val libPrefs = getSharedPreferences("retro_shelf_prefs", Context.MODE_PRIVATE)
-            val needsIcons = loaded.filter {
-                if (it.isSpacer) return@filter false
-                when (it.console) {
-                    ConsoleType.NDS, ConsoleType.N3DS -> !CartridgeManager.hasCover(this@MainActivity, it.crc32, it.title)
-                    ConsoleType.PSP -> !CartridgeManager.hasCover(this@MainActivity, it.crc32, it.title) ||
-                        libPrefs.getInt("psp_cover_version_${it.crc32}", 0) < 2
-                    else -> false
-                }
-            }
-            if (needsIcons.isNotEmpty()) {
-                var pendingBatch = 0
-                for (g in needsIcons) {
-                    if (isFinishing || isDestroyed) break
-                    val extracted = runCatching {
-                        CartridgeManager.tryAutoExtractEmbeddedCover(
-                            this@MainActivity,
-                            g.console,
-                            Uri.parse(g.uriString),
-                            getFileNameFromUri(Uri.parse(g.uriString)),
-                            g.crc32,
-                            g.title
-                        )
-                    }.getOrDefault(false)
-                    if (extracted) {
-                        pendingBatch++
-                        if (pendingBatch >= 4) {
-                            pendingBatch = 0
-                            runOnUiThread {
-                                CartridgeManager.clearCache()
-                                composeState.coverCacheVersion++
-                            }
-                        }
-                    }
-                }
-                if (pendingBatch > 0) {
-                    runOnUiThread {
-                        CartridgeManager.clearCache()
-                        composeState.coverCacheVersion++
-                    }
-                }
-            }
         }.start()
     }
 
