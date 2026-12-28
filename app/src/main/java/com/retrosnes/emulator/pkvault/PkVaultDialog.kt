@@ -156,6 +156,10 @@ class PkVaultDialog(
             if (isCartridgeDirty) {
                 saveChangesToCartridge()
             }
+            CartridgeManager.syncPkVaultDbToExternalAsync(context)
+            if (selectedCartridge?.console == ConsoleType.N3DS || activeConsole == ConsoleType.N3DS) {
+                CartridgeManager.sync3dsSavesToExternalAsync(context)
+            }
             onDismiss?.invoke()
         }
 
@@ -487,7 +491,7 @@ class PkVaultDialog(
         }
 
         if (cartridgeList.isEmpty()) {
-            txtStatusFeedback.text = "No se detectaron partidas compatibles de GB / GBC / GBA / NDS / 3DS."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("No compatible GB / GBC / GBA / NDS / 3DS saves detected.", "No se detectaron partidas compatibles de GB / GBC / GBA / NDS / 3DS.")
             return
         }
 
@@ -580,9 +584,9 @@ class PkVaultDialog(
 
         val customBoxName = PkSaveEngine.getBoxName(bytes, currentSaveGen, boxIndex)
         txtGameBoxTitle.text = if (customBoxName.isNotBlank()) {
-            "JUEGO: CAJA ${boxIndex + 1} ($customBoxName)"
+            com.retrosnes.emulator.ui.AppLanguageManager.tr("GAME: BOX ${boxIndex + 1} ($customBoxName)", "JUEGO: CAJA ${boxIndex + 1} ($customBoxName)")
         } else {
-            "JUEGO: CAJA ${boxIndex + 1}"
+            com.retrosnes.emulator.ui.AppLanguageManager.tr("GAME: BOX ${boxIndex + 1}", "JUEGO: CAJA ${boxIndex + 1}")
         }
 
         val monsters = when (currentSaveGen) {
@@ -625,7 +629,7 @@ class PkVaultDialog(
 
     private fun loadVaultBox(boxIndex: Int) {
         currentVaultBoxIndex = boxIndex.coerceIn(0, 9)
-        txtVaultBoxTitle.text = "BÓVEDA: CAJA ${currentVaultBoxIndex + 1}"
+        txtVaultBoxTitle.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("VAULT: BOX ${currentVaultBoxIndex + 1}", "BÓVEDA: CAJA ${currentVaultBoxIndex + 1}")
 
         val map = db.getMonstersInBox(currentVaultBoxIndex)
         for (i in 0 until 30) {
@@ -665,12 +669,12 @@ class PkVaultDialog(
             val mon = getCurrentSelectedMonster()
             if (isEditorUnlocked) {
                 txtStatusFeedback.text = if (mon != null) {
-                    "Modo Editor DESBLOQUEADO para ${mon.displayName}. Toca cualquier ataque o atributo."
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("Editor Mode UNLOCKED for ${mon.displayName}. Tap any move or attribute.", "Modo Editor DESBLOQUEADO para ${mon.displayName}. Toca cualquier ataque o atributo.")
                 } else {
-                    "Modo Editor DESBLOQUEADO. Selecciona un Pokémon para editar sus atributos o ataques."
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("Editor Mode UNLOCKED. Select a Pokémon to edit its attributes or moves.", "Modo Editor DESBLOQUEADO. Selecciona un Pokémon para editar sus atributos o ataques.")
                 }
             } else {
-                txtStatusFeedback.text = "Modo Editor BLOQUEADO (Protección contra cambios accidentales)."
+                txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Editor Mode LOCKED (Protection against accidental edits).", "Modo Editor BLOQUEADO (Protección contra cambios accidentales).")
             }
         }
 
@@ -688,7 +692,7 @@ class PkVaultDialog(
                 vaultAdapter.notifyDataSetChanged()
             }
             inspectMonster(mon)
-            txtStatusFeedback.text = "${mon.displayName} auto-ajustado a parámetros 100% legales."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName} auto-adjusted to 100% legal parameters.", "${mon.displayName} auto-ajustado a parámetros 100% legales.")
         }
 
         // 4 Slots de Ataques (Al tocar con el candado abierto abre el Selector de Ataques Ordenado con Semáforo)
@@ -696,11 +700,11 @@ class PkVaultDialog(
             btnMoveSlots[slotIdx].setOnClickListener {
                 val mon = getCurrentSelectedMonster()
                 if (mon == null) {
-                    txtStatusFeedback.text = "Selecciona primero un Pokémon de una caja."
+                    txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Select a Pokémon from a box first.", "Selecciona primero un Pokémon de una caja.")
                     return@setOnClickListener
                 }
                 if (!isEditorUnlocked) {
-                    txtStatusFeedback.text = "Toca el CANDADO [BLOQUEADO] arriba a la derecha para habilitar la edición de ataques."
+                    txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Tap the [LOCKED] padlock at the top right to enable move editing.", "Toca el CANDADO [BLOQUEADO] arriba a la derecha para habilitar la edición de ataques.")
                     return@setOnClickListener
                 }
                 showMoveSelectorDialog(mon, slotIdx)
@@ -727,7 +731,7 @@ class PkVaultDialog(
                 mon.ivSpdDef = 21
             }
             persistCurrentSelectedMonsterModification(mon)
-            txtStatusFeedback.text = "${mon.displayName}: Estado Variocolor (Shiny) = ${if (mon.isShiny) "SÍ" else "NO"}."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName}: Shiny = ${if (mon.isShiny) "YES" else "NO"}.", "${mon.displayName}: Estado Variocolor (Shiny) = ${if (mon.isShiny) "SÍ" else "NO"}.")
         }
 
         // Selector de Naturaleza
@@ -762,7 +766,7 @@ class PkVaultDialog(
             mon.ivSpa = 31
             mon.ivSpdDef = 31
             persistCurrentSelectedMonsterModification(mon)
-            txtStatusFeedback.text = "${mon.displayName}: Todos los IVs ajustados a 31 (Máximo Legal)."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName}: All IVs set to 31 (Legal Max).", "${mon.displayName}: Todos los IVs ajustados a 31 (Máximo Legal).")
         }
 
         view.findViewById<View>(R.id.btnEditCustomIvs).setOnClickListener {
@@ -792,14 +796,14 @@ class PkVaultDialog(
                 val fixed = allowed.first()
                 mon.gender = fixed
                 persistCurrentSelectedMonsterModification(mon)
-                txtStatusFeedback.text = "${mon.displayName}: género fijo por especie (${formatGenderLabel(fixed)})."
+                txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName}: fixed species gender (${formatGenderLabel(fixed)}).", "${mon.displayName}: género fijo por especie (${formatGenderLabel(fixed)}).")
                 return@setOnClickListener
             }
             val curIdx = allowed.indexOf(mon.gender)
             val next = allowed[(curIdx + 1) % allowed.size]
             mon.gender = next
             persistCurrentSelectedMonsterModification(mon)
-            txtStatusFeedback.text = "${mon.displayName}: género cambiado a ${formatGenderLabel(next)}."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName}: gender changed to ${formatGenderLabel(next)}.", "${mon.displayName}: género cambiado a ${formatGenderLabel(next)}.")
         }
 
         btnEditPokerus.setOnClickListener {
@@ -893,7 +897,7 @@ class PkVaultDialog(
             layoutEditorControls.visibility = View.VISIBLE
         } else {
             imgEditLockIcon.setImageResource(R.drawable.ic_pkvault_lock_closed)
-            txtEditLockLabel.text = "BLOQUEADO"
+            txtEditLockLabel.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("LOCKED", "BLOQUEADO")
             txtEditLockLabel.setTextColor(Color.parseColor("#B0BEC5"))
             btnToggleEditLock.setBackgroundColor(Color.parseColor("#262634"))
             layoutVaultSpecialActions.visibility = View.GONE
@@ -914,7 +918,7 @@ class PkVaultDialog(
         mon.level = newLvl.coerceIn(1, 100)
         mon.exp = PkSaveEngine.getExpForLevel(mon.nationalDex, mon.level)
         persistCurrentSelectedMonsterModification(mon)
-        txtStatusFeedback.text = "${mon.displayName}: Nivel actualizado a Lv.${mon.level} (EXP: ${mon.exp})."
+        txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName}: Level updated to Lv.${mon.level} (EXP: ${mon.exp}).", "${mon.displayName}: Nivel actualizado a Lv.${mon.level} (EXP: ${mon.exp}).")
     }
 
     // -----------------------------------------------------------------------------------------
@@ -929,15 +933,15 @@ class PkVaultDialog(
             val tName = PkLegalityAndDataEngine.getTypeName(info.typeId)
             val desc = when (st) {
                 PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_NATURAL ->
-                    "Legal Natural (Aprendido por nivel o pre-evolución)"
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("Natural Legal (Learned by level-up or pre-evolution)", "Legal Natural (Aprendido por nivel o pre-evolución)")
                 PkLegalityAndDataEngine.MoveLegalityStatus.LEGAL_TM_HM ->
-                    "Legal por MT / MO / Tutor oficial"
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("Legal via official TM / HM / Tutor", "Legal por MT / MO / Tutor oficial")
                 PkLegalityAndDataEngine.MoveLegalityStatus.WARNING_HIGH_LEVEL ->
-                    "Advertencia: Lo aprende a un nivel superior a Lv.${mon.level}"
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("Warning: Learned above Lv.${mon.level}", "Advertencia: Lo aprende a un nivel superior a Lv.${mon.level}")
                 PkLegalityAndDataEngine.MoveLegalityStatus.WARNING_GEN_LOSS ->
-                    "Advertencia: No existe en Gen $targetGen (se borrará al transferir)"
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("Warning: Does not exist in Gen $targetGen (removed on transfer)", "Advertencia: No existe en Gen $targetGen (se borrará al transferir)")
                 PkLegalityAndDataEngine.MoveLegalityStatus.ILLEGAL ->
-                    "Ilegal: ${mon.speciesName} no puede aprender este movimiento"
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("Illegal: ${mon.speciesName} cannot learn this move", "Ilegal: ${mon.speciesName} no puede aprender este movimiento")
             }
             rows.add(MoveCatalogRow(info, st, tName, desc))
         }
@@ -956,7 +960,7 @@ class PkVaultDialog(
         }
 
         val titleView = TextView(context).apply {
-            text = "ELEGIR ATAQUE #${moveSlotIndex + 1} • ${mon.displayName.uppercase()} (Lv.${mon.level})"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("SELECT MOVE #${moveSlotIndex + 1} • ${mon.displayName.uppercase()} (Lv.${mon.level})", "ELEGIR ATAQUE #${moveSlotIndex + 1} • ${mon.displayName.uppercase()} (Lv.${mon.level})")
             setTextColor(Color.WHITE)
             textSize = 13f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
@@ -964,7 +968,7 @@ class PkVaultDialog(
         root.addView(titleView)
 
         val subTitle = TextView(context).apply {
-            text = "Verde = Legal Natural / MT • Amarillo = Advertencia de Nivel o Gen • Rojo = Ilegal"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Green = Legal / TM • Yellow = Level or Gen Warning • Red = Illegal", "Verde = Legal Natural / MT • Amarillo = Advertencia de Nivel o Gen • Rojo = Ilegal")
             setTextColor(Color.parseColor("#AAAAAA"))
             textSize = 9.5f
             typeface = Typeface.MONOSPACE
@@ -978,7 +982,7 @@ class PkVaultDialog(
         }
 
         val searchInput = EditText(context).apply {
-            hint = "Buscar ataque o tipo (ej. Rayo, Fuego, MT)..."
+            hint = com.retrosnes.emulator.ui.AppLanguageManager.tr("Search move or type (e.g. Thunder, Fire, TM)...", "Buscar ataque o tipo (ej. Rayo, Fuego, MT)...")
             setHintTextColor(Color.parseColor("#777788"))
             setTextColor(Color.WHITE)
             textSize = 12f
@@ -1071,9 +1075,9 @@ class PkVaultDialog(
                 val item = getItem(position) as? MoveCatalogRow
                 if (item == null) {
                     semImg.setImageResource(R.drawable.ic_pkvault_semaphore_blue)
-                    t1.text = "[VACIAR ESTE SLOT DE ATAQUE]"
+                    t1.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("[CLEAR THIS MOVE SLOT]", "[VACIAR ESTE SLOT DE ATAQUE]")
                     t1.setTextColor(Color.parseColor("#80D8FF"))
-                    t2.text = "Dejar esta ranura sin movimiento (0)"
+                    t2.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Leave this slot empty (0)", "Dejar esta ranura sin movimiento (0)")
                     row.setOnClickListener {
                         setMonsterMoveAtSlot(mon, moveSlotIndex, 0)
                         moveDlg.dismiss()
@@ -1133,7 +1137,7 @@ class PkVaultDialog(
 
         btnFilter.setOnClickListener {
             onlyLegalFilter = !onlyLegalFilter
-            btnFilter.text = if (onlyLegalFilter) "SOLO LEGALES" else "TODOS (${allCatalog.size})"
+            btnFilter.text = if (onlyLegalFilter) com.retrosnes.emulator.ui.AppLanguageManager.tr("LEGAL ONLY", "SOLO LEGALES") else com.retrosnes.emulator.ui.AppLanguageManager.tr("ALL (${allCatalog.size})", "TODOS (${allCatalog.size})")
             btnFilter.setTextColor(if (onlyLegalFilter) Color.parseColor("#00E676") else Color.parseColor("#00E5FF"))
             applyFilter()
         }
@@ -1147,7 +1151,7 @@ class PkVaultDialog(
         })
 
         val btnCancel = Button(context).apply {
-            text = "CERRAR SELECTOR"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("CLOSE SELECTOR", "CERRAR SELECTOR")
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#2E2E38"))
             typeface = Typeface.MONOSPACE
@@ -1168,8 +1172,8 @@ class PkVaultDialog(
             3 -> mon.move4 = newMoveId
         }
         persistCurrentSelectedMonsterModification(mon)
-        val moveName = if (newMoveId == 0) "Ninguno" else PkLegalityAndDataEngine.getMoveInfo(newMoveId).name
-        txtStatusFeedback.text = "${mon.displayName}: Ataque #${slotIdx + 1} cambiado a $moveName."
+        val moveName = if (newMoveId == 0) com.retrosnes.emulator.ui.AppLanguageManager.tr("None", "Ninguno") else PkLegalityAndDataEngine.getMoveInfo(newMoveId).name
+        txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName}: Move #${slotIdx + 1} changed to $moveName.", "${mon.displayName}: Ataque #${slotIdx + 1} cambiado a $moveName.")
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1182,14 +1186,14 @@ class PkVaultDialog(
         }.toTypedArray()
 
         AlertDialog.Builder(context)
-            .setTitle("Seleccionar Naturaleza • ${mon.displayName}")
+            .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Select Nature • ${mon.displayName}", "Seleccionar Naturaleza • ${mon.displayName}"))
             .setItems(natures) { _, which ->
                 mon.nature = which
                 persistCurrentSelectedMonsterModification(mon)
                 val chosenName = PkLegalityAndDataEngine.NATURE_NAMES.getOrElse(which) { "Fuerte" }
-                txtStatusFeedback.text = "${mon.displayName}: Naturaleza cambiada a $chosenName."
+                txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName}: Nature changed to $chosenName.", "${mon.displayName}: Naturaleza cambiada a $chosenName.")
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -1215,14 +1219,14 @@ class PkVaultDialog(
         }.toTypedArray()
 
         AlertDialog.Builder(context)
-            .setTitle("Equipar Objeto (${effectiveSaveGen.displayName}) • ${mon.displayName}")
+            .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Equip Item (${effectiveSaveGen.displayName}) • ${mon.displayName}", "Equipar Objeto (${effectiveSaveGen.displayName}) • ${mon.displayName}"))
             .setItems(labels) { _, which ->
                 val chosen = entries[which]
                 mon.heldItem = chosen.key
                 persistCurrentSelectedMonsterModification(mon)
-                txtStatusFeedback.text = "${mon.displayName}: Objeto equipado = ${chosen.value}."
+                txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName}: Held item = ${chosen.value}.", "${mon.displayName}: Objeto equipado = ${chosen.value}.")
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -1234,14 +1238,14 @@ class PkVaultDialog(
         }.toTypedArray()
 
         AlertDialog.Builder(context)
-            .setTitle("Poké Ball de Captura • ${mon.displayName}")
+            .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Catch Poké Ball • ${mon.displayName}", "Poké Ball de Captura • ${mon.displayName}"))
             .setItems(balls) { _, which ->
                 val chosen = entries[which]
                 mon.pokeBall = chosen.key
                 persistCurrentSelectedMonsterModification(mon)
                 txtStatusFeedback.text = "${mon.displayName}: Poké Ball = ${chosen.value}."
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -1254,7 +1258,7 @@ class PkVaultDialog(
         }
         scroll.addView(root)
 
-        val statNames = arrayOf("HP (PS)", "Ataque (ATK)", "Defensa (DEF)", "Velocidad (SPD)", "At. Esp (SPA)", "Def. Esp (SPD)")
+        val statNames = if (com.retrosnes.emulator.ui.AppLanguageManager.isSpanishActive()) arrayOf("HP (PS)", "Ataque (ATK)", "Defensa (DEF)", "Velocidad (SPD)", "At. Esp (SPA)", "Def. Esp (SPD)") else arrayOf("HP", "Attack (ATK)", "Defense (DEF)", "Speed (SPD)", "Sp. Atk (SPA)", "Sp. Def (SPD)")
         val ivValues = intArrayOf(mon.ivHp, mon.ivAtk, mon.ivDef, mon.ivSpd, mon.ivSpa, mon.ivSpdDef)
         val evValues = intArrayOf(mon.evHp, mon.evAtk, mon.evDef, mon.evSpd, mon.evSpa, mon.evSpdDef)
 
@@ -1268,7 +1272,7 @@ class PkVaultDialog(
 
         fun updateEvSumHeader() {
             val sum = evValues.sum()
-            txtTotalEvs.text = "SUMA TOTAL DE EVs: $sum / 510 MÁXIMO LEGAL"
+            txtTotalEvs.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("TOTAL EV SUM: $sum / 510 LEGAL MAX", "SUMA TOTAL DE EVs: $sum / 510 MÁXIMO LEGAL")
             txtTotalEvs.setTextColor(if (sum <= 510) Color.parseColor("#00E676") else Color.parseColor("#FF5252"))
         }
         updateEvSumHeader()
@@ -1316,7 +1320,7 @@ class PkVaultDialog(
         AlertDialog.Builder(context)
             .setTitle("Ajustar IVs (0..31) y EVs (0..255)")
             .setView(scroll)
-            .setPositiveButton("Guardar Estadísticas") { _, _ ->
+            .setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Save Stats", "Guardar Estadísticas")) { _, _ ->
                 mon.ivHp = ivValues[0]
                 mon.ivAtk = ivValues[1]
                 mon.ivDef = ivValues[2]
@@ -1332,12 +1336,12 @@ class PkVaultDialog(
                 persistCurrentSelectedMonsterModification(mon)
                 txtStatusFeedback.text = "${mon.displayName}: IVs y EVs actualizados."
             }
-            .setNeutralButton("Limpiar EVs a 0") { _, _ ->
+            .setNeutralButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Clear EVs to 0", "Limpiar EVs a 0")) { _, _ ->
                 mon.evHp = 0; mon.evAtk = 0; mon.evDef = 0; mon.evSpd = 0; mon.evSpa = 0; mon.evSpdDef = 0
                 persistCurrentSelectedMonsterModification(mon)
                 txtStatusFeedback.text = "${mon.displayName}: EVs reiniciados a 0."
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -1347,12 +1351,12 @@ class PkVaultDialog(
 
     private fun depositSelectedToVault() {
         if (!selectedIsGame || selectedSlotIndex !in 0..29) {
-            txtStatusFeedback.text = "Selecciona una criatura del cartucho para depositarla."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Select a Pokémon from the cartridge to deposit.", "Selecciona una criatura del cartucho para depositarla.")
             return
         }
         val mon = currentGameMonsters[selectedSlotIndex]
         if (mon == null) {
-            txtStatusFeedback.text = "El slot del cartucho seleccionado está vacío."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("The selected cartridge slot is empty.", "El slot del cartucho seleccionado está vacío.")
             return
         }
 
@@ -1360,7 +1364,7 @@ class PkVaultDialog(
 
         val freeSlot = currentVaultMonsters.indexOfFirst { it == null }
         if (freeSlot == -1) {
-            txtStatusFeedback.text = "La Caja ${currentVaultBoxIndex + 1} de la Bóveda está llena (máx 30)."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Vault Box ${currentVaultBoxIndex + 1} is full (max 30).", "La Caja ${currentVaultBoxIndex + 1} de la Bóveda está llena (máx 30).")
             return
         }
 
@@ -1379,20 +1383,20 @@ class PkVaultDialog(
             vaultAdapter.notifyDataSetChanged()
             inspectMonster(currentVaultMonsters[freeSlot])
 
-            txtStatusFeedback.text = "${mon.nickname} (#${mon.nationalDex}) depositado en Caja ${currentVaultBoxIndex + 1} de la Bóveda."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.nickname} (#${mon.nationalDex}) deposited in Vault Box ${currentVaultBoxIndex + 1}.", "${mon.nickname} (#${mon.nationalDex}) depositado en Caja ${currentVaultBoxIndex + 1} de la Bóveda.")
         } else {
-            txtStatusFeedback.text = "Error al guardar criatura en la Bóveda."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Failed to save Pokémon to Vault.", "Error al guardar criatura en la Bóveda.")
         }
     }
 
     private fun withdrawSelectedToGame() {
         if (selectedIsGame || selectedSlotIndex !in 0..29) {
-            txtStatusFeedback.text = "Selecciona una criatura de la Bóveda para transferirla."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Select a Pokémon from the Vault to transfer.", "Selecciona una criatura de la Bóveda para transferirla.")
             return
         }
         val mon = currentVaultMonsters[selectedSlotIndex]
         if (mon == null) {
-            txtStatusFeedback.text = "El slot de la Bóveda seleccionado está vacío."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("The selected Vault slot is empty.", "El slot de la Bóveda seleccionado está vacío.")
             return
         }
 
@@ -1404,7 +1408,7 @@ class PkVaultDialog(
             val msg = context.getString(R.string.pkv_no_save_yet, title)
             txtStatusFeedback.text = msg
             AlertDialog.Builder(context)
-                .setTitle("Partida no detectada")
+                .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Save not detected", "Partida no detectada"))
                 .setMessage(msg)
                 .setPositiveButton("Entendido", null)
                 .show()
@@ -1414,10 +1418,10 @@ class PkVaultDialog(
         // 1. Verificar filtro completo de transferencia por edición exacta (sub-versión)
         val check = PkSaveEngine.canTransferToGen(mon, currentSaveGen)
         if (!check.success || check.monster == null) {
-            txtStatusFeedback.text = check.errorMessage ?: "Incompatible con la generación de este cartucho."
+            txtStatusFeedback.text = check.errorMessage ?: com.retrosnes.emulator.ui.AppLanguageManager.tr("Incompatible with this cartridge's generation.", "Incompatible con la generación de este cartucho.")
             AlertDialog.Builder(context)
                 .setTitle("Transferencia Bloqueada (Incompatible)")
-                .setMessage(check.errorMessage ?: "Esta especie no existe en la generación del cartucho destino.")
+                .setMessage(check.errorMessage ?: com.retrosnes.emulator.ui.AppLanguageManager.tr("This species does not exist in the target cartridge's generation.", "Esta especie no existe en la generación del cartucho destino."))
                 .setPositiveButton("Entendido", null)
                 .show()
             return
@@ -1433,26 +1437,26 @@ class PkVaultDialog(
         }
 
         if (warningsList.isNotEmpty()) {
-            val msg = StringBuilder("Antes de enviar a ${mon.displayName} (#${mon.nationalDex}) a ${currentSaveGen.displayName}, ten en cuenta:\n\n")
+            val msg = StringBuilder(com.retrosnes.emulator.ui.AppLanguageManager.tr("Before sending ${mon.displayName} (#${mon.nationalDex}) to ${currentSaveGen.displayName}, note:\n\n", "Antes de enviar a ${mon.displayName} (#${mon.nationalDex}) a ${currentSaveGen.displayName}, ten en cuenta:\n\n"))
             for (w in warningsList.distinct()) {
                 msg.append("• ").append(w).append("\n")
             }
-            msg.append("\n¿Cómo deseas proceder?")
+            msg.append(com.retrosnes.emulator.ui.AppLanguageManager.tr("\nHow would you like to proceed?", "\n¿Cómo deseas proceder?"))
 
             AlertDialog.Builder(context)
-                .setTitle("Aviso de Compatibilidad y Legalidad")
+                .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Compatibility & Legality Notice", "Aviso de Compatibilidad y Legalidad"))
                 .setMessage(msg.toString())
-                .setPositiveButton("Auto-Legalizar y Enviar") { _, _ ->
+                .setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Auto-Legalize & Send", "Auto-Legalizar y Enviar")) { _, _ ->
                     PkLegalityAndDataEngine.autoFixMonsterToLegal(mon, currentSaveGen)
                     val fixedCheck = PkSaveEngine.canTransferToGen(mon, currentSaveGen)
                     if (fixedCheck.success && fixedCheck.monster != null) {
                         executeWithdrawToGameSlot(fixedCheck.monster)
                     }
                 }
-                .setNeutralButton("Enviar Adaptado") { _, _ ->
+                .setNeutralButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Send Adapted", "Enviar Adaptado")) { _, _ ->
                     executeWithdrawToGameSlot(check.monster)
                 }
-                .setNegativeButton("Cancelar", null)
+                .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar"), null)
                 .show()
             return
         }
@@ -1464,7 +1468,7 @@ class PkVaultDialog(
         val maxSlotsForGen = currentSaveGen.slotsPerBox
         val freeGameSlot = (0 until maxSlotsForGen).firstOrNull { currentGameMonsters[it] == null }
         if (freeGameSlot == null) {
-            txtStatusFeedback.text = "La Caja actual del Cartucho está llena (máx $maxSlotsForGen en ${currentSaveGen.displayName})."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("The current Cartridge Box is full (max $maxSlotsForGen in ${currentSaveGen.displayName}).", "La Caja actual del Cartucho está llena (máx $maxSlotsForGen en ${currentSaveGen.displayName}).")
             return
         }
 
@@ -1483,7 +1487,7 @@ class PkVaultDialog(
         vaultAdapter.notifyDataSetChanged()
 
         val boxLabel = txtGameBoxTitle.text.toString().removePrefix("JUEGO: ")
-        txtStatusFeedback.text = "${transferredMon.nickname} (#${transferredMon.nationalDex}) enviado a $boxLabel (Slot ${freeGameSlot + 1})."
+        txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${transferredMon.nickname} (#${transferredMon.nationalDex}) sent to $boxLabel (Slot ${freeGameSlot + 1}).", "${transferredMon.nickname} (#${transferredMon.nationalDex}) enviado a $boxLabel (Slot ${freeGameSlot + 1}).")
         inspectMonster(currentGameMonsters[freeGameSlot] ?: transferredMon)
     }
 
@@ -1493,12 +1497,12 @@ class PkVaultDialog(
 
     private fun cloneSelectedMonsterToVault() {
         if (!isEditorUnlocked) {
-            txtStatusFeedback.text = "Desbloquea el candado del Modo Editor para copiar Pokémon a la Bóveda."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Unlock the Editor Mode padlock to copy Pokémon to the Vault.", "Desbloquea el candado del Modo Editor para copiar Pokémon a la Bóveda.")
             return
         }
         val sourceMon = getCurrentSelectedMonster()
         if (sourceMon == null) {
-            txtStatusFeedback.text = "Selecciona primero un Pokémon (del cartucho o de la Bóveda) para copiarlo."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Select a Pokémon first (from cartridge or Vault) to copy it.", "Selecciona primero un Pokémon (del cartucho o de la Bóveda) para copiarlo.")
             return
         }
 
@@ -1506,7 +1510,7 @@ class PkVaultDialog(
 
         val freeSlot = currentVaultMonsters.indexOfFirst { it == null }
         if (freeSlot == -1) {
-            txtStatusFeedback.text = "La Caja ${currentVaultBoxIndex + 1} de la Bóveda está llena (máx 30). Cambia de caja en la Bóveda."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Vault Box ${currentVaultBoxIndex + 1} is full (max 30). Switch to another Vault box.", "La Caja ${currentVaultBoxIndex + 1} de la Bóveda está llena (máx 30). Cambia de caja en la Bóveda.")
             return
         }
 
@@ -1527,15 +1531,15 @@ class PkVaultDialog(
             gameAdapter.notifyDataSetChanged()
             vaultAdapter.notifyDataSetChanged()
             inspectMonster(currentVaultMonsters[freeSlot])
-            txtStatusFeedback.text = "Copia de ${cloned.displayName} (#${cloned.nationalDex}) guardada en Bóveda (Caja ${currentVaultBoxIndex + 1}, Slot ${freeSlot + 1})."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Copy of ${cloned.displayName} (#${cloned.nationalDex}) saved to Vault (Box ${currentVaultBoxIndex + 1}, Slot ${freeSlot + 1}).", "Copia de ${cloned.displayName} (#${cloned.nationalDex}) guardada en Bóveda (Caja ${currentVaultBoxIndex + 1}, Slot ${freeSlot + 1}).")
         } else {
-            txtStatusFeedback.text = "Error al guardar la copia en la Bóveda."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Failed to save copy to Vault.", "Error al guardar la copia en la Bóveda.")
         }
     }
 
     private fun showCreateMonsterInVaultDialog() {
         if (!isEditorUnlocked) {
-            txtStatusFeedback.text = "Desbloquea el candado del Modo Editor para crear Pokémon en la Bóveda."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Unlock the Editor Mode padlock to create Pokémon in the Vault.", "Desbloquea el candado del Modo Editor para crear Pokémon en la Bóveda.")
             return
         }
 
@@ -1546,7 +1550,7 @@ class PkVaultDialog(
         }
 
         if (targetSlot == -1) {
-            txtStatusFeedback.text = "La Caja ${currentVaultBoxIndex + 1} de la Bóveda no tiene espacios vacíos. Cambia a otra caja de la Bóveda."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Vault Box ${currentVaultBoxIndex + 1} has no empty slots. Switch to another Vault box.", "La Caja ${currentVaultBoxIndex + 1} de la Bóveda no tiene espacios vacíos. Cambia a otra caja de la Bóveda.")
             return
         }
 
@@ -1560,7 +1564,7 @@ class PkVaultDialog(
         }
 
         val titleView = TextView(context).apply {
-            text = "CREAR POKÉMON EN BÓVEDA (CAJA ${currentVaultBoxIndex + 1} • SLOT ${targetSlot + 1})"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("CREATE POKÉMON IN VAULT (BOX ${currentVaultBoxIndex + 1} • SLOT ${targetSlot + 1})", "CREAR POKÉMON EN BÓVEDA (CAJA ${currentVaultBoxIndex + 1} • SLOT ${targetSlot + 1})")
             setTextColor(Color.parseColor("#00E676"))
             textSize = 12.5f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
@@ -1568,7 +1572,7 @@ class PkVaultDialog(
         root.addView(titleView)
 
         val subTitle = TextView(context).apply {
-            text = "Se creará con atributos y movimientos 100% legales en la Bóveda (sin alterar tu cartucho)."
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Created with 100% legal stats and moves in the Vault (cartridge untouched).", "Se creará con atributos y movimientos 100% legales en la Bóveda (sin alterar tu cartucho).")
             setTextColor(Color.parseColor("#AAAAAA"))
             textSize = 9.5f
             typeface = Typeface.MONOSPACE
@@ -1577,7 +1581,7 @@ class PkVaultDialog(
         root.addView(subTitle)
 
         val searchInput = EditText(context).apply {
-            hint = "Buscar por nombre o # de Pokédex (ej. 25, Pikachu, Lucario, Victini)..."
+            hint = com.retrosnes.emulator.ui.AppLanguageManager.tr("Search by name or Pokédex # (e.g. 25, Pikachu, Lucario, Victini)...", "Buscar por nombre o # de Pokédex (ej. 25, Pikachu, Lucario, Victini)...")
             setHintTextColor(Color.parseColor("#777788"))
             setTextColor(Color.WHITE)
             textSize = 12f
@@ -1669,7 +1673,7 @@ class PkVaultDialog(
                 val txt1 = row.findViewById<TextView>(android.R.id.text1)
                 val txt2 = row.findViewById<TextView>(android.R.id.text2)
                 txt1.text = "#${dex.toString().padStart(3, '0')} • ${spName.uppercase()}"
-                txt2.text = "Tipo: $typeStr • Nivel Inicial Legal: Lv.$minLvl • $genOrigin"
+                txt2.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Type: $typeStr • Min Legal Lv: Lv.$minLvl • $genOrigin", "Tipo: $typeStr • Nivel Inicial Legal: Lv.$minLvl • $genOrigin")
 
                 row.setOnClickListener {
                     createLegalMonsterInVaultSlot(dex, targetSlot, maxGen)
@@ -1703,7 +1707,7 @@ class PkVaultDialog(
         })
 
         val btnCancel = Button(context).apply {
-            text = "CANCELAR"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("CANCEL", "CANCELAR")
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#2E2E38"))
             typeface = Typeface.MONOSPACE
@@ -1842,46 +1846,46 @@ class PkVaultDialog(
             gameAdapter.notifyDataSetChanged()
             vaultAdapter.notifyDataSetChanged()
             inspectMonster(currentVaultMonsters[targetSlot])
-            txtStatusFeedback.text = "$spName (#$nationalDex) Lv.$minLvl creado en Bóveda (Caja ${currentVaultBoxIndex + 1}, Slot ${targetSlot + 1})."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("$spName (#$nationalDex) Lv.$minLvl created in Vault (Box ${currentVaultBoxIndex + 1}, Slot ${targetSlot + 1}).", "$spName (#$nationalDex) Lv.$minLvl creado en Bóveda (Caja ${currentVaultBoxIndex + 1}, Slot ${targetSlot + 1}).")
         }
     }
 
     private fun deleteSelectedMonsterFromVault() {
         if (!isEditorUnlocked) {
-            txtStatusFeedback.text = "Desbloquea el candado del Modo Editor para borrar Pokémon de la Bóveda."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Unlock the Editor Mode padlock to delete Pokémon from the Vault.", "Desbloquea el candado del Modo Editor para borrar Pokémon de la Bóveda.")
             return
         }
         if (selectedIsGame) {
-            txtStatusFeedback.text = "Por seguridad solo se permite borrar Pokémon dentro de la Bóveda (selecciona una casilla de la Bóveda)."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("For safety, deletion is only allowed inside the Vault (select a Vault slot).", "Por seguridad solo se permite borrar Pokémon dentro de la Bóveda (selecciona una casilla de la Bóveda).")
             AlertDialog.Builder(context)
-                .setTitle("Protección de Cartucho")
-                .setMessage("Por seguridad de tu partida, el botón BORRAR solo elimina Pokémon alojados en la Bóveda (lado derecho).\n\nSelecciona un Pokémon de la Bóveda si deseas eliminarlo.")
+                .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cartridge Protection", "Protección de Cartucho"))
+                .setMessage(com.retrosnes.emulator.ui.AppLanguageManager.tr("To protect your save, DELETE only removes Pokémon stored in the Vault (right side).\n\nSelect a Pokémon from the Vault to delete it.", "Por seguridad de tu partida, el botón BORRAR solo elimina Pokémon alojados en la Bóveda (lado derecho).\n\nSelecciona un Pokémon de la Bóveda si deseas eliminarlo."))
                 .setPositiveButton("Entendido", null)
                 .show()
             return
         }
         if (selectedSlotIndex !in 0..29) {
-            txtStatusFeedback.text = "Selecciona un Pokémon de la Bóveda para borrarlo."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Select a Pokémon from the Vault to delete.", "Selecciona un Pokémon de la Bóveda para borrarlo.")
             return
         }
         val mon = currentVaultMonsters[selectedSlotIndex]
         if (mon == null) {
-            txtStatusFeedback.text = "La casilla seleccionada de la Bóveda ya está vacía."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("The selected Vault slot is already empty.", "La casilla seleccionada de la Bóveda ya está vacía.")
             return
         }
 
         val slotToRemove = selectedSlotIndex
         AlertDialog.Builder(context)
-            .setTitle("¿Borrar de la Bóveda?")
-            .setMessage("¿Estás seguro de que deseas eliminar a ${mon.displayName} (#${mon.nationalDex} • Lv.${mon.level}) de la Caja ${currentVaultBoxIndex + 1} de la Bóveda?")
-            .setPositiveButton("Sí, Borrar") { _, _ ->
+            .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Delete from Vault?", "¿Borrar de la Bóveda?"))
+            .setMessage(com.retrosnes.emulator.ui.AppLanguageManager.tr("Are you sure you want to delete ${mon.displayName} (#${mon.nationalDex} • Lv.${mon.level}) from Vault Box ${currentVaultBoxIndex + 1}?", "¿Estás seguro de que deseas eliminar a ${mon.displayName} (#${mon.nationalDex} • Lv.${mon.level}) de la Caja ${currentVaultBoxIndex + 1} de la Bóveda?"))
+            .setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Yes, Delete", "Sí, Borrar")) { _, _ ->
                 if (db.deleteMonster(currentVaultBoxIndex, slotToRemove)) {
                     loadVaultBox(currentVaultBoxIndex)
                     inspectMonster(null)
-                    txtStatusFeedback.text = "${mon.displayName} eliminado de la Bóveda."
+                    txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${mon.displayName} deleted from Vault.", "${mon.displayName} eliminado de la Bóveda.")
                 }
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -1894,7 +1898,7 @@ class PkVaultDialog(
         }
 
         val txtLabelNick = TextView(context).apply {
-            text = "Mote / Apodo del Pokémon (Máx $maxNickLen letras):"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Pokémon Nickname (Max $maxNickLen chars):", "Mote / Apodo del Pokémon (Máx $maxNickLen letras):")
             setTextColor(Color.WHITE)
             textSize = 12f
             typeface = Typeface.MONOSPACE
@@ -1912,7 +1916,7 @@ class PkVaultDialog(
         root.addView(editNick)
 
         val txtLabelOt = TextView(context).apply {
-            text = "\nEntrenador Original (OT) (Máx $maxOtLen letras):"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("\nOriginal Trainer (OT) (Max $maxOtLen chars):", "\nEntrenador Original (OT) (Máx $maxOtLen letras):")
             setTextColor(Color.WHITE)
             textSize = 12f
             typeface = Typeface.MONOSPACE
@@ -1930,7 +1934,7 @@ class PkVaultDialog(
         root.addView(editOt)
 
         val checkSyncCartridge = CheckBox(context).apply {
-            text = "Actualizar también como Entrenador principal del Cartucho activo"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Also update active cartridge primary trainer", "Actualizar también como Entrenador principal del Cartucho activo")
             setTextColor(Color.parseColor("#FFE082"))
             textSize = 11f
             typeface = Typeface.MONOSPACE
@@ -1940,9 +1944,9 @@ class PkVaultDialog(
         root.addView(checkSyncCartridge)
 
         AlertDialog.Builder(context)
-            .setTitle("Editar Entrenador (OT) y Apodo")
+            .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Edit Trainer (OT) & Nickname", "Editar Entrenador (OT) y Apodo"))
             .setView(root)
-            .setPositiveButton("Aplicar") { _, _ ->
+            .setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Apply", "Aplicar")) { _, _ ->
                 val newNick = editNick.text.toString().trim().take(maxNickLen)
                 val newOt = editOt.text.toString().trim().uppercase().take(maxOtLen)
                 val oldOt = mon.otName
@@ -1977,7 +1981,7 @@ class PkVaultDialog(
                 inspectMonster(mon)
                 txtStatusFeedback.text = "${mon.displayName}: Apodo='$newNick', OT='$newOt' actualizados."
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -1985,7 +1989,7 @@ class PkVaultDialog(
         val bytes = currentSaveBytes
         val cart = selectedCartridge
         if (bytes == null || cart == null) {
-            txtStatusFeedback.text = "Selecciona un cartucho compatible para sincronizar el reloj RTC."
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Select a compatible cartridge to sync the RTC clock.", "Selecciona un cartucho compatible para sincronizar el reloj RTC.")
             return
         }
 
@@ -1993,7 +1997,7 @@ class PkVaultDialog(
         val curDayOfWeek = cal.get(Calendar.DAY_OF_WEEK) // 1=Sun, 2=Mon...
         // Mapeo retro estándar: 0=Domingo, 1=Lunes, 2=Martes, 3=Miércoles, 4=Jueves, 5=Viernes, 6=Sábado
         val gbDayOfWeek = (curDayOfWeek - 1) % 7
-        val dayNames = arrayOf("Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado")
+        val dayNames = if (com.retrosnes.emulator.ui.AppLanguageManager.isSpanishActive()) arrayOf("Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado") else arrayOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
         val curH = cal.get(Calendar.HOUR_OF_DAY)
         val curM = cal.get(Calendar.MINUTE)
         val curS = cal.get(Calendar.SECOND)
@@ -2004,9 +2008,10 @@ class PkVaultDialog(
         }
 
         val txtInfo = TextView(context).apply {
-            text = "Juego detectado: ${cart.title} [${currentSaveGen.name}]\n" +
-                   "Hora actual del teléfono:\n${dayNames[gbDayOfWeek]} - ${String.format("%02d:%02d:%02d", curH, curM, curS)}\n\n" +
-                   "Esto inyectará la hora real y resolverá cualquier desfase por haber usado velocidad rápida (x2)."
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Detected game: ${cart.title} [${currentSaveGen.name}]\nCurrent phone time:\n${dayNames[gbDayOfWeek]} - ${String.format("%02d:%02d:%02d", curH, curM, curS)}\n\nThis injects the real time and fixes any drift caused by fast-forward (x2).",
+                "Juego detectado: ${cart.title} [${currentSaveGen.name}]\nHora actual del teléfono:\n${dayNames[gbDayOfWeek]} - ${String.format("%02d:%02d:%02d", curH, curM, curS)}\n\nEsto inyectará la hora real y resolverá cualquier desfase por haber usado velocidad rápida (x2)."
+            )
             setTextColor(Color.WHITE)
             textSize = 12f
             typeface = Typeface.MONOSPACE
@@ -2014,7 +2019,7 @@ class PkVaultDialog(
         root.addView(txtInfo)
 
         val checkPromptClock = CheckBox(context).apply {
-            text = "Activar confirmación de hora oficial dentro del juego (Gen 2)"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Enable in-game clock confirmation prompt (Gen 2)", "Activar confirmación de hora oficial dentro del juego (Gen 2)")
             setTextColor(Color.parseColor("#FFE082"))
             textSize = 11f
             typeface = Typeface.MONOSPACE
@@ -2024,7 +2029,7 @@ class PkVaultDialog(
         root.addView(checkPromptClock)
 
         AlertDialog.Builder(context)
-            .setTitle("⌚ Sincronizar Reloj / Día (RTC)")
+            .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("⌚ Sync Clock / Day (RTC)", "⌚ Sincronizar Reloj / Día (RTC)"))
             .setView(root)
             .setPositiveButton("Sincronizar Hora Real") { _, _ ->
                 val savePath = cart.saveFile.absolutePath
@@ -2044,17 +2049,17 @@ class PkVaultDialog(
                 if (success) {
                     isCartridgeDirty = true
                     persistSaveBytesToDiskOnly()
-                    txtStatusFeedback.text = "Reloj RTC sincronizado con éxito: ${dayNames[gbDayOfWeek]} ${String.format("%02d:%02d", curH, curM)}."
+                    txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("RTC clock synced: ${dayNames[gbDayOfWeek]} ${String.format("%02d:%02d", curH, curM)}.", "Reloj RTC sincronizado con éxito: ${dayNames[gbDayOfWeek]} ${String.format("%02d:%02d", curH, curM)}.")
                     AlertDialog.Builder(context)
                         .setTitle("Reloj Sincronizado")
-                        .setMessage("El reloj interno del juego se sincronizó con éxito a:\n\n${dayNames[gbDayOfWeek]}, ${String.format("%02d:%02d:%02d", curH, curM, curS)}\n\n(Tu partida fue guardada y respaldada en .bak de forma segura).")
+                        .setMessage(com.retrosnes.emulator.ui.AppLanguageManager.tr("In-game clock synced to:\n\n${dayNames[gbDayOfWeek]}, ${String.format("%02d:%02d:%02d", curH, curM, curS)}\n\n(Your save was safely written and backed up as .bak).", "El reloj interno del juego se sincronizó con éxito a:\n\n${dayNames[gbDayOfWeek]}, ${String.format("%02d:%02d:%02d", curH, curM, curS)}\n\n(Tu partida fue guardada y respaldada en .bak de forma segura)."))
                         .setPositiveButton("Genial", null)
                         .show()
                 } else {
-                    txtStatusFeedback.text = "No se pudo actualizar el reloj RTC del cartucho."
+                    txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Could not update cartridge RTC clock.", "No se pudo actualizar el reloj RTC del cartucho.")
                 }
             }
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar"), null)
             .show()
     }
 
@@ -2256,7 +2261,7 @@ class PkVaultDialog(
             updateRestoreBackupVisibility()
             true
         } catch (e: Exception) {
-            txtStatusFeedback.text = "Error al escribir archivo .sav: ${e.message}"
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Error writing .sav file: ${e.message}", "Error al escribir archivo .sav: ${e.message}")
             false
         }
     }
@@ -2267,14 +2272,18 @@ class PkVaultDialog(
 
         if (persistSaveBytesToDiskOnly()) {
             isCartridgeDirty = false
-            txtStatusFeedback.text = "Partida guardada y sincronizada (.bak creado)."
+            CartridgeManager.syncPkVaultDbToExternalAsync(context)
+            if (cart.console == ConsoleType.N3DS) {
+                CartridgeManager.sync3dsSavesToExternalAsync(context)
+            }
+            txtStatusFeedback.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Save written and synced (.bak created).", "Partida guardada y sincronizada (.bak creado).")
             onSaveModified?.invoke(file)
 
             resetSaveBtnRunnable?.let { btnSaveAndSync.removeCallbacks(it) }
             btnSaveAndSync.text = "CAMBIOS GUARDADOS"
             btnSaveAndSync.setBackgroundColor(Color.parseColor("#2E7D32"))
             val resetRunnable = Runnable {
-                btnSaveAndSync.text = "GUARDAR CAMBIOS EN CARTUCHO"
+                btnSaveAndSync.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("SAVE CHANGES TO CARTRIDGE", "GUARDAR CAMBIOS EN CARTUCHO")
                 btnSaveAndSync.setBackgroundColor(Color.parseColor("#E65100"))
             }
             resetSaveBtnRunnable = resetRunnable
@@ -2289,13 +2298,13 @@ class PkVaultDialog(
     private fun inspectMonster(mon: UniversalMonster?) {
         if (mon == null) {
             imgInspectorBadge.setImageDrawable(null)
-            txtInspectorTitle.text = "SELECCIONA UNA CRIATURA"
-            txtInspectorTrainer.text = "OT: --- | ID: --- | Naturaleza: ---"
+            txtInspectorTitle.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("SELECT A POKÉMON", "SELECCIONA UNA CRIATURA")
+            txtInspectorTrainer.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("OT: --- | ID: --- | Nature: ---", "OT: --- | ID: --- | Naturaleza: ---")
             txtInspectorStats.text = "IVs: HP:-- ATK:-- DEF:-- SPD:-- SPA:-- SPD:--"
-            txtInspectorMoves.text = "Objeto: --- | Ball: ---"
+            txtInspectorMoves.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Item: --- | Ball: ---", "Objeto: --- | Ball: ---")
             imgLegalitySemaphore.setImageResource(R.drawable.ic_pkvault_semaphore_green)
             txtLegalityStatus.text = "VEREDICTO: ---"
-            txtLegalityDetails.text = "Selecciona un Pokémon para analizar su legalidad y movimientos."
+            txtLegalityDetails.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Select a Pokémon to analyze its legality and moves.", "Selecciona un Pokémon para analizar su legalidad y movimientos.")
             btnAutoFixLegality.visibility = View.GONE
             for (i in 0..3) {
                 txtMoveSlots[i].text = "${i + 1}. ---"
@@ -2316,7 +2325,7 @@ class PkVaultDialog(
         }
         txtInspectorTitle.text = "$titlePrefix (#${mon.nationalDex})$shinyTag • Lv.${mon.level}"
 
-        val natureName = PkLegalityAndDataEngine.NATURE_NAMES.getOrElse(mon.effectiveNature) { "Fuerte (Neutra)" }
+        val natureName = PkLegalityAndDataEngine.NATURE_NAMES.getOrElse(mon.effectiveNature) { com.retrosnes.emulator.ui.AppLanguageManager.tr("Hardy (Neutral)", "Fuerte (Neutra)") }
         txtInspectorTrainer.text = "OT: ${mon.otName} (${mon.otId.toString().padStart(5, '0')}) | Nat: $natureName"
 
         val evSum = mon.evHp + mon.evAtk + mon.evDef + mon.evSpd + mon.evSpa + mon.evSpdDef
@@ -2335,7 +2344,7 @@ class PkVaultDialog(
             String.format(java.util.Locale.US, " | %04d-%02d-%02d", mon.metYear, mon.metMonth, mon.metDay)
         } else ""
         val langTag = if (mon.language > 0) " | ${shortLangCode(mon.language)}" else ""
-        txtInspectorMoves.text = "Objeto: $itemName | $ballName | ${formatGenderLabel(effGender)} | G${mon.sourceGen}$langTag$dateTag$pkrsTag"
+        txtInspectorMoves.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Item: $itemName | $ballName | ${formatGenderLabel(effGender)} | G${mon.sourceGen}$langTag$dateTag$pkrsTag", "Objeto: $itemName | $ballName | ${formatGenderLabel(effGender)} | G${mon.sourceGen}$langTag$dateTag$pkrsTag")
 
         if (::btnEditGender.isInitialized) {
             btnEditGender.text = formatGenderLabel(effGender)
@@ -2345,7 +2354,7 @@ class PkVaultDialog(
         }
 
         imgShinyVector.setImageResource(if (mon.isShiny) R.drawable.ic_pkvault_star_on else R.drawable.ic_pkvault_star_off)
-        txtShinyToggle.text = if (mon.isShiny) "SHINY: SÍ" else "SHINY: NO"
+        txtShinyToggle.text = if (mon.isShiny) com.retrosnes.emulator.ui.AppLanguageManager.tr("SHINY: YES", "SHINY: SÍ") else "SHINY: NO"
 
         // Evaluar Legalidad y Legitimidad (en modo Solo Bóveda o sin partida válida usar UNKNOWN para no aplicar reglas de Gen 3)
         val reportGen = if (!isVaultOnlyMode && currentSaveBytes != null) currentSaveGen else PkSaveEngine.SaveGeneration.UNKNOWN
@@ -2387,7 +2396,7 @@ class PkVaultDialog(
         for (i in 0..3) {
             val mId = moveIds[i]
             if (mId <= 0) {
-                txtMoveSlots[i].text = "${i + 1}. (Vacío)"
+                txtMoveSlots[i].text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${i + 1}. (Empty)", "${i + 1}. (Vacío)")
                 txtMoveSlots[i].setTextColor(Color.parseColor("#888899"))
                 imgMoveSems[i].setImageResource(R.drawable.ic_pkvault_semaphore_blue)
             } else {

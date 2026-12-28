@@ -36,4 +36,5 @@ captures/
 !app/src/main/assets/ppsspp_system.zip
 *.jks
 *.keystore
+keystore.properties
 PLAN_*.md

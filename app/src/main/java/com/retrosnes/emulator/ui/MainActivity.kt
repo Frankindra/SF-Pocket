@@ -132,11 +132,11 @@ class MainActivity : AppCompatActivity() {
                     if (bmp != null) {
                         val stickerId = "sticker_${System.currentTimeMillis()}"
                         binding.touchOverlay.addSticker(stickerId, bmp)
-                        showToast("Sticker añadido. Arrástralo y pulsa Guardar.")
+                        showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Sticker added. Drag it and tap Save.", "Sticker añadido. Arrástralo y pulsa Guardar."))
                     }
                 }
             } catch (e: Exception) {
-                showToast("Error al cargar imagen del sticker")
+                showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Failed to load sticker image", "Error al cargar imagen del sticker"))
             }
         }
     }
@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingSuspendLatch: java.util.concurrent.CountDownLatch? = null
     @Volatile
     private var pendingTempResume: SuspendedGameSession? = null
+    private var lastUsedHwLibretroConsole: ConsoleType? = null
     @Volatile
     private var launchGeneration: Long = 0L
 
@@ -187,18 +188,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun purgeStaleN64TextureCache() {
+    private fun purgeStaleN64TextureCache(): Int {
+        var deleted = 0
         runCatching {
-            val cacheDir = File(filesDir, "Mupen64plus/cache")
-            if (cacheDir.isDirectory) {
-                cacheDir.listFiles()?.forEach { f ->
+            val dirs = listOf(
+                File(filesDir, "Mupen64plus/cache"),
+                File(filesDir, "Mupen64plus/shaders"),
+                File(filesDir, "Mupen64plus")
+            )
+            for (dir in dirs) {
+                if (!dir.isDirectory) continue
+                dir.listFiles()?.forEach { f ->
                     val ext = f.extension.lowercase(Locale.US)
-                    if (f.isFile && (ext == "htc" || ext == "hts")) {
-                        f.delete()
+                    if (f.isFile && (ext == "htc" || ext == "hts" || ext == "shaders")) {
+                        if (runCatching { f.delete() }.getOrDefault(false)) deleted++
                     }
                 }
             }
         }
+        return deleted
     }
 
     private var currentRomCRC32 = 0L
@@ -415,7 +423,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     if (loadingDialog.isShowing) loadingDialog.dismiss()
                 } catch (_: Exception) {}
-                showToast("¡Listo! Se encontraron y clasificaron ${games.size} juegos.")
+                showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Done! Found and sorted ${games.size} games.", "¡Listo! Se encontraron y clasificaron ${games.size} juegos."))
                 openComposeLibrary(null)
             }
         }.start()
@@ -511,7 +519,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            showToast("Se recuperó un proceso secundario.")
+                            showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("A secondary process recovered.", "Se recuperó un proceso secundario."))
                         }
                     }
                 } catch (_: Throwable) {}
@@ -1199,6 +1207,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        com.superfrank.pocketbuddy.PocketBuddyLocale.isSpanishOverride =
+            com.retrosnes.emulator.ui.AppLanguageManager.isSpanishActive(this)
         binding.touchOverlay.startMonitoring()
         binding.touchOverlay.refreshHardwareState()
         PlaytimeManager.onGameResumed()
@@ -1240,6 +1250,10 @@ class MainActivity : AppCompatActivity() {
         binding.glSurface.onPause()
         if (is3dsActive()) {
             com.retrosnes.emulator.core.AzaharRfEngine.pause()
+            CartridgeManager.sync3dsSavesToExternalAsync(this)
+        }
+        if (activeConsole == ConsoleType.PSP) {
+            CartridgeManager.syncPspSavesToExternalAsync(this)
         }
         audioDriver.stop()
         enableTiltSensor(false)
@@ -1367,15 +1381,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 runOnUiThread {
                     if (ok) {
-                        showToast("Disco insertado automáticamente: $rawFilename")
+                        showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Disc inserted automatically: $rawFilename", "Disco insertado automáticamente: $rawFilename"))
                     } else {
-                        showToast("Error al insertar el nuevo disco")
+                        showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Failed to insert the new disc", "Error al insertar el nuevo disco"))
                     }
                     resumeEmulation()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    showToast("Error al procesar disco: ${e.message}")
+                    showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Failed to process disc: ${e.message}", "Error al procesar disco: ${e.message}"))
                     resumeEmulation()
                 }
             }
@@ -1405,23 +1419,23 @@ class MainActivity : AppCompatActivity() {
             for (i in 0 until numImages) {
                 val label = NativeCoreBridge.diskGetImageLabel(i)
                 val statusStr = if (i == currentIndex) "  [EN BANDEJA]" else ""
-                discItems.add("💿 Disco ${i + 1}: $label$statusStr")
+                discItems.add(com.retrosnes.emulator.ui.AppLanguageManager.tr("💿 Disc ${i + 1}: $label$statusStr", "💿 Disco ${i + 1}: $label$statusStr"))
             }
         }
 
         val builder = AlertDialog.Builder(this)
-        builder.setTitle("💿 CAMBIO DE DISCO PSX")
+        builder.setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("💿 PSX DISC SWAP", "💿 CAMBIO DE DISCO PSX"))
 
         val message = StringBuilder()
         if (numImages > 1) {
-            message.append("Disco actual: Disco ").append(currentIndex + 1).append(" de ").append(numImages).append("\n\n")
-            message.append("Toca cualquier disco para insertarlo automáticamente en 1 toque:")
+            message.append(com.retrosnes.emulator.ui.AppLanguageManager.tr("Current disc: Disc ", "Disco actual: Disco ")).append(currentIndex + 1).append(com.retrosnes.emulator.ui.AppLanguageManager.tr(" of ", " de ")).append(numImages).append("\n\n")
+            message.append(com.retrosnes.emulator.ui.AppLanguageManager.tr("Tap any disc to insert it automatically in 1 tap:", "Toca cualquier disco para insertarlo automáticamente en 1 toque:"))
         } else if (numImages == 1) {
             val label = NativeCoreBridge.diskGetImageLabel(0)
-            message.append("Disco cargado: $label\n\n")
-            message.append("Pulsa 'CARGAR OTRO CD' para seleccionar el archivo de continuación (.chd, .bin, .cue, .iso):")
+            message.append(com.retrosnes.emulator.ui.AppLanguageManager.tr("Loaded disc: $label\n\n", "Disco cargado: $label\n\n"))
+            message.append(com.retrosnes.emulator.ui.AppLanguageManager.tr("Tap 'LOAD ANOTHER CD' to pick the next disc file (.chd, .bin, .cue, .iso):", "Pulsa 'CARGAR OTRO CD' para seleccionar el archivo de continuación (.chd, .bin, .cue, .iso):"))
         } else {
-            message.append("Sin discos registrados.\nPuedes cargar un nuevo archivo de CD a continuación:")
+            message.append(com.retrosnes.emulator.ui.AppLanguageManager.tr("No discs registered.\nYou can load a new CD file below:", "Sin discos registrados.\nPuedes cargar un nuevo archivo de CD a continuación:"))
         }
         builder.setMessage(message.toString())
 
@@ -1442,14 +1456,14 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     runOnUiThread {
-                        showToast("Disco ${which + 1} insertado automáticamente")
+                        showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Disc ${which + 1} inserted automatically", "Disco ${which + 1} insertado automáticamente"))
                         resumeEmulation()
                     }
                 }.start()
             }
         }
 
-        builder.setPositiveButton("CARGAR OTRO CD") { _, _ ->
+        builder.setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("LOAD ANOTHER CD", "CARGAR OTRO CD")) { _, _ ->
             try {
                 openDiscFileLauncher.launch(arrayOf(
                     "application/octet-stream",
@@ -1462,7 +1476,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        builder.setNegativeButton("CANCELAR") { _, _ ->
+        builder.setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CANCEL", "CANCELAR")) { _, _ ->
             resumeEmulation()
         }
 
@@ -1475,7 +1489,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCheatsDialog() {
         if (currentRomCRC32 == 0L) {
-            showToast("Debes cargar un juego para gestionar sus trucos")
+            showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Load a game first to manage cheats", "Debes cargar un juego para gestionar sus trucos"))
             return
         }
 
@@ -1496,7 +1510,7 @@ class MainActivity : AppCompatActivity() {
         val btnDone = dialogView.findViewById<Button>(R.id.btnDoneCheats)
 
         txtGameTitle.text = currentRomTitle.ifBlank { "Juego Actual" }
-        txtSubtitle.text = "Trucos para ${activeConsole.displayName} (Game Genie / Action Replay / GameShark)"
+        txtSubtitle.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Cheats for ${activeConsole.displayName} (Game Genie / Action Replay / GameShark)", "Trucos para ${activeConsole.displayName} (Game Genie / Action Replay / GameShark)")
 
         btnClose.setOnClickListener { dialog.dismiss() }
         btnDone.setOnClickListener { dialog.dismiss() }
@@ -1547,7 +1561,7 @@ class MainActivity : AppCompatActivity() {
 
                     val codePreview = TextView(this).apply {
                         val first = cheat.code.lines().firstOrNull { it.isNotBlank() } ?: ""
-                        text = "$first (Toca para ver/editar)"
+                        text = com.retrosnes.emulator.ui.AppLanguageManager.tr("$first (Tap to view/edit)", "$first (Toca para ver/editar)")
                         setTextColor(Color.parseColor("#00E5FF"))
                         textSize = 10.5f
                         typeface = Typeface.MONOSPACE
@@ -1611,7 +1625,7 @@ class MainActivity : AppCompatActivity() {
                 cheats.add(cheatItem)
                 CheatsManager.saveCheats(this, activeConsole, currentRomCRC32, cheats)
                 refreshList()
-                showToast("Truco añadido: ${cheatItem.name}")
+                showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cheat added: ${cheatItem.name}", "Truco añadido: ${cheatItem.name}"))
             }
         }
 
@@ -1643,7 +1657,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(txtTitle)
 
         val txtNotice = TextView(this).apply {
-            text = "Nota: Activa los trucos siempre dentro de la partida, no en la pantalla de inicio para evitar congelamientos."
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Note: Always enable cheats inside gameplay, not on the title screen, to avoid freezes.", "Nota: Activa los trucos siempre dentro de la partida, no en la pantalla de inicio para evitar congelamientos.")
             setTextColor(Color.parseColor("#FFD54F"))
             textSize = 10.5f
             typeface = Typeface.MONOSPACE
@@ -1671,7 +1685,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(editName, nameParams)
 
         val editCode = EditText(this).apply {
-            hint = "Código hexadecimal"
+            hint = com.retrosnes.emulator.ui.AppLanguageManager.tr("Hex code", "Código hexadecimal")
             setText(cheat.code)
             setHintTextColor(Color.GRAY)
             setTextColor(Color.parseColor("#00E5FF"))
@@ -1688,7 +1702,7 @@ class MainActivity : AppCompatActivity() {
 
         AlertDialog.Builder(this)
             .setView(container)
-            .setPositiveButton("GUARDAR") { _, _ ->
+            .setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("SAVE", "GUARDAR")) { _, _ ->
                 val newName = editName.text.toString().trim()
                 val newCode = editCode.text.toString().trim()
                 if (newName.isNotBlank() && newCode.isNotBlank()) {
@@ -1698,7 +1712,7 @@ class MainActivity : AppCompatActivity() {
                     showToast("Truco actualizado")
                 }
             }
-            .setNegativeButton("CANCELAR", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CANCEL", "CANCELAR"), null)
             .show()
     }
 
@@ -1756,7 +1770,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(editName, nameParams)
 
         val editCode = EditText(this).apply {
-            hint = "Código hexadecimal (una línea por instrucción)"
+            hint = com.retrosnes.emulator.ui.AppLanguageManager.tr("Hex code (one instruction per line)", "Código hexadecimal (una línea por instrucción)")
             setHintTextColor(Color.GRAY)
             setTextColor(Color.parseColor("#00E5FF"))
             textSize = 12f
@@ -1772,16 +1786,16 @@ class MainActivity : AppCompatActivity() {
 
         AlertDialog.Builder(this)
             .setView(container)
-            .setPositiveButton("GUARDAR") { _, _ ->
+            .setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("SAVE", "GUARDAR")) { _, _ ->
                 val name = editName.text.toString().trim()
                 val code = editCode.text.toString().trim()
                 if (name.isNotBlank() && code.isNotBlank()) {
                     onSave(name, code)
                 } else {
-                    showToast("Debes ingresar nombre y código")
+                    showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Please enter a name and code", "Debes ingresar nombre y código"))
                 }
             }
-            .setNegativeButton("CANCELAR", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CANCEL", "CANCELAR"), null)
             .show()
     }
 
@@ -1794,7 +1808,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val titleTv = TextView(this).apply {
-            text = "Catálogo de Trucos: ${activeConsole.displayName}"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Cheat Catalog: ${activeConsole.displayName}", "Catálogo de Trucos: ${activeConsole.displayName}")
             setTextColor(Color.WHITE)
             textSize = 15f
             typeface = Typeface.MONOSPACE
@@ -1804,7 +1818,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(titleTv)
 
         val subTv = TextView(this).apply {
-            text = "Busca por juego o selecciona un truco para añadirlo:"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Search by game or tap a cheat to add it:", "Busca por juego o selecciona un truco para añadirlo:")
             setTextColor(Color.parseColor("#90CAF9"))
             textSize = 11f
             typeface = Typeface.MONOSPACE
@@ -1814,7 +1828,7 @@ class MainActivity : AppCompatActivity() {
 
         // Barra de búsqueda por nombre de juego o palabra clave
         val searchBox = EditText(this).apply {
-            hint = "🔍 Buscar juego (ej: Pokemon, Mario, Zelda)..."
+            hint = com.retrosnes.emulator.ui.AppLanguageManager.tr("🔍 Search game (e.g. Pokemon, Mario, Zelda)...", "🔍 Buscar juego (ej: Pokemon, Mario, Zelda)...")
             setHintTextColor(Color.parseColor("#8090A0"))
             setTextColor(Color.WHITE)
             textSize = 12.5f
@@ -1856,7 +1870,7 @@ class MainActivity : AppCompatActivity() {
 
             if (finalGroups.isEmpty()) {
                 val emptyTv = TextView(this).apply {
-                    text = "No se encontraron trucos para esa búsqueda.\nPuedes añadir cualquier código con el botón '+ MANUAL'."
+                    text = com.retrosnes.emulator.ui.AppLanguageManager.tr("No cheats found for that search.\nYou can add any code with '+ MANUAL'.", "No se encontraron trucos para esa búsqueda.\nPuedes añadir cualquier código con el botón '+ MANUAL'.")
                     setTextColor(Color.parseColor("#88FFFFFF"))
                     textSize = 12f
                     typeface = Typeface.MONOSPACE
@@ -1929,7 +1943,7 @@ class MainActivity : AppCompatActivity() {
                     itemCard.addView(col)
 
                     val btnAddThis = Button(this).apply {
-                        text = "+ AÑADIR"
+                        text = com.retrosnes.emulator.ui.AppLanguageManager.tr("+ ADD", "+ AÑADIR")
                         setTextColor(Color.WHITE)
                         textSize = 10.5f
                         typeface = Typeface.MONOSPACE
@@ -1967,7 +1981,7 @@ class MainActivity : AppCompatActivity() {
 
         bDialog = AlertDialog.Builder(this)
             .setView(root)
-            .setNegativeButton("CERRAR", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CLOSE", "CERRAR"), null)
             .create()
         bDialog?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         bDialog?.show()
@@ -2007,7 +2021,7 @@ class MainActivity : AppCompatActivity() {
             val targetTitle = customQuery ?: currentRomTitle
             if (targetTitle.isBlank() && currentRomUri == null) {
                 txtNoAchievements.visibility = View.VISIBLE
-                txtNoAchievements.text = "Carga un juego o busca por nombre para ver sus logros."
+                txtNoAchievements.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Load a game or search by name to see its achievements.", "Carga un juego o busca por nombre para ver sus logros.")
                 return
             }
 
@@ -2028,7 +2042,7 @@ class MainActivity : AppCompatActivity() {
                     container.removeAllViews()
                     if (info == null || info.achievements.isEmpty()) {
                         txtNoAchievements.visibility = View.VISIBLE
-                        txtNoAchievements.text = "No se encontraron logros para '$targetTitle' en RetroAchievements.\nPrueba escribiendo el nombre en el buscador de arriba."
+                        txtNoAchievements.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("No achievements found for '$targetTitle' on RetroAchievements.\nTry typing the title in the search box above.", "No se encontraron logros para '$targetTitle' en RetroAchievements.\nPrueba escribiendo el nombre en el buscador de arriba.")
                         layoutProgress.visibility = View.GONE
                     } else {
                         layoutProgress.visibility = View.VISIBLE
@@ -2078,7 +2092,7 @@ class MainActivity : AppCompatActivity() {
                                 if (!ach.isUnlocked) {
                                     AlertDialog.Builder(this@MainActivity)
                                         .setTitle("Desbloqueo Local")
-                                        .setMessage("¿Deseas registrar '${ach.title}' como desbloqueado en modo offline?")
+                                        .setMessage(com.retrosnes.emulator.ui.AppLanguageManager.tr("Do you want to mark '${ach.title}' as unlocked offline?", "¿Deseas registrar '${ach.title}' como desbloqueado en modo offline?"))
                                         .setPositiveButton("DESBLOQUEAR") { _, _ ->
                                             RetroAchievementsManager.unlockAchievementOffline(this@MainActivity, info.gameId, ach.id)
                                             binding.touchOverlay.tamagotchiWidget.engine.triggerAchievementAlert(ach.title, ach.points)
@@ -2086,7 +2100,7 @@ class MainActivity : AppCompatActivity() {
                                             binding.touchOverlay.invalidate()
                                             loadAchievements(customQuery)
                                         }
-                                        .setNegativeButton("CANCELAR", null)
+                                        .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CANCEL", "CANCELAR"), null)
                                         .show()
                                 }
                                 true
@@ -2098,7 +2112,7 @@ class MainActivity : AppCompatActivity() {
                         // Botón para reiniciar logros locales (offline) de este juego
                         val density = resources.displayMetrics.density
                         val btnResetOffline = Button(this).apply {
-                            text = "↺ REINICIAR LOGROS OFFLINE"
+                            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("↺ RESET OFFLINE ACHIEVEMENTS", "↺ REINICIAR LOGROS OFFLINE")
                             setTextColor(Color.parseColor("#FFA726"))
                             textSize = 11.5f
                             typeface = Typeface.MONOSPACE
@@ -2113,14 +2127,14 @@ class MainActivity : AppCompatActivity() {
                             layoutParams = lp
                             setOnClickListener {
                                 AlertDialog.Builder(this@MainActivity)
-                                    .setTitle("Reiniciar Logros Locales")
-                                    .setMessage("¿Estás seguro de que quieres reiniciar los logros offline de este juego?\n\nEsta acción borrará el registro local para que puedas volver a conseguirlos desde cero.")
-                                    .setPositiveButton("REINICIAR") { _, _ ->
+                                    .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Reset Local Achievements", "Reiniciar Logros Locales"))
+                                    .setMessage(com.retrosnes.emulator.ui.AppLanguageManager.tr("Are you sure you want to reset offline achievements for this game?\n\nThis clears local progress so you can earn them again.", "¿Estás seguro de que quieres reiniciar los logros offline de este juego?\n\nEsta acción borrará el registro local para que puedas volver a conseguirlos desde cero."))
+                                    .setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("RESET", "REINICIAR")) { _, _ ->
                                         RetroAchievementsManager.resetOfflineUnlocks(this@MainActivity, info.gameId)
                                         loadAchievements(customQuery)
-                                        showToast("Logros offline reiniciados para este juego")
+                                        showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Offline achievements reset for this game", "Logros offline reiniciados para este juego"))
                                     }
-                                    .setNegativeButton("CANCELAR", null)
+                                    .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CANCEL", "CANCELAR"), null)
                                     .show()
                             }
                         }
@@ -2166,20 +2180,20 @@ class MainActivity : AppCompatActivity() {
         fun updateAccountHeader() {
             if (RetroAchievementsManager.isConfigured(this)) {
                 val user = RetroAchievementsManager.getUsername(this)
-                txtUserStatus.text = "Conectado como: $user"
-                btnAccountAction.text = "SALIR"
+                txtUserStatus.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Signed in as: $user", "Conectado como: $user")
+                btnAccountAction.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("SIGN OUT", "SALIR")
                 btnAccountAction.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#EF5350"))
                 btnAccountAction.setTextColor(Color.WHITE)
                 btnAccountAction.setOnClickListener {
                     AlertDialog.Builder(this)
-                        .setTitle("Cerrar sesión")
-                        .setMessage("¿Estás seguro de que deseas cerrar sesión de RetroAchievements?")
-                        .setPositiveButton("CERRAR SESIÓN") { _, _ ->
+                        .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Sign Out", "Cerrar sesión"))
+                        .setMessage(com.retrosnes.emulator.ui.AppLanguageManager.tr("Are you sure you want to sign out of RetroAchievements?", "¿Estás seguro de que deseas cerrar sesión de RetroAchievements?"))
+                        .setPositiveButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("SIGN OUT", "CERRAR SESIÓN")) { _, _ ->
                             RetroAchievementsManager.logout(this)
                             updateAccountHeader()
-                            showToast("Sesión cerrada de RetroAchievements")
+                            showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Signed out of RetroAchievements", "Sesión cerrada de RetroAchievements"))
                         }
-                        .setNegativeButton("CANCELAR", null)
+                        .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CANCEL", "CANCELAR"), null)
                         .show()
                 }
             } else {
@@ -2221,7 +2235,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(txtTitle)
 
         val txtDesc = TextView(this).apply {
-            text = "Ingresa tu usuario y contraseña (o clave Web API) de retroachievements.org para ver tus logros:"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Enter your username and password (or Web API key) from retroachievements.org to view your achievements:", "Ingresa tu usuario y contraseña (o clave Web API) de retroachievements.org para ver tus logros:")
             setTextColor(Color.parseColor("#9E9E9E"))
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
@@ -2241,7 +2255,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(editUser)
 
         val editPass = EditText(this).apply {
-            hint = "Contraseña o Web API Token"
+            hint = com.retrosnes.emulator.ui.AppLanguageManager.tr("Password or Web API Token", "Contraseña o Web API Token")
             setHintTextColor(Color.GRAY)
             setTextColor(Color.WHITE)
             textSize = 13f
@@ -2267,10 +2281,10 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 } else {
-                    showToast("Por favor completa usuario y contraseña")
+                    showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Please enter username and password", "Por favor completa usuario y contraseña"))
                 }
             }
-            .setNegativeButton("CANCELAR", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CANCEL", "CANCELAR"), null)
             .show()
     }
 
@@ -2365,7 +2379,7 @@ class MainActivity : AppCompatActivity() {
         }
         gamepadManager.onPlayerAssigned = { playerIndex, deviceName ->
             runOnUiThread {
-                showToast("$deviceName conectado como Jugador $playerIndex")
+                showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("$deviceName connected as Player $playerIndex", "$deviceName conectado como Jugador $playerIndex"))
             }
         }
         binding.touchOverlay.onPrimaryScreenTapAt = { _, _, _ -> }
@@ -2578,7 +2592,7 @@ class MainActivity : AppCompatActivity() {
             if (name != null) {
                 binding.txtSelectedControl.text = "$name ($scale%)"
             } else {
-                binding.txtSelectedControl.text = "Toca un botón para editarlo"
+                binding.txtSelectedControl.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Tap a button to edit it", "Toca un botón para editarlo")
             }
         }
 
@@ -2591,8 +2605,8 @@ class MainActivity : AppCompatActivity() {
             binding.touchOverlay.saveLayout()
             binding.touchOverlay.isPsxDualAnalogActive = !binding.touchOverlay.isPsxDualAnalogActive
             updateAnalogEditorButtonState()
-            val modeName = if (binding.touchOverlay.isPsxDualAnalogActive) "DualShock Analógico (Sticks + Cruceta)" else "Digital Clásico (Cruceta)"
-            showToast("Editando diseño: $modeName")
+            val modeName = if (binding.touchOverlay.isPsxDualAnalogActive) com.retrosnes.emulator.ui.AppLanguageManager.tr("DualShock Analog (Sticks + D-Pad)", "DualShock Analógico (Sticks + Cruceta)") else com.retrosnes.emulator.ui.AppLanguageManager.tr("Classic Digital (D-Pad)", "Digital Clásico (Cruceta)")
+            showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Editing layout: $modeName", "Editando diseño: $modeName"))
         }
 
         binding.btnResetLayout.setOnClickListener {
@@ -2676,6 +2690,10 @@ class MainActivity : AppCompatActivity() {
         cancelContinuousRumble()
         if (is3dsActive()) {
             com.retrosnes.emulator.core.AzaharRfEngine.pause()
+            CartridgeManager.sync3dsSavesToExternalAsync(this)
+        }
+        if (activeConsole == ConsoleType.PSP) {
+            CartridgeManager.syncPspSavesToExternalAsync(this)
         }
         binding.glSurface.renderer.isEmulationPaused = true
         audioDriver.pause()
@@ -2731,7 +2749,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleLinkCableSession() {
         if (isWirelessMultiplayer) {
-            stopWirelessSession("Cable Link Inalámbrico finalizado.")
+            stopWirelessSession(com.retrosnes.emulator.ui.AppLanguageManager.tr("Wireless Link Cable ended.", "Cable Link Inalámbrico finalizado."))
         } else if (NativeCoreBridge.isLinkActive()) {
             stopLinkCableSession()
         } else {
@@ -2753,7 +2771,7 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setWindowAnimations(R.style.RetroDialogAnimation)
 
         dialogView.findViewById<TextView>(R.id.txtLinkDialogTitle)?.text =
-            "Conexión Cable Link (${activeConsole.displayName})"
+            com.retrosnes.emulator.ui.AppLanguageManager.tr("Link Cable (${activeConsole.displayName})", "Conexión Cable Link (${activeConsole.displayName})")
 
         val imgCartridge = dialogView.findViewById<ImageView>(R.id.imgLinkSameGameCartridge)
         if (activeConsole == ConsoleType.GBA) {
@@ -2772,7 +2790,7 @@ class MainActivity : AppCompatActivity() {
                 NativeCoreBridge.setMpProfile(1)
             }
             if (activeConsole == ConsoleType.GBA) {
-                val opts = arrayOf("2 Jugadores (1 Pantalla Principal + 1 Mini Pantalla)", "4 Jugadores (1 Pantalla Principal + 3 Mini Pantallas)")
+                val opts = if (com.retrosnes.emulator.ui.AppLanguageManager.isSpanishActive()) arrayOf("2 Jugadores (1 Pantalla Principal + 1 Mini Pantalla)", "4 Jugadores (1 Pantalla Principal + 3 Mini Pantallas)") else arrayOf("2 Players (1 Main Screen + 1 Mini Screen)", "4 Players (1 Main Screen + 3 Mini Screens)")
                 AlertDialog.Builder(this)
                     .setTitle("Modalidad Cable Link GBA")
                     .setItems(opts) { _, which ->
@@ -2887,6 +2905,13 @@ class MainActivity : AppCompatActivity() {
 
                 val (romBytes, effectiveFilename) = extractRomBytesAndName(rawBytes, rawFilename)
                 val p2CorePath = if (activeConsole == ConsoleType.GBA) {
+                    if (!CoreManager.hasSplitscreenCore(this)) {
+                        runOnUiThread {
+                            showToast(getString(R.string.gba_link_64bit_only))
+                            resumeEmulation()
+                        }
+                        return@Thread
+                    }
                     CoreManager.getSplitscreenCorePath(this)
                 } else {
                     if (activeConsole == ConsoleType.GB) {
@@ -3088,7 +3113,7 @@ class MainActivity : AppCompatActivity() {
 
                 if (!NativeCoreBridge.isRomLoaded()) {
                     NetplayManager.disconnect()
-                    txtHostStatus.text = "Carga un juego primero para crear sala como Anfitrión, o toca 'Unirse a Sala' para jugar como Invitado sin ROM."
+                    txtHostStatus.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Load a game first to host a room, or tap 'Join Room' to play as a guest without a ROM.", "Carga un juego primero para crear sala como Anfitrión, o toca 'Unirse a Sala' para jugar como Invitado sin ROM.")
                     txtHostStatus.setTextColor(Color.parseColor("#FFD740"))
                     return
                 }
@@ -3099,7 +3124,7 @@ class MainActivity : AppCompatActivity() {
                     console = console.name,
                     romTitle = romTitle,
                     onWaiting = {
-                        txtHostStatus.text = "● Esperando al Jugador 2 en la red Wi-Fi (PIN: $generatedPin)..."
+                        txtHostStatus.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("● Waiting for Player 2 on Wi-Fi (PIN: $generatedPin)...", "● Esperando al Jugador 2 en la red Wi-Fi (PIN: $generatedPin)...")
                         txtHostStatus.setTextColor(Color.parseColor("#00E676"))
                     },
                     onError = { err ->
@@ -3130,13 +3155,13 @@ class MainActivity : AppCompatActivity() {
         btnConnectClient.setOnClickListener {
             val pin = editPin.text.toString().trim()
             if (pin.length != 4) {
-                txtClientStatus.text = "Por favor ingresa un PIN válido de 4 dígitos."
+                txtClientStatus.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Please enter a valid 4-digit PIN.", "Por favor ingresa un PIN válido de 4 dígitos.")
                 txtClientStatus.setTextColor(Color.parseColor("#FF5252"))
                 return@setOnClickListener
             }
 
             if (console == ConsoleType.GB && currentRomUri == null) {
-                txtClientStatus.text = "Selecciona primero tu cartucho de ${console.displayName} para enlazar."
+                txtClientStatus.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Select your ${console.displayName} cartridge first to link.", "Selecciona primero tu cartucho de ${console.displayName} para enlazar.")
                 txtClientStatus.setTextColor(Color.parseColor("#FF5252"))
                 dialog.dismiss()
                 showCartridgeLibrary(showShelfDirectly = true, isPlayer2SelectionMode = false)
@@ -3144,13 +3169,13 @@ class MainActivity : AppCompatActivity() {
             }
 
             btnConnectClient.isEnabled = false
-            txtClientStatus.text = "Buscando anfitrión con PIN $pin en la red local..."
+            txtClientStatus.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Searching for host with PIN $pin on local network...", "Buscando anfitrión con PIN $pin en la red local...")
             txtClientStatus.setTextColor(Color.parseColor("#00E5FF"))
 
             NetplayManager.joinRoom(
                 pin = pin,
                 onConnecting = {
-                    txtClientStatus.text = "Conectando al Anfitrión..."
+                    txtClientStatus.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Connecting to Host...", "Conectando al Anfitrión...")
                 },
                 onConnected = { hostInfo ->
                     runOnUiThread {
@@ -3160,7 +3185,7 @@ class MainActivity : AppCompatActivity() {
                         if (targetConsole == ConsoleType.GB && currentRomUri == null) {
                             NetplayManager.disconnect()
                             dialog.dismiss()
-                            showToast("Selecciona primero tu cartucho de ${targetConsole.displayName} para enlazar.")
+                            showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Select your ${targetConsole.displayName} cartridge first to link.", "Selecciona primero tu cartucho de ${targetConsole.displayName} para enlazar."))
                             activeConsole = targetConsole
                             showCartridgeLibrary(showShelfDirectly = true, isPlayer2SelectionMode = false)
                         } else {
@@ -3238,7 +3263,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 resumeEmulation()
-                showToast("¡Jugador 2 conectado! Cable Link GB enlazado en tiempo real a 60 FPS.")
+                showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Player 2 connected! GB Link Cable synced in real time at 60 FPS.", "¡Jugador 2 conectado! Cable Link GB enlazado en tiempo real a 60 FPS."))
             }
             return
         }
@@ -3320,7 +3345,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         resumeEmulation()
-        showToast("¡Jugador 2 conectado! Partida inalámbrica iniciada a pantalla completa.")
+        showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Player 2 connected! Fullscreen wireless session started.", "¡Jugador 2 conectado! Partida inalámbrica iniciada a pantalla completa."))
     }
 
     private fun startWirelessClientSession(console: ConsoleType) {
@@ -3373,7 +3398,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             resumeEmulation()
-            showToast("¡Conectado como Jugador 2! Cable Link GB activo con tu juego y partida local.")
+            showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Connected as Player 2! GB Link Cable active with your local save.", "¡Conectado como Jugador 2! Cable Link GB activo con tu juego y partida local."))
             return
         }
 
@@ -3442,7 +3467,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         resumeEmulation()
-        showToast("¡Conectado como Jugador 2! Controlando P2 a pantalla completa.")
+        showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Connected as Player 2! Controlling P2 fullscreen.", "¡Conectado como Jugador 2! Controlando P2 a pantalla completa."))
     }
 
     private fun setupHostStreaming(console: ConsoleType) {
@@ -3603,6 +3628,13 @@ class MainActivity : AppCompatActivity() {
                     CartridgeManager.autoSaveSRAM(this@MainActivity, consoleSnap, p1TitleSnap, p1CrcSnap, p1FileSnap)
                 }
                 val p2CorePath = if (consoleSnap == ConsoleType.GBA) {
+                    if (!CoreManager.hasSplitscreenCore(this@MainActivity)) {
+                        runOnUiThread {
+                            showToast(getString(R.string.gba_link_64bit_only))
+                            resumeEmulation()
+                        }
+                        return@Thread
+                    }
                     CoreManager.getSplitscreenCorePath(this@MainActivity)
                 } else {
                     CoreManager.getLinkP2CorePath(this@MainActivity, consoleSnap)
@@ -3689,27 +3721,27 @@ class MainActivity : AppCompatActivity() {
             "Cruz Abajo (DOWN)" to SNESButton.DOWN,
             "Cruz Izquierda (LEFT)" to SNESButton.LEFT,
             "Cruz Derecha (RIGHT)" to SNESButton.RIGHT,
-            "Botón A" to SNESButton.A,
-            "Botón B" to SNESButton.B,
-            "Botón X" to SNESButton.X,
-            "Botón Y" to SNESButton.Y,
+            com.retrosnes.emulator.ui.AppLanguageManager.tr("Button A", "Botón A") to SNESButton.A,
+            com.retrosnes.emulator.ui.AppLanguageManager.tr("Button B", "Botón B") to SNESButton.B,
+            com.retrosnes.emulator.ui.AppLanguageManager.tr("Button X", "Botón X") to SNESButton.X,
+            com.retrosnes.emulator.ui.AppLanguageManager.tr("Button Y", "Botón Y") to SNESButton.Y,
             "Gatillo L" to SNESButton.L,
             "Gatillo R" to SNESButton.R,
             "SELECT" to SNESButton.SELECT,
             "START" to SNESButton.START
         )
         if (activeConsole == ConsoleType.NDS) {
-            buttons.add("Micrófono NDS (Soplar)" to SNESButton.L2)
+            buttons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr("NDS Microphone (Blow)", "Micrófono NDS (Soplar)") to SNESButton.L2)
         }
 
         val names = buttons.map { (name, snesBtn) ->
             val code = gamepadManager.getMapping(snesBtn)
-            val keyStr = if (code != 0) KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_") else "Sin asignar"
+            val keyStr = if (code != 0) KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_") else com.retrosnes.emulator.ui.AppLanguageManager.tr("Unassigned", "Sin asignar")
             "$name:  [$keyStr]"
         }.toTypedArray()
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Mapeo de Mando Físico")
+            .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("Physical Gamepad Mapping", "Mapeo de Mando Físico"))
             .setItems(names) { _, which ->
                 val (name, snesBtn) = buttons[which]
                 promptRemapKey(name, snesBtn)
@@ -3718,7 +3750,7 @@ class MainActivity : AppCompatActivity() {
                 gamepadManager.resetToDefault()
                 resumeEmulation()
             }
-            .setNegativeButton("Cerrar", null)
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Close", "Cerrar"), null)
             .create()
 
         dialog.setOnDismissListener {
@@ -3732,8 +3764,8 @@ class MainActivity : AppCompatActivity() {
     private fun promptRemapKey(name: String, snesBtn: Int) {
         val promptDialog = AlertDialog.Builder(this)
             .setTitle("Asignar $name")
-            .setMessage("Presiona el botón en tu mando físico ahora...")
-            .setNegativeButton("Cancelar") { _, _ ->
+            .setMessage(com.retrosnes.emulator.ui.AppLanguageManager.tr("Press the button on your physical gamepad now...", "Presiona el botón en tu mando físico ahora..."))
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("Cancel", "Cancelar")) { _, _ ->
                 interceptNextKeyForSnesButton = null
             }
             .create()
@@ -3886,7 +3918,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 val saved = HomeNoteManager.saveNote(this@MainActivity, bmp)
                 if (saved) {
-                    showToast("Nota 2x2 añadida al Home")
+                    showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("2x2 Note added to Home", "Nota 2x2 añadida al Home"))
                     nDialog.dismiss()
                     onNoteSaved()
                 }
@@ -4073,6 +4105,10 @@ class MainActivity : AppCompatActivity() {
                         f
                     } else null
                     var activeGameSaveModified = false
+                    runCatching { CartridgeManager.restorePkVaultDbFromExternalIfEmpty(this) }
+                    if (is3dsActive()) {
+                        runCatching { CartridgeManager.restore3dsSavesFromExternal(this) }
+                    }
                     com.retrosnes.emulator.pkvault.PkVaultDialog(
                         context = this,
                         activeSaveFile = activeSav,
@@ -4206,6 +4242,7 @@ class MainActivity : AppCompatActivity() {
                 val clamped = res.coerceIn(1, 3)
                 getAppPreferences().edit().putInt("n64_resolution", clamped).apply()
                 NativeCoreBridge.setN64Resolution(clamped)
+                purgeStaleN64TextureCache()
                 composeState.menuSnapshot = buildQuickMenuSnapshot()
                 showToast(getString(R.string.notice_n64_res_applied, clamped))
             },
@@ -4263,6 +4300,14 @@ class MainActivity : AppCompatActivity() {
                 binding.touchOverlay.invalidateChassisCache()
                 binding.touchOverlay.invalidate()
                 composeState.menuSnapshot = buildQuickMenuSnapshot()
+            },
+            onClearN64ShaderCache = {
+                val count = purgeStaleN64TextureCache()
+                showToast(getString(R.string.notice_shader_cache_cleared, count))
+            },
+            onClear3dsShaderCache = {
+                val count = com.retrosnes.emulator.core.AzaharRfEngine.clearShaderCache(this)
+                showToast(getString(R.string.notice_shader_cache_cleared, count))
             },
             onToggleZapper = { enabled ->
                 binding.touchOverlay.isZapperMode = enabled
@@ -4518,6 +4563,12 @@ class MainActivity : AppCompatActivity() {
                 },
                 onOpenPkVault = {
                     try {
+                        runCatching { CartridgeManager.restorePkVaultDbFromExternalIfEmpty(this) }
+                        if (composeState.selectedConsole == ConsoleType.N3DS ||
+                            com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(this)
+                        ) {
+                            runCatching { CartridgeManager.restore3dsSavesFromExternal(this) }
+                        }
                         com.retrosnes.emulator.pkvault.PkVaultDialog(
                             context = this,
                             activeSaveFile = null,
@@ -4895,6 +4946,9 @@ class MainActivity : AppCompatActivity() {
                     } else if (wasLibretro) {
                         if (activeCrcSnap != 0L && activeTitleSnap.isNotBlank()) {
                             CartridgeManager.autoSaveSRAM(this@MainActivity, activeConsoleSnap, activeTitleSnap, activeCrcSnap, activeFileSnap)
+                        }
+                        if (activeConsoleSnap == ConsoleType.PSP) {
+                            CartridgeManager.syncPspSavesToExternalAsync(this@MainActivity)
                         }
                         if (tempPath != null) {
                             runCatching { NativeCoreBridge.saveStateFile(tempPath) }
@@ -5437,7 +5491,7 @@ class MainActivity : AppCompatActivity() {
         val progressCoverBar = progressDialogView.findViewById<ProgressBar>(R.id.progressCoverBar)
 
         txtCoverTitle?.text = "Portadas de ${console.displayName}"
-        txtCoverMsg?.text = "Iniciando generación de portadas..."
+        txtCoverMsg?.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Starting cover generation...", "Iniciando generación de portadas...")
         progressCoverBar?.max = missing.size
         progressCoverBar?.progress = 0
 
@@ -5689,7 +5743,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startConsoleAchievementsScrape(console: ConsoleType, games: List<GameCartridge>) {
         if (!RetroAchievementsManager.isConfigured(this)) {
-            showToast("Inicia sesión en RetroAchievements desde el menú para scrapear logros")
+            showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Sign in to RetroAchievements from the menu to scrape achievements", "Inicia sesión en RetroAchievements desde el menú para scrapear logros"))
             return
         }
 
@@ -5701,7 +5755,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val txtStatus = TextView(this).apply {
-            text = "Iniciando escaneo de logros para ${games.size} juegos..."
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Starting achievement scan for ${games.size} games...", "Iniciando escaneo de logros para ${games.size} juegos...")
             setTextColor(Color.WHITE)
             textSize = 13.5f
             typeface = Typeface.MONOSPACE
@@ -5727,9 +5781,9 @@ class MainActivity : AppCompatActivity() {
         layout.addView(txtDetails)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("🏆 Scrapear Logros • ${console.displayName}")
+            .setTitle(com.retrosnes.emulator.ui.AppLanguageManager.tr("🏆 Scrape Achievements • ${console.displayName}", "🏆 Scrapear Logros • ${console.displayName}"))
             .setView(layout)
-            .setNegativeButton("CERRAR") { d, _ -> d.dismiss() }
+            .setNegativeButton(com.retrosnes.emulator.ui.AppLanguageManager.tr("CLOSE", "CERRAR")) { d, _ -> d.dismiss() }
             .create()
 
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.parseColor("#181A20")))
@@ -5753,7 +5807,7 @@ class MainActivity : AppCompatActivity() {
                     if (dialog.isShowing) {
                         dialog.dismiss()
                     }
-                    showToast("¡Scrapeo completado! Se encontraron logros para $found de $tot juegos de ${console.displayName}")
+                    showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Scan complete! Found achievements for $found of $tot ${console.displayName} games", "¡Scrapeo completado! Se encontraron logros para $found de $tot juegos de ${console.displayName}"))
                 }
             }
         )
@@ -6136,6 +6190,7 @@ class MainActivity : AppCompatActivity() {
         pendingAzaharResumeAfterRecreate = false
         if (com.retrosnes.emulator.core.AzaharRfEngine.is3dsSessionActive()) {
             com.retrosnes.emulator.core.AzaharRfEngine.stopGame()
+            CartridgeManager.sync3dsSavesToExternalAsync(this)
         }
         if (::binding.isInitialized) {
             runOnUiThread {
@@ -6533,9 +6588,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launch3dsGame(uri: Uri, preferredTitle: String?, preferredCrc: Long, rawFilename: String) {
-        if (!com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice()) {
+        if (!com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(this)) {
             showToast(getString(R.string.qm_3ds_unsupported))
-            openComposeLibrary(ConsoleType.N3DS)
+            openComposeLibrary(null)
             return
         }
 
@@ -7202,6 +7257,16 @@ class MainActivity : AppCompatActivity() {
 
                         discardAllTempResumeState(exceptUri = uri, exceptConsole = console)
                         binding.glSurface.visibility = View.VISIBLE
+                        if (console == ConsoleType.N64 || console == ConsoleType.PSP) {
+                            if (lastUsedHwLibretroConsole != null && lastUsedHwLibretroConsole != console) {
+                                // Force a pristine EGL context when switching between HW Libretro cores (e.g. PSP -> N64 DK64)
+                                binding.glSurface.preserveEGLContextOnPause = false
+                                binding.glSurface.onPause()
+                                binding.glSurface.onResume()
+                                binding.glSurface.preserveEGLContextOnPause = true
+                            }
+                            lastUsedHwLibretroConsole = console
+                        }
                         binding.glSurface.renderer.ndsResolutionFactor = getAppPreferences().getInt("nds_resolution", 1).coerceIn(1, 3)
                         // Keep RENDERMODE_WHEN_DIRTY during insert animation so CPU/UI animates at full smooth 60/120 Hz!
                         binding.glSurface.renderMode = android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -7240,7 +7305,7 @@ class MainActivity : AppCompatActivity() {
                             resumeEmulation()
                         }
                     } else {
-                        showToast("No se pudo cargar el juego para ${console.displayName}")
+                        showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Could not load game for ${console.displayName}", "No se pudo cargar el juego para ${console.displayName}"))
                         showCartridgeLibrary(showShelfDirectly = true)
                         resumeEmulation()
                     }
@@ -7248,7 +7313,7 @@ class MainActivity : AppCompatActivity() {
             } catch (t: Throwable) {
                 Log.e("MainActivity", "Error loading ROM", t)
                 runOnUiThread {
-                    showToast("Error al abrir juego: ${t.message}")
+                    showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("Error opening game: ${t.message}", "Error al abrir juego: ${t.message}"))
                     showCartridgeLibrary(showShelfDirectly = true)
                     resumeEmulation()
                 }
@@ -7289,11 +7354,11 @@ class MainActivity : AppCompatActivity() {
         val currentCode = getAppPreferences().getString("nds_language", "Spanish") ?: "Spanish"
         val currentIdx = codes.indexOf(currentCode).let { if (it >= 0) it else 0 }
 
-        showStyledRetroSelectionDialog("IDIOMA FIRMWARE NDS", languages, currentIdx) { selected ->
+        showStyledRetroSelectionDialog(com.retrosnes.emulator.ui.AppLanguageManager.tr("NDS FIRMWARE LANGUAGE", "IDIOMA FIRMWARE NDS"), languages, currentIdx) { selected ->
             val code = codes[selected]
             getAppPreferences().edit().putString("nds_language", code).apply()
             NativeCoreBridge.setNdsLanguage(code)
-            showToast("Idioma NDS: ${languages[selected]} (reinicia el juego para aplicar)")
+            showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("NDS Language: ${languages[selected]} (restart game to apply)", "Idioma NDS: ${languages[selected]} (reinicia el juego para aplicar)"))
         }
     }
 
@@ -7303,10 +7368,10 @@ class MainActivity : AppCompatActivity() {
             val vals = arrayOf("1x", "2x")
             val curVal = getAppPreferences().getString("psx_resolution", "1x") ?: "1x"
             val curIdx = vals.indexOf(curVal).let { if (it >= 0) it else 0 }
-            showStyledRetroSelectionDialog("RESOLUCIÓN INTERNA PSX", labels, curIdx) { selected ->
+            showStyledRetroSelectionDialog(com.retrosnes.emulator.ui.AppLanguageManager.tr("PSX INTERNAL RESOLUTION", "RESOLUCIÓN INTERNA PSX"), labels, curIdx) { selected ->
                 val chosen = vals[selected]
                 getAppPreferences().edit().putString("psx_resolution", chosen).apply()
-                showToast("Resolución PSX: ${labels[selected]}")
+                showToast(com.retrosnes.emulator.ui.AppLanguageManager.tr("PSX Resolution: ${labels[selected]}", "Resolución PSX: ${labels[selected]}"))
             }
         }
     }
@@ -7668,7 +7733,7 @@ class MainActivity : AppCompatActivity() {
         headerLayout.addView(iconStar)
 
         val txtTitle = TextView(this).apply {
-            text = "SF-EMU • CRÉDITOS"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("SF-POCKET • CREDITS", "SF-EMU • CRÉDITOS")
             setTextColor(Color.parseColor("#1E202B"))
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -7688,7 +7753,7 @@ class MainActivity : AppCompatActivity() {
         rootCard.addView(divider)
 
         val txtAuthor = TextView(this).apply {
-            text = "Creado y diseñado por\n★ FrankCreaTuImagen ★\n"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("Created and designed by\n★ FrankCreaTuImagen ★\n", "Creado y diseñado por\n★ FrankCreaTuImagen ★\n")
             setTextColor(Color.parseColor("#2563EB"))
             textSize = 13.5f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -7697,7 +7762,10 @@ class MainActivity : AppCompatActivity() {
         rootCard.addView(txtAuthor)
 
         val txtDesc = TextView(this).apply {
-            text = "Emulador multisistema compatible con títulos clásicos de:\n\n• Super Nintendo (SNES)\n• Nintendo Entertainment System (NES)\n• Game Boy & Game Boy Color (GB)\n• Game Boy Advance (GBA)\n• Sega Genesis / Mega Drive\n• Sony PlayStation (PSX)\n• Nintendo 64 (N64)\n• Nintendo DS (NDS)\n\nPotenciado por los núcleos Libretro de código abierto:\nSnes9x, FCEUmm, Gambatte, mGBA, Genesis Plus GX, PCSX-ReARMed, Mupen64Plus-Next y melonDS.\n\nInterfaz inspirada en el diseño táctil de consolas portátiles retro con Launcher unificado e interactivo."
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr(
+    "Multi-system emulator supporting classic titles from:\n\n• Super Nintendo (SNES)\n• Nintendo Entertainment System (NES)\n• Game Boy & Game Boy Color (GB)\n• Game Boy Advance (GBA)\n• Sega Genesis / Mega Drive\n• Sony PlayStation (PSX)\n• Nintendo 64 (N64)\n• Nintendo DS (NDS)\n• PlayStation Portable (PSP)\n• Nintendo 3DS (3DS)\n\nPowered by open-source Libretro cores & Azahar RF:\nSnes9x, FCEUmm, Gambatte, mGBA, Genesis Plus GX, PCSX-ReARMed, Mupen64Plus-Next, melonDS, PPSSPP, and Azahar RF.\n\nInterface inspired by tactile retro handheld design with a unified interactive launcher.",
+    "Emulador multisistema compatible con títulos clásicos de:\n\n• Super Nintendo (SNES)\n• Nintendo Entertainment System (NES)\n• Game Boy & Game Boy Color (GB)\n• Game Boy Advance (GBA)\n• Sega Genesis / Mega Drive\n• Sony PlayStation (PSX)\n• Nintendo 64 (N64)\n• Nintendo DS (NDS)\n• PlayStation Portable (PSP)\n• Nintendo 3DS (3DS)\n\nPotenciado por núcleos Libretro de código abierto y Azahar RF:\nSnes9x, FCEUmm, Gambatte, mGBA, Genesis Plus GX, PCSX-ReARMed, Mupen64Plus-Next, melonDS, PPSSPP y Azahar RF.\n\nInterfaz inspirada en el diseño táctil de consolas portátiles retro con Launcher unificado e interactivo."
+)
             setTextColor(Color.parseColor("#334155"))
             textSize = 11.5f
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -7713,7 +7781,10 @@ class MainActivity : AppCompatActivity() {
         rootCard.addView(scrollContent)
 
         val txtDisclaimer = TextView(this).apply {
-            text = "Aviso legal: Todas las marcas, nombres de sistemas y logotipos mencionados pertenecen a sus respectivos dueños. SF-EMU es un proyecto independiente para preservación de software retro."
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr(
+    "Legal notice: All trademarks, system names, and logos belong to their respective owners. SF-Pocket is an independent project for retro software preservation.",
+    "Aviso legal: Todas las marcas, nombres de sistemas y logotipos mencionados pertenecen a sus respectivos dueños. SF-EMU es un proyecto independiente para preservación de software retro."
+)
             setTextColor(Color.parseColor("#64748B"))
             textSize = 9.5f
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -7728,7 +7799,7 @@ class MainActivity : AppCompatActivity() {
         cDialog.window?.setLayout(dWidth, (resources.displayMetrics.heightPixels * 0.75f).toInt())
 
         val btnClose = TextView(this).apply {
-            text = "ACEPTAR"
+            text = com.retrosnes.emulator.ui.AppLanguageManager.tr("OK", "ACEPTAR")
             setTextColor(Color.parseColor("#0F172A"))
             textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -7876,7 +7947,7 @@ class MainActivity : AppCompatActivity() {
             holder.itemView.setOnLongClickListener {
                 val isPinned = HomePinnedManager.isPinned(context, console, game.crc32, game.title)
                 val isFavNow = CartridgeManager.isFavoriteGame(context, console, game.crc32, game.title)
-                val favText = if (isFavNow) "QUITAR DE FAVORITOS" else "MARCAR COMO FAVORITO"
+                val favText = if (isFavNow) com.retrosnes.emulator.ui.AppLanguageManager.tr("REMOVE FROM FAVORITES", "QUITAR DE FAVORITOS") else com.retrosnes.emulator.ui.AppLanguageManager.tr("ADD TO FAVORITES", "MARCAR COMO FAVORITO")
                 val pinText = if (isPinned) "DESFIJAR DEL HOME" else "FIJAR PEGATINA AL HOME"
 
                 val fView = LayoutInflater.from(context).inflate(R.layout.dialog_retro_glass_action, null)
@@ -7891,7 +7962,7 @@ class MainActivity : AppCompatActivity() {
                 val btnCancel = fView.findViewById<TextView>(R.id.btnGlassActionCancel)
 
                 txtTitle.text = game.title.uppercase()
-                txtMsg.text = "${console.displayName} • Personalizar acceso rápido"
+                txtMsg.text = com.retrosnes.emulator.ui.AppLanguageManager.tr("${console.displayName} • Customize quick access", "${console.displayName} • Personalizar acceso rápido")
                 btnPrimary.text = favText
                 btnSecondary.text = pinText
                 val isSimpleActive = context.getSharedPreferences("retro_shelf_prefs", Context.MODE_PRIVATE).getBoolean("home_simple_mode", true)

@@ -143,13 +143,7 @@ object NativeLibrary {
 
     @Keep
     @JvmStatic
-    fun requestMicPermission(): Boolean {
-        val ctx = appContext ?: return false
-        return ContextCompat.checkSelfPermission(
-            ctx,
-            android.Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+    fun requestMicPermission(): Boolean = false
 
     @Keep
     @JvmStatic

@@ -97,10 +97,10 @@ class AudioDriver {
     private fun createAudioTrackInstance(rate: Int): AudioTrack? {
         val minBufferSize = AudioTrack.getMinBufferSize(rate, CHANNEL_CONFIG, AUDIO_FORMAT)
         if (minBufferSize <= 0) return null
-        val minFloor = if (rate >= 44100) 24576 else 16384
-        val bufferSize = (minBufferSize * 4).coerceAtLeast(minFloor)
+        val minFloor = if (rate >= 44100) 12288 else 8192
+        val bufferSize = (minBufferSize * 3).coerceAtLeast(minFloor)
         return try {
-            AudioTrack.Builder()
+            val builder = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
@@ -116,9 +116,12 @@ class AudioDriver {
                 )
                 .setBufferSizeInBytes(bufferSize)
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .build().apply {
-                    setVolume(currentVolume)
-                }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
+            builder.build().apply {
+                setVolume(currentVolume)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error building AudioTrack: ${e.message}", e)
             null
@@ -168,7 +171,7 @@ class AudioDriver {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             } catch (_: Exception) {}
 
-            val buffer = ShortArray(1024)
+            val buffer = ShortArray(512)
             var rateCheckCounter = 0
             while (isRunning.get()) {
                 if (isPaused.get() || isRemotePlaybackMode) {
@@ -212,7 +215,7 @@ class AudioDriver {
                     onAudioChunkPulled?.invoke(buffer, read)
                 } else {
                     try {
-                        Thread.sleep(1)
+                        Thread.sleep(2)
                     } catch (e: InterruptedException) {
                         break
                     }

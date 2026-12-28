@@ -85,7 +85,7 @@ object PlaytimeManager {
     }
 
     fun formatPlaytime(playtimeMs: Long): String {
-        if (playtimeMs <= 0L) return "Sin jugar"
+        if (playtimeMs <= 0L) return com.retrosnes.emulator.ui.AppLanguageManager.tr("Unplayed", "Sin jugar")
         val totalSec = playtimeMs / 1000
         val minutes = totalSec / 60
         val hours = minutes / 60

@@ -89,6 +89,8 @@ data class QuickMenuCallbacks(
     val onOpen3dsMiiProfile: () -> Unit = {},
     val onSelect3dsDriverMode: (String) -> Unit = {},
     val onToggle3dsSwapScreens: (Boolean) -> Unit = {},
+    val onClearN64ShaderCache: () -> Unit = {},
+    val onClear3dsShaderCache: () -> Unit = {},
     val onToggleZapper: (Boolean) -> Unit,
     val onToggleMouse: (Boolean) -> Unit,
     val onToggleSolar: (Boolean) -> Unit,
@@ -955,6 +957,14 @@ private fun VideoTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
                 color = SFPocketColors.TextMuted,
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
             )
+            PocketDivider()
+            PocketActionRow(
+                icon = Icons.Rounded.DeleteSweep,
+                title = stringResource(R.string.qm_clear_shader_cache),
+                subtitle = stringResource(R.string.qm_clear_shader_cache_sub),
+                iconTint = brand.accent,
+                onClick = cb.onClearN64ShaderCache
+            )
         }
     }
     if (s.console == ConsoleType.PSX) {
@@ -1058,6 +1068,14 @@ private fun VideoTabContent(s: QuickMenuSnapshot, cb: QuickMenuCallbacks) {
                     color = SFPocketColors.TextSecondary
                 )
             }
+            PocketDivider()
+            PocketActionRow(
+                icon = Icons.Rounded.DeleteSweep,
+                title = stringResource(R.string.qm_clear_shader_cache),
+                subtitle = stringResource(R.string.qm_clear_shader_cache_sub),
+                iconTint = brand3ds.accent,
+                onClick = cb.onClear3dsShaderCache
+            )
         }
     }
 }

@@ -85,7 +85,7 @@ object PkLegalityAndDataEngine {
         36, 38, 102, 118, 153, 156, 164, 173, 189, 196, 203, 207, 214, 244
     )
 
-    val NATURE_NAMES = arrayOf(
+    private val NATURE_NAMES_ES = arrayOf(
         "Fuerte (Neutra)", "Huraña (+Atk -Def)", "Audaz (+Atk -Spd)", "Firme (+Atk -SpA)", "Pícara (+Atk -SpD)",
         "Osada (+Def -Atk)", "Dócil (Neutra)", "Plácida (+Def -Spd)", "Agitada (+Def -SpA)", "Floja (+Def -SpD)",
         "Miedosa (+Spd -Atk)", "Activa (+Spd -Def)", "Seria (Neutra)", "Alegre (+Spd -SpA)", "Ingenua (+Spd -SpD)",
@@ -93,7 +93,18 @@ object PkLegalityAndDataEngine {
         "Serena (+SpD -Atk)", "Amable (+SpD -Def)", "Grosera (+SpD -Spd)", "Cauta (+SpD -SpA)", "Rara (Neutra)"
     )
 
-    val POKEBALL_NAMES = linkedMapOf(
+    private val NATURE_NAMES_EN = arrayOf(
+        "Hardy (Neutral)", "Lonely (+Atk -Def)", "Brave (+Atk -Spd)", "Adamant (+Atk -SpA)", "Naughty (+Atk -SpD)",
+        "Bold (+Def -Atk)", "Docile (Neutral)", "Relaxed (+Def -Spd)", "Impish (+Def -SpA)", "Lax (+Def -SpD)",
+        "Timid (+Spd -Atk)", "Hasty (+Spd -Def)", "Serious (Neutral)", "Jolly (+Spd -SpA)", "Naive (+Spd -SpD)",
+        "Modest (+SpA -Atk)", "Mild (+SpA -Def)", "Quiet (+SpA -Spd)", "Bashful (Neutral)", "Rash (+SpA -SpD)",
+        "Calm (+SpD -Atk)", "Gentle (+SpD -Def)", "Sassy (+SpD -Spd)", "Careful (+SpD -SpA)", "Quirky (Neutral)"
+    )
+
+    val NATURE_NAMES: Array<String>
+        get() = if (com.retrosnes.emulator.ui.AppLanguageManager.isSpanishActive()) NATURE_NAMES_ES else NATURE_NAMES_EN
+
+    private val POKEBALL_NAMES_ES = linkedMapOf(
         1 to "Master Ball",
         2 to "Ultra Ball",
         3 to "Super Ball",
@@ -121,6 +132,38 @@ object PkLegalityAndDataEngine {
         25 to "Ensueño Ball (Gen 5)",
         26 to "Ente Ball (Gen 7)"
     )
+
+    private val POKEBALL_NAMES_EN = linkedMapOf(
+        1 to "Master Ball",
+        2 to "Ultra Ball",
+        3 to "Great Ball",
+        4 to "Poké Ball",
+        5 to "Safari Ball",
+        6 to "Net Ball (Gen 3)",
+        7 to "Dive Ball (Gen 3)",
+        8 to "Nest Ball (Gen 3)",
+        9 to "Repeat Ball (Gen 3)",
+        10 to "Timer Ball (Gen 3)",
+        11 to "Luxury Ball (Gen 3)",
+        12 to "Premier Ball (Gen 3)",
+        13 to "Dusk Ball (Gen 4)",
+        14 to "Heal Ball (Gen 4)",
+        15 to "Quick Ball (Gen 4)",
+        16 to "Cherish Ball (Gen 4)",
+        17 to "Fast Ball (HGSS)",
+        18 to "Level Ball (HGSS)",
+        19 to "Lure Ball (HGSS)",
+        20 to "Heavy Ball (HGSS)",
+        21 to "Love Ball (HGSS)",
+        22 to "Friend Ball (HGSS)",
+        23 to "Moon Ball (HGSS)",
+        24 to "Sport Ball (HGSS)",
+        25 to "Dream Ball (Gen 5)",
+        26 to "Beast Ball (Gen 7)"
+    )
+
+    val POKEBALL_NAMES: LinkedHashMap<Int, String>
+        get() = if (com.retrosnes.emulator.ui.AppLanguageManager.isSpanishActive()) POKEBALL_NAMES_ES else POKEBALL_NAMES_EN
 
     fun maxLegalBallForGen(gen: Int): Int = when (gen) {
         1, 2 -> 5
@@ -306,6 +349,132 @@ object PkLegalityAndDataEngine {
         return if (isItemLegalForSaveGen(mapped, targetSaveGen)) mapped else 0
     }
 
+    private val ITEM_NAME_ES_TO_EN: Map<String, String> = mapOf(
+        "Ninguno" to "None",
+        "Poción" to "Potion",
+        "Restaurar Todo" to "Full Restore",
+        "Máx. Poción" to "Max Potion",
+        "Revivir" to "Revive",
+        "Caramelo Raro" to "Rare Candy",
+        "Baya Zreza (Cura Parálisis)" to "Cheri Berry (Cures Paralysis)",
+        "Baya Atania (Despierta)" to "Chesto Berry (Cures Sleep)",
+        "Baya Meloc (Cura Veneno)" to "Pecha Berry (Cures Poison)",
+        "Baya Safre (Cura Quemadura)" to "Rawst Berry (Cures Burn)",
+        "Baya Perasi (Descongela)" to "Aspear Berry (Cures Freeze)",
+        "Baya Zanama (Restaura 10 PP)" to "Leppa Berry (Restores 10 PP)",
+        "Baya Aranja (Restaura 10 PS)" to "Oran Berry (Restores 10 HP)",
+        "Baya Caquic (Cura Confusión)" to "Persim Berry (Cures Confusion)",
+        "Baya Ziuela (Cura Todo Estado)" to "Lum Berry (Cures Any Status)",
+        "Baya Zidra (Restaura 30 PS)" to "Sitrus Berry (Restores 30 HP)",
+        "Baya Zidra (Restaura PS)" to "Sitrus Berry (Restores HP)",
+        "Baya Lichi (+Ataque)" to "Liechi Berry (+Attack)",
+        "Baya Gonlan (+Defensa)" to "Ganlon Berry (+Defense)",
+        "Baya Aslac (+Velocidad)" to "Salac Berry (+Speed)",
+        "Baya Yapati (+At. Esp.)" to "Petaya Berry (+Sp. Atk)",
+        "Baya Aricoc (+Def. Esp.)" to "Apicot Berry (+Sp. Def)",
+        "Baya (Restaura 10 PS)" to "Berry (Restores 10 HP)",
+        "Baya Dorada (Restaura 30 PS)" to "Gold Berry (Restores 30 HP)",
+        "AntiparaBaya" to "PRZCureBerry",
+        "QuemaduraBaya" to "Burnt Berry",
+        "HieloBaya" to "Ice Berry",
+        "MentaBaya" to "Mint Berry",
+        "AmargaBaya" to "Bitter Berry",
+        "MilagroBaya" to "MiracleBerry",
+        "MisterioBaya (PP)" to "MysteryBerry (PP)",
+        "Polvo Brillo" to "Bright Powder",
+        "Hierba Blanca" to "White Herb",
+        "Vestidura" to "Macho Brace",
+        "Repartir Exp." to "Exp. Share",
+        "Garra Rápida" to "Quick Claw",
+        "Campana Alivio" to "Soothe Bell",
+        "Hierba Mental" to "Mental Herb",
+        "Cinta Elegida" to "Choice Band",
+        "Roca del Rey" to "King's Rock",
+        "Polvo Plata" to "Silver Powder",
+        "Moneda Amuleto" to "Amulet Coin",
+        "Rocío Bondad" to "Soul Dew",
+        "Bola Humo" to "Smoke Ball",
+        "Piedra Eterna" to "Everstone",
+        "Cinta Focus" to "Focus Band",
+        "Huevo Suerte" to "Lucky Egg",
+        "Periscopio" to "Scope Lens",
+        "Revest. Metálico" to "Metal Coat",
+        "Restos (Leftovers)" to "Leftovers",
+        "Escama Dragón" to "Dragon Scale",
+        "Bola Luminosa" to "Light Ball",
+        "Arena Fina" to "Soft Sand",
+        "PiedraSuave" to "Soft Sand",
+        "Piedra Dura" to "Hard Stone",
+        "Semilla Milagro" to "Miracle Seed",
+        "Gafas de Sol" to "Black Glasses",
+        "Cinturón Negro" to "Black Belt",
+        "Imán" to "Magnet",
+        "Agua Mística" to "Mystic Water",
+        "Pico Afilado" to "Sharp Beak",
+        "Flecha Venenosa" to "Poison Barb",
+        "Antiderretir" to "Never-Melt Ice",
+        "Hechizo" to "Spell Tag",
+        "Cuchara Torcida" to "Twisted Spoon",
+        "Carbón" to "Charcoal",
+        "Colmillo Dragón" to "Dragon Fang",
+        "Pañuelo Seda" to "Silk Scarf",
+        "Rosa Mística / Pañuelo" to "Pink Bow",
+        "Mejora (Up-Grade)" to "Up-Grade",
+        "Campana Concha" to "Shell Bell",
+        "Vidasfera (Gen 4)" to "Life Orb (Gen 4)",
+        "Banda Focus (Gen 4)" to "Focus Sash (Gen 4)",
+        "Pañuelo Elegido (Gen 4)" to "Choice Scarf (Gen 4)",
+        "Gafas Elegidas (Gen 4)" to "Choice Specs (Gen 4)",
+        "Mineral Evol. (Gen 5)" to "Eviolite (Gen 5)",
+        "Casco Dentado (Gen 5)" to "Rocky Helmet (Gen 5)",
+        "Globo Helio (Gen 5)" to "Air Balloon (Gen 5)",
+        "Lazo Destino" to "Destiny Knot",
+        "Seguro Debilidad (Gen 6)" to "Weakness Policy (Gen 6)",
+        "Chaleco Asalto (Gen 6)" to "Assault Vest (Gen 6)",
+        "Gafa Protectora (Gen 6)" to "Safety Goggles (Gen 6)",
+        "Gengarita (Mega)" to "Gengarite (Mega)",
+        "Gardevoirita (Mega)" to "Gardevoirite (Mega)",
+        "Ampharosita (Mega)" to "Ampharosite (Mega)",
+        "Venusaurita (Mega)" to "Venusaurite (Mega)",
+        "Charizardita X (Mega)" to "Charizardite X (Mega)",
+        "Blastoisita (Mega)" to "Blastoisite (Mega)",
+        "Mewtwoita X (Mega)" to "Mewtwonite X (Mega)",
+        "Mewtwoita Y (Mega)" to "Mewtwonite Y (Mega)",
+        "Blazikenita (Mega)" to "Blazikenite (Mega)",
+        "Tyranitarita (Mega)" to "Tyranitarite (Mega)",
+        "Scizorita (Mega)" to "Scizorite (Mega)",
+        "Lucarita (Mega)" to "Lucarionite (Mega)",
+        "Gyaradosita (Mega)" to "Gyaradosite (Mega)",
+        "Charizardita Y (Mega)" to "Charizardite Y (Mega)",
+        "Alakazamita (Mega)" to "Alakazite (Mega)",
+        "Garchompita (Mega)" to "Garchompite (Mega)",
+        "Swampertita (Mega)" to "Swampertite (Mega)",
+        "Sceptilita (Mega)" to "Sceptilite (Mega)",
+        "Metagrossita (Mega)" to "Metagrossite (Mega)",
+        "Salamencita (Mega)" to "Salamencite (Mega)",
+        "Normastal Z (Gen 7)" to "Normalium Z (Gen 7)",
+        "Pirostal Z (Gen 7)" to "Firium Z (Gen 7)",
+        "Hidrostal Z (Gen 7)" to "Waterium Z (Gen 7)",
+        "Electrostal Z (Gen 7)" to "Electrium Z (Gen 7)",
+        "Fitostal Z (Gen 7)" to "Grassium Z (Gen 7)",
+        "Criostal Z (Gen 7)" to "Icium Z (Gen 7)",
+        "Lizastal Z (Gen 7)" to "Fightinium Z (Gen 7)",
+        "Toxistal Z (Gen 7)" to "Poisonium Z (Gen 7)",
+        "Geostal Z (Gen 7)" to "Groundium Z (Gen 7)",
+        "Aerostal Z (Gen 7)" to "Flyinium Z (Gen 7)",
+        "Psicostal Z (Gen 7)" to "Psychium Z (Gen 7)",
+        "Insectostal Z (Gen 7)" to "Buginium Z (Gen 7)",
+        "Litostal Z (Gen 7)" to "Rockium Z (Gen 7)",
+        "Espectrostal Z (Gen 7)" to "Ghostium Z (Gen 7)",
+        "Dracostal Z (Gen 7)" to "Dragonium Z (Gen 7)",
+        "Nictostal Z (Gen 7)" to "Darkinium Z (Gen 7)",
+        "Metalostal Z (Gen 7)" to "Steelium Z (Gen 7)",
+        "Feeristal Z (Gen 7)" to "Fairium Z (Gen 7)"
+    )
+
+    private fun localizeItemName(esName: String): String =
+        if (com.retrosnes.emulator.ui.AppLanguageManager.isSpanishActive()) esName else (ITEM_NAME_ES_TO_EN[esName] ?: esName)
+
     fun getSelectableItemsForSaveGen(saveGen: PkSaveEngine.SaveGeneration): Map<Int, String> {
         val base = when (saveGen) {
             PkSaveEngine.SaveGeneration.GEN1 -> mapOf(0 to "Ninguno")
@@ -323,6 +492,7 @@ object PkLegalityAndDataEngine {
             PkSaveEngine.SaveGeneration.UNKNOWN -> HOLD_ITEMS_GEN7
         }
         return base.filterKeys { isItemLegalForSaveGen(it, saveGen) }
+            .mapValues { (_, v) -> localizeItemName(v) }
     }
 
     // Objetos equipables comunes (IDs de Gen 3 y Gen 2)
@@ -607,7 +777,7 @@ object PkLegalityAndDataEngine {
     private var rom3dsTextLoaded = false
 
     fun getItemName(itemId: Int, gen: Int): String {
-        if (itemId <= 0) return "Ninguno"
+        if (itemId <= 0) return com.retrosnes.emulator.ui.AppLanguageManager.tr("None", "Ninguno")
         if (gen in 4..7) {
             val maxItemForGen = when (gen) {
                 4 -> 536
@@ -627,7 +797,8 @@ object PkLegalityAndDataEngine {
             7 -> HOLD_ITEMS_GEN7
             else -> HOLD_ITEMS_GEN3
         }
-        return map[itemId] ?: "Objeto #$itemId"
+        val raw = map[itemId] ?: return com.retrosnes.emulator.ui.AppLanguageManager.tr("Item #$itemId", "Objeto #$itemId")
+        return localizeItemName(raw)
     }
 
     fun convertHeldItemBetweenGens(itemId: Int, sourceGen: Int, targetGen: Int): Int =
@@ -765,7 +936,7 @@ object PkLegalityAndDataEngine {
 
     fun getMoveInfo(moveId: Int): MoveInfo {
         if (moveInfoMap.isEmpty()) initFallbackTables()
-        if (moveId <= 0) return MoveInfo(0, "--- (Vacío)", 0, 0, 0, 0)
+        if (moveId <= 0) return MoveInfo(0, com.retrosnes.emulator.ui.AppLanguageManager.tr("--- (Empty)", "--- (Vacío)"), 0, 0, 0, 0)
         val base = moveInfoMap[moveId]
         val rom3dsName = rom3dsMoveNames[moveId]
         if (base != null) {
@@ -960,21 +1131,38 @@ object PkLegalityAndDataEngine {
 
         // 0. Validar generación de origen vs debut de la especie y entrenador válido
         if (monster.sourceGen !in 1..7 || monster.sourceGen < debutGen) {
-            illegalReasons.add("${monster.speciesName} debutó en Gen $debutGen (origen registrado: Gen ${monster.sourceGen}).")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "${monster.speciesName} debuted in Gen $debutGen (recorded origin: Gen ${monster.sourceGen}).",
+                "${monster.speciesName} debutó en Gen $debutGen (origen registrado: Gen ${monster.sourceGen})."
+            ))
         }
         if (monster.otId !in 0..65535 || monster.otSid !in 0..65535) {
-            illegalReasons.add("ID de entrenador fuera del rango oficial 0..65535.")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Trainer ID out of official range 0..65535.",
+                "ID de entrenador fuera del rango oficial 0..65535."
+            ))
         }
         if (monster.otName.isBlank()) {
-            warningReasons.add("El Pokémon no tiene nombre de Entrenador Original (OT).")
+            warningReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Missing Original Trainer (OT) name.",
+                "El Pokémon no tiene nombre de Entrenador Original (OT)."
+            ))
         }
 
         // 0b. Validar género biológico de la especie y fecha coherente (Gen 4-7)
         if (monster.gender >= 0) {
             val allowedGenders = getAllowedGendersForSpecies(monster.nationalDex)
             if (monster.gender !in allowedGenders) {
-                val gName = when (monster.gender) { 0 -> "Macho"; 1 -> "Hembra"; 2 -> "Sin género"; else -> "?" }
-                illegalReasons.add("Género inválido ($gName) para ${monster.speciesName}.")
+                val gName = when (monster.gender) {
+                    0 -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Male", "Macho")
+                    1 -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Female", "Hembra")
+                    2 -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Genderless", "Sin género")
+                    else -> "?"
+                }
+                illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                    "Invalid gender ($gName) for ${monster.speciesName}.",
+                    "Género inválido ($gName) para ${monster.speciesName}."
+                ))
             }
         }
         val effectiveCheckGen = if (isVaultOnlyInspection) monster.sourceGen else targetGenInt
@@ -983,31 +1171,49 @@ object PkLegalityAndDataEngine {
             (monster.metYear !in 2000..2099 || monster.metMonth !in 1..12 || monster.metDay !in 1..31)
         val hasZeroDateInRealSave = hasRawModernBytes && monster.metYear == 0 && monster.metMonth == 0 && monster.metDay == 0
         if (effectiveCheckGen >= 4 && (hasPartialOrBadDate || hasZeroDateInRealSave)) {
-            warningReasons.add("Fecha de encuentro incompleta (0-0-2000); usa Auto-Legalizar para fijar fecha válida.")
+            warningReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Incomplete met date (0-0-2000); use Auto-Legalize to set a valid date.",
+                "Fecha de encuentro incompleta (0-0-2000); usa Auto-Legalizar para fijar fecha válida."
+            ))
         }
 
         // 1. Validar nivel general (1..100) y nivel mínimo de evolución
         if (monster.level !in 1..100) {
-            illegalReasons.add("Nivel fuera del límite oficial (${monster.level}).")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Level out of official range (${monster.level}).",
+                "Nivel fuera del límite oficial (${monster.level})."
+            ))
         }
         val minEvoLvl = getMinLegalLevelForSpecies(monster.nationalDex)
         if (monster.level < minEvoLvl) {
-            illegalReasons.add("${monster.speciesName} evoluciona al Nv. $minEvoLvl (actual: Nv. ${monster.level}).")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "${monster.speciesName} evolves at Lv. $minEvoLvl (current: Lv. ${monster.level}).",
+                "${monster.speciesName} evoluciona al Nv. $minEvoLvl (actual: Nv. ${monster.level})."
+            ))
         }
 
         // 2. Validar IVs (0..31) y EVs (0..252 en Gen 6-7, 0..255 en Gen 3-5, suma <= 510)
         val ivs = intArrayOf(monster.ivHp, monster.ivAtk, monster.ivDef, monster.ivSpd, monster.ivSpa, monster.ivSpdDef)
         if (ivs.any { it !in 0..31 }) {
-            illegalReasons.add("Estadísticas IV fuera del rango oficial 0..31.")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "IV stats out of official range 0..31.",
+                "Estadísticas IV fuera del rango oficial 0..31."
+            ))
         }
         val evs = intArrayOf(monster.evHp, monster.evAtk, monster.evDef, monster.evSpd, monster.evSpa, monster.evSpdDef)
         val maxEvPerStat = if (targetGenInt >= 6) 252 else 255
         if (evs.any { it < 0 || it > maxEvPerStat }) {
-            illegalReasons.add("Un EV supera el límite legal de $maxEvPerStat en Gen $targetGenInt.")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "An EV exceeds the legal limit of $maxEvPerStat in Gen $targetGenInt.",
+                "Un EV supera el límite legal de $maxEvPerStat en Gen $targetGenInt."
+            ))
         }
         val totalEvs = evs.sum()
         if (totalEvs > 510) {
-            illegalReasons.add("Suma de EVs ($totalEvs) supera el máximo legal de 510.")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Total EV sum ($totalEvs) exceeds the legal max of 510.",
+                "Suma de EVs ($totalEvs) supera el máximo legal de 510."
+            ))
         }
 
         // 3. Validar Poké Ball según generación de origen y destino
@@ -1015,12 +1221,18 @@ object PkLegalityAndDataEngine {
         val maxOriginBall = maxLegalBallForGen(effectiveOriginGen)
         if (monster.pokeBall !in 1..maxOriginBall) {
             val ballName = POKEBALL_NAMES[monster.pokeBall] ?: "Ball #${monster.pokeBall}"
-            illegalReasons.add("$ballName no existía en Gen $effectiveOriginGen.")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "$ballName did not exist in Gen $effectiveOriginGen.",
+                "$ballName no existía en Gen $effectiveOriginGen."
+            ))
         }
         val maxTargetBall = if (isVaultOnlyInspection) maxOriginBall else maxLegalBallForSaveGen(targetSaveGen)
         if (monster.pokeBall > maxTargetBall) {
             val ballName = POKEBALL_NAMES[monster.pokeBall] ?: "Ball #${monster.pokeBall}"
-            transferWarnings.add("$ballName no existe en Gen $targetGenInt y se convertirá a Poké Ball estándar.")
+            transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "$ballName does not exist in Gen $targetGenInt and will convert to a standard Poké Ball.",
+                "$ballName no existe en Gen $targetGenInt y se convertirá a Poké Ball estándar."
+            ))
         }
 
         // 4. Validar los 4 ataques
@@ -1028,10 +1240,16 @@ object PkLegalityAndDataEngine {
         val moveStatuses = IntArray(4)
         val nonZeroMoves = moves.filter { it > 0 }
         if (nonZeroMoves.isEmpty()) {
-            illegalReasons.add("El Pokémon no conoce ningún movimiento.")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "This Pokémon knows no moves.",
+                "El Pokémon no conoce ningún movimiento."
+            ))
         }
         if (nonZeroMoves.size != nonZeroMoves.distinct().size) {
-            illegalReasons.add("Tiene movimientos duplicados en sus ranuras.")
+            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Duplicate moves detected in slots.",
+                "Tiene movimientos duplicados en sus ranuras."
+            ))
         }
 
         for (i in 0..3) {
@@ -1042,17 +1260,29 @@ object PkLegalityAndDataEngine {
                 val mName = getMoveInfo(mId).name
                 if (!isVaultOnlyInspection && mId > targetSaveGen.maxMoveId) {
                     moveStatuses[i] = MoveLegalityStatus.WARNING_GEN_LOSS.ordinal
-                    transferWarnings.add("El ataque $mName (#$mId) no existe en ${targetSaveGen.displayName} y se retirará al transferir.")
+                    transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                        "Move $mName (#$mId) does not exist in ${targetSaveGen.displayName} and will be removed on transfer.",
+                        "El ataque $mName (#$mId) no existe en ${targetSaveGen.displayName} y se retirará al transferir."
+                    ))
                 } else {
                     when (st) {
                         MoveLegalityStatus.ILLEGAL -> {
-                            illegalReasons.add("Movimiento ilegal: $mName (#$mId) no lo aprende ${monster.speciesName}.")
+                            illegalReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                                "Illegal move: $mName (#$mId) cannot be learned by ${monster.speciesName}.",
+                                "Movimiento ilegal: $mName (#$mId) no lo aprende ${monster.speciesName}."
+                            ))
                         }
                         MoveLegalityStatus.WARNING_HIGH_LEVEL -> {
-                            warningReasons.add("$mName (#$mId) se aprende a un nivel superior a Nv. ${monster.level}.")
+                            warningReasons.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                                "$mName (#$mId) is learned above Lv. ${monster.level}.",
+                                "$mName (#$mId) se aprende a un nivel superior a Nv. ${monster.level}."
+                            ))
                         }
                         MoveLegalityStatus.WARNING_GEN_LOSS -> {
-                            transferWarnings.add("El ataque $mName (#$mId) no existe en ${targetSaveGen.displayName} y se borrará si lo transfieres.")
+                            transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                                "Move $mName (#$mId) does not exist in ${targetSaveGen.displayName} and will be removed if transferred.",
+                                "El ataque $mName (#$mId) no existe en ${targetSaveGen.displayName} y se borrará si lo transfieres."
+                            ))
                         }
                         else -> {}
                     }
@@ -1062,22 +1292,34 @@ object PkLegalityAndDataEngine {
 
         // 5. Validar compatibilidad exacta con la edición destino (sub-versión)
         if (!isVaultOnlyInspection && monster.nationalDex > targetSaveGen.maxNationalDex) {
-            transferWarnings.add("Especie #${monster.nationalDex} (${monster.speciesName}) no existe en ${targetSaveGen.displayName} (máx #${targetSaveGen.maxNationalDex}).")
+            transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Species #${monster.nationalDex} (${monster.speciesName}) does not exist in ${targetSaveGen.displayName} (max #${targetSaveGen.maxNationalDex}).",
+                "Especie #${monster.nationalDex} (${monster.speciesName}) no existe en ${targetSaveGen.displayName} (máx #${targetSaveGen.maxNationalDex})."
+            ))
         }
         if (!isVaultOnlyInspection && monster.abilityId > 0 && targetSaveGen.maxAbilityId > 0 && monster.abilityId > targetSaveGen.maxAbilityId) {
-            transferWarnings.add("La habilidad #${monster.abilityId} no existe en ${targetSaveGen.displayName} y se ajustará automáticamente.")
+            transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Ability #${monster.abilityId} does not exist in ${targetSaveGen.displayName} and will be adjusted automatically.",
+                "La habilidad #${monster.abilityId} no existe en ${targetSaveGen.displayName} y se ajustará automáticamente."
+            ))
         }
         if (!isVaultOnlyInspection && monster.formId > 0) {
             val safeForm = PkSaveEngine.sanitizeFormForGeneration(monster.nationalDex, monster.formId, targetSaveGen)
             if (safeForm != monster.formId) {
-                transferWarnings.add("La forma #${monster.formId} no existe en ${targetSaveGen.displayName} y se normalizará a forma base.")
+                transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                    "Form #${monster.formId} does not exist in ${targetSaveGen.displayName} and will be normalized to base form.",
+                    "La forma #${monster.formId} no existe en ${targetSaveGen.displayName} y se normalizará a forma base."
+                ))
             }
         }
 
         if (monster.heldItem > 0) {
             val itemName = getItemName(monster.heldItem, monster.sourceGen.coerceIn(1, 7))
             if (targetGenInt == 1) {
-                transferWarnings.add("Al enviar a Gen 1 perderá su objeto equipado ($itemName).")
+                transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                    "Sending to Gen 1 will remove its held item ($itemName).",
+                    "Al enviar a Gen 1 perderá su objeto equipado ($itemName)."
+                ))
             } else {
                 val effectiveSaveGenForItem = if (!isVaultOnlyInspection) targetSaveGen else when (monster.sourceGen) {
                     2 -> PkSaveEngine.SaveGeneration.GEN2
@@ -1091,16 +1333,25 @@ object PkLegalityAndDataEngine {
                 val mappedItem = mapOrSanitizeItemForSaveGen(monster.heldItem, monster.sourceGen, effectiveSaveGenForItem)
                 if (mappedItem == 0) {
                     val label = if (!isVaultOnlyInspection) targetSaveGen.displayName else "Gen $targetGenInt"
-                    transferWarnings.add("El objeto $itemName no existe o es incompatible en $label y se retirará al transferir.")
+                    transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                        "Held item $itemName does not exist or is incompatible with $label and will be removed on transfer.",
+                        "El objeto $itemName no existe o es incompatible en $label y se retirará al transferir."
+                    ))
                 } else if (mappedItem != monster.heldItem) {
-                    transferWarnings.add("El objeto $itemName se adaptará al ID equivalente de Gen $targetGenInt.")
+                    transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                        "Held item $itemName will be mapped to its Gen $targetGenInt equivalent ID.",
+                        "El objeto $itemName se adaptará al ID equivalente de Gen $targetGenInt."
+                    ))
                 }
             }
         }
 
         if (targetGenInt == 3 && targetSaveBytes != null && monster.nationalDex > 151) {
             if (!PkSaveEngine.hasGen3NationalDexUnlocked(targetSaveBytes)) {
-                transferWarnings.add("La partida GBA aún no tiene la Pokédex Nacional activa (no corrompe el guardado, pero no evolucionará ni mostrará entrada hasta obtenerla).")
+                transferWarnings.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                    "This GBA save does not have the National Dex unlocked yet (safe to save, but it won't evolve or show its entry until unlocked).",
+                    "La partida GBA aún no tiene la Pokédex Nacional activa (no corrompe el guardado, pero no evolucionará ni mostrará entrada hasta obtenerla)."
+                ))
             }
         }
 
@@ -1113,17 +1364,23 @@ object PkLegalityAndDataEngine {
         }
 
         val title = when (finalStatus) {
-            SemaphoreStatus.LEGITIMATE_ORIGINAL -> "LEGÍTIMO ORIGINAL (100% Válido)"
-            SemaphoreStatus.LEGAL_EDITED -> "LEGAL (Editado dentro de reglas)"
-            SemaphoreStatus.WARNING -> "LEGAL CON ADVERTENCIA"
-            SemaphoreStatus.ILLEGAL -> "ILEGAL (${illegalReasons.size} anomalía${if (illegalReasons.size > 1) "s" else ""})"
+            SemaphoreStatus.LEGITIMATE_ORIGINAL -> com.retrosnes.emulator.ui.AppLanguageManager.tr("ORIGINAL LEGIT (100% Valid)", "LEGÍTIMO ORIGINAL (100% Válido)")
+            SemaphoreStatus.LEGAL_EDITED -> com.retrosnes.emulator.ui.AppLanguageManager.tr("LEGAL (Edited within rules)", "LEGAL (Editado dentro de reglas)")
+            SemaphoreStatus.WARNING -> com.retrosnes.emulator.ui.AppLanguageManager.tr("LEGAL WITH WARNING", "LEGAL CON ADVERTENCIA")
+            SemaphoreStatus.ILLEGAL -> com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "ILLEGAL (${illegalReasons.size} issue${if (illegalReasons.size > 1) "s" else ""})",
+                "ILEGAL (${illegalReasons.size} anomalía${if (illegalReasons.size > 1) "s" else ""})"
+            )
         }
 
         val allDetails = mutableListOf<String>()
         allDetails.addAll(illegalReasons)
         allDetails.addAll(warningReasons)
         if (allDetails.isEmpty()) {
-            allDetails.add("Especie, nivel (Nv.${monster.level}), IVs y movimientos cumplen las reglas oficiales.")
+            allDetails.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Species, level (Lv.${monster.level}), IVs, and moves follow official rules.",
+                "Especie, nivel (Nv.${monster.level}), IVs y movimientos cumplen las reglas oficiales."
+            ))
         }
 
         return LegalityReport(

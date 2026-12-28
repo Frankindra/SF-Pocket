@@ -44,6 +44,26 @@ object AppLanguageManager {
         AppCompatDelegate.setApplicationLocales(locales)
     }
 
+    @Volatile
+    internal var testOverrideSpanish: Boolean? = null
+
+    fun isSpanishActive(context: Context? = null): Boolean {
+        testOverrideSpanish?.let { return it }
+        val appTag = runCatching {
+            val locales = AppCompatDelegate.getApplicationLocales()
+            if (!locales.isEmpty) locales.get(0)?.language else null
+        }.getOrNull()
+        if (!appTag.isNullOrBlank()) return appTag.startsWith("es", ignoreCase = true)
+        val ctxTag = runCatching {
+            context?.resources?.configuration?.locales?.get(0)?.language
+        }.getOrNull()
+        if (!ctxTag.isNullOrBlank()) return ctxTag.startsWith("es", ignoreCase = true)
+        return java.util.Locale.getDefault().language.startsWith("es", ignoreCase = true)
+    }
+
+    fun tr(en: String, es: String, context: Context? = null): String =
+        if (isSpanishActive(context)) es else en
+
     fun restoreSavedLocale(context: Context) {
         val mode = getCurrentMode(context)
         val desired = when (mode) {

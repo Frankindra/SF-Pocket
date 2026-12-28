@@ -156,6 +156,7 @@ static uint32_t s_videoBuffer[MAX_CORE_WIDTH * MAX_CORE_HEIGHT];
 static unsigned s_videoWidth = 256;
 static unsigned s_videoHeight = 224;
 static double s_sampleRate = 32000.0;
+static std::atomic<double> s_coreFps{60.0};
 
 static bool s_isRomLoaded = false;
 static std::string s_romTitle = "SF-EMU Standby";
@@ -271,6 +272,21 @@ static int16_t s_audioRingBufferP2[AUDIO_BUFFER_SIZE];
 static std::atomic<size_t> s_audioWriteHeadP2{0};
 static std::atomic<size_t> s_audioReadHeadP2{0};
 static std::atomic<bool> s_audioMuted{false};
+
+// Estado de remuestreo asíncrono (DRC + estiramiento suave + rampa anti-pop)
+// Consumido exclusivamente por SFEMU-AudioThread (reiniciado al descargar core).
+static std::atomic<bool> s_audioSmootherResetReq{true};
+static double s_audioFracPos = 0.0;
+static double s_audioRateRatio = 1.0;
+static int16_t s_audioLastL = 0;
+static int16_t s_audioLastR = 0;
+static bool s_audioWasUnderrun = true;
+static int s_audioFadeInFrames = 0;
+static int s_audioOverflowFadeFrames = 0;
+
+static void resetAudioSmoother() {
+    s_audioSmootherResetReq.store(true, std::memory_order_release);
+}
 static std::atomic<bool> s_skipVideoFrame{false};
 static std::atomic<bool> s_skipAudioFrame{false};
 static std::atomic<bool> s_fastForwardActive{false};
@@ -943,7 +959,7 @@ static std::atomic<int> s_dirtySramMask{0};
 
 static void checkSramModifications() {
     static int s_checkCounter = 0;
-    if (++s_checkCounter % 15 != 0) return; // Chequear periódicamente cada ~15 frames
+    if (++s_checkCounter % 30 != 0) return; // Chequear periódicamente cada ~30 frames (~0.5 s)
 
     SAFE_NATIVE_EXEC({
         // 1. Check P1 SRAM
@@ -1581,7 +1597,9 @@ static bool attachGbPrinterSioDriver(CoreDispatch& coreDisp) {
     }
 #endif
 
+#if defined(__aarch64__)
     // Dynamic fallback scan using WRAM pointer match & self-referential sio->p == gb invariant
+    // Guarded to arm64-v8a: 32-bit mgba_libretro_android.so has a smaller mapping than 0x280000.
     if (!gb && coreDisp.get_memory_data) {
         void* wramPtr = coreDisp.get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
         if (wramPtr) {
@@ -1606,6 +1624,7 @@ static bool attachGbPrinterSioDriver(CoreDispatch& coreDisp) {
             }
         }
     }
+#endif
 
     if (!gb || !sio) {
         LOGE("attachGbPrinterSioDriver: Could not locate struct GB / GBSIO in mGBA");
@@ -1711,6 +1730,67 @@ static retro_proc_address_t cb_hw_get_proc_address(const char *sym) {
     return reinterpret_cast<retro_proc_address_t>(p);
 }
 
+// Restauración completa de estado GLES3 (requerida antes de context_reset de cores HW
+// distintos como PSP -> N64, ya que la caché de GLideN64 asume un contexto GL virgen).
+static void hwResetFullGles3State() {
+    for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {}
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindBuffer(GL_UNIFORM_BUFFER, 0);
+    glBindBuffer(GL_COPY_READ_BUFFER, 0);
+    glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+    glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, 0);
+    for (GLuint i = 0; i < 16; ++i) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+        glBindSampler(i, 0);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    for (GLuint i = 0; i < 16; ++i) {
+        glDisableVertexAttribArray(i);
+    }
+    glUseProgram(0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glDepthRangef(0.0f, 1.0f);
+    glStencilMask(0xFF);
+    glStencilFunc(GL_ALWAYS, 0, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_ONE, GL_ZERO);
+    glBlendColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glFrontFace(GL_CCW);
+    glCullFace(GL_BACK);
+    glPolygonOffset(0.0f, 0.0f);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glDisable(GL_SAMPLE_COVERAGE);
+    glEnable(GL_DITHER);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+    for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {}
+}
+
 static void hwDestroyGlObjects() {
     if (s_hwContextReady && s_hwCallback.context_destroy) {
         SAFE_NATIVE_EXEC({
@@ -1723,6 +1803,9 @@ static void hwDestroyGlObjects() {
     s_hwFboW = 0;
     s_hwFboH = 0;
     s_hwContextReady = false;
+    if (eglGetCurrentContext() != EGL_NO_CONTEXT) {
+        hwResetFullGles3State();
+    }
 }
 
 static void hwResetCoreState() {
@@ -1782,8 +1865,8 @@ static bool hwCreateFbo(unsigned w, unsigned h) {
 // Debe llamarse en el hilo GL antes de retro_run()
 static bool hwEnsureContext() {
     if (s_hwContextLost.exchange(false)) {
-        // Nuevo contexto EGL: los objetos anteriores ya no existen
-        if (s_hwContextReady && s_hwCallback.context_destroy) s_hwCallback.context_destroy();
+        // Nuevo contexto EGL: los objetos GL anteriores ya murieron con el contexto viejo.
+        // NO llamar context_destroy() sobre el contexto EGL nuevo o se corrompen shaders/texturas.
         s_hwFbo = s_hwTex = s_hwDepth = 0;
         s_hwFboW = s_hwFboH = 0;
         s_hwContextReady = false;
@@ -1793,6 +1876,7 @@ static bool hwEnsureContext() {
         if (!hwCreateFbo(w, h)) return false;
     }
     if (!s_hwContextReady) {
+        hwResetFullGles3State();
         if (s_hwCallback.context_reset) s_hwCallback.context_reset();
         s_hwContextReady = true;
         LOGI("HW render: context_reset enviado al core");
@@ -1854,6 +1938,7 @@ static std::unordered_map<std::string, std::string> s_coreDefaultVariables = {
     {"mupen64plus-GLideN64IniBehaviour", "late"},
     {"mupen64plus-GLideN64IniBehavior", "late"},
     {"mupen64plus-EnableFBEmulation", "True"},
+    {"mupen64plus-EnableShadersStorage", "False"},
     {"pcsx_rearmed_psxclock", "70"},
     {"pcsx_rearmed_spuirq", "enabled"},
     {"pcsx_rearmed_async_cd", "sync"},
@@ -2171,6 +2256,10 @@ static bool cb_environment(unsigned cmd, void *data) {
                     var->value = "False";
                     return true;
                 }
+                if (strcmp(var->key, "mupen64plus-EnableShadersStorage") == 0) {
+                    var->value = "False";
+                    return true;
+                }
                 if (strcmp(var->key, "mupen64plus-MaxTxCacheSize") == 0) {
                     var->value = "8000";
                     return true;
@@ -2215,11 +2304,11 @@ static bool cb_environment(unsigned cmd, void *data) {
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_io_timing_method") == 0) {
-                    var->value = "Fast (lag on slow storage)";
+                    var->value = "Host (bugs, less lag)";
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_lower_resolution_for_effects") == 0) {
-                    var->value = "Balanced";
+                    var->value = "Aggressive";
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_inflight_frames") == 0) {
@@ -2230,8 +2319,18 @@ static bool cb_environment(unsigned cmd, void *data) {
                     strcmp(var->key, "ppsspp_skip_buffer_effects") == 0 ||
                     strcmp(var->key, "ppsspp_texture_deposterize") == 0 ||
                     strcmp(var->key, "ppsspp_depth_raster") == 0 ||
-                    strcmp(var->key, "ppsspp_cache_iso") == 0) {
+                    strcmp(var->key, "ppsspp_cache_iso") == 0 ||
+                    strcmp(var->key, "ppsspp_detect_vsync_swap_interval") == 0 ||
+                    strcmp(var->key, "ppsspp_software_rendering") == 0) {
                     var->value = "disabled";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_skip_gpu_readbacks") == 0) {
+                    var->value = "Skip";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_locked_cpu_speed") == 0) {
+                    var->value = "off";
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_auto_frameskip") == 0) {
@@ -3148,6 +3247,10 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                     var->value = "False";
                     return true;
                 }
+                if (strcmp(var->key, "mupen64plus-EnableShadersStorage") == 0) {
+                    var->value = "False";
+                    return true;
+                }
                 if (strcmp(var->key, "mupen64plus-MaxTxCacheSize") == 0) {
                     var->value = "8000";
                     return true;
@@ -3192,11 +3295,11 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_io_timing_method") == 0) {
-                    var->value = "Fast (lag on slow storage)";
+                    var->value = "Host (bugs, less lag)";
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_lower_resolution_for_effects") == 0) {
-                    var->value = "Balanced";
+                    var->value = "Aggressive";
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_inflight_frames") == 0) {
@@ -3207,8 +3310,18 @@ static bool cb_environment_p2(unsigned cmd, void *data) {
                     strcmp(var->key, "ppsspp_skip_buffer_effects") == 0 ||
                     strcmp(var->key, "ppsspp_texture_deposterize") == 0 ||
                     strcmp(var->key, "ppsspp_depth_raster") == 0 ||
-                    strcmp(var->key, "ppsspp_cache_iso") == 0) {
+                    strcmp(var->key, "ppsspp_cache_iso") == 0 ||
+                    strcmp(var->key, "ppsspp_detect_vsync_swap_interval") == 0 ||
+                    strcmp(var->key, "ppsspp_software_rendering") == 0) {
                     var->value = "disabled";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_skip_gpu_readbacks") == 0) {
+                    var->value = "Skip";
+                    return true;
+                }
+                if (strcmp(var->key, "ppsspp_locked_cpu_speed") == 0) {
+                    var->value = "off";
                     return true;
                 }
                 if (strcmp(var->key, "ppsspp_auto_frameskip") == 0) {
@@ -3967,6 +4080,7 @@ static void unloadActiveCoreInternal(bool clearRomBuffers = false) {
         }, {});
         dlclose(s_activeCore.handle);
         s_activeCore = CoreDispatch{};
+        installCrashShield();
     }
     if (clearRomBuffers) {
         cleanupMmap();
@@ -3977,6 +4091,7 @@ static void unloadActiveCoreInternal(bool clearRomBuffers = false) {
     s_audioReadHead.store(0, std::memory_order_release);
     s_audioWriteHeadP2.store(0, std::memory_order_release);
     s_audioReadHeadP2.store(0, std::memory_order_release);
+    resetAudioSmoother();
     clearCoreMemoryDescriptors();
     hwResetCoreState();
     clearVideoBuffers();
@@ -4027,9 +4142,10 @@ static bool switchCoreInternal(const std::string& coreLibPath) {
     if (s_activeCore.handle != nullptr && s_activeCore.loadedPath == coreLibPath) {
         if (coreLibPath.find("parallel_n64") != std::string::npos ||
             coreLibPath.find("mupen64plus") != std::string::npos ||
+            coreLibPath.find("ppsspp") != std::string::npos ||
             coreLibPath.find("pcsx_rearmed") != std::string::npos ||
             coreLibPath.find("melonds") != std::string::npos) {
-            // Mupen64plus, PCSX ReARMed y melonDS requieren descarga limpia entre juegos para resetear hilos, JIT y estados internos
+            // Mupen64plus, PPSSPP, PCSX ReARMed y melonDS requieren descarga limpia entre juegos para resetear hilos, GL, JIT y estados internos
             unloadActiveCoreInternal();
         } else {
             return true; // Already loaded
@@ -4133,6 +4249,7 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_unloadCore(JNIEnv *env, jobjec
     s_loadedSystem.clear();
     s_loadedFilename.clear();
     s_romCrc32 = 0;
+    s_coreFps.store(60.0, std::memory_order_relaxed);
     s_romTitle = "SF-EMU Standby";
     LOGI("Active Libretro core completely unloaded and memory trimmed");
 }
@@ -4376,6 +4493,11 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRom(
     }
     if (avInfo.timing.sample_rate > 8000.0) {
         s_sampleRate = avInfo.timing.sample_rate;
+    }
+    if (avInfo.timing.fps >= 20.0 && avInfo.timing.fps <= 120.0) {
+        s_coreFps.store(avInfo.timing.fps, std::memory_order_relaxed);
+    } else {
+        s_coreFps.store(60.0, std::memory_order_relaxed);
     }
     if (s_hwRenderEnabled.load()) {
         unsigned mw = std::max(avInfo.geometry.max_width, avInfo.geometry.base_width);
@@ -4721,6 +4843,11 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_loadRomFile(
     if (avInfo.timing.sample_rate > 8000.0) {
         s_sampleRate = avInfo.timing.sample_rate;
     }
+    if (avInfo.timing.fps >= 20.0 && avInfo.timing.fps <= 120.0) {
+        s_coreFps.store(avInfo.timing.fps, std::memory_order_relaxed);
+    } else {
+        s_coreFps.store(60.0, std::memory_order_relaxed);
+    }
     if (s_hwRenderEnabled.load()) {
         unsigned mw = std::max(avInfo.geometry.max_width, avInfo.geometry.base_width);
         unsigned mh = std::max(avInfo.geometry.max_height, avInfo.geometry.base_height);
@@ -5003,11 +5130,12 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_getVideoFrame(JNIEnv *env, job
 
         if (hw) {
             hwRestoreFrontendState();
-            // Lectura periódica (cada 15 frames) o bajo demanda para miniaturas/save-states
-            if (s_hwReadbackState.load() == 1 || (++s_hwFrameCounter % 15) == 0) {
+            // Lectura del FBO estrictamente bajo demanda (captura de miniaturas/save-states)
+            // para evitar bloqueos de pipeline GPU (~10-30 ms) durante gameplay normal.
+            if (s_hwReadbackState.load(std::memory_order_acquire) == 1) {
                 hwReadbackToVideoBuffer();
                 hwRestoreFrontendState();
-                if (s_hwReadbackState.load() == 1) s_hwReadbackState.store(2);
+                s_hwReadbackState.store(2, std::memory_order_release);
             }
             return; // GLRenderer muestrea directamente la textura del FBO (sin memcpy ni subida)
         }
@@ -5074,36 +5202,163 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_getAudioSampleRate(JNIEnv *env
     return static_cast<jint>(s_sampleRate);
 }
 
+JNIEXPORT jdouble JNICALL
+Java_com_retrosnes_emulator_core_NativeCoreBridge_getCoreFps(JNIEnv *env, jobject thiz) {
+    return static_cast<jdouble>(s_coreFps.load(std::memory_order_relaxed));
+}
+
 JNIEXPORT jint JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_pullAudio(JNIEnv *env, jobject thiz, jshortArray out_buffer, jint max_samples) {
-    size_t w = s_audioWriteHead.load(std::memory_order_acquire);
-    size_t r = s_audioReadHead.load(std::memory_order_relaxed);
+    (void)thiz;
+    if (!out_buffer || max_samples < 2) return 0;
+    if (s_audioSmootherResetReq.exchange(false, std::memory_order_acq_rel)) {
+        s_audioFracPos = 0.0;
+        s_audioRateRatio = 1.0;
+        s_audioLastL = 0;
+        s_audioLastR = 0;
+        s_audioWasUnderrun = true;
+        s_audioFadeInFrames = 0;
+        s_audioOverflowFadeFrames = 0;
+    }
+    if (!s_isRomLoaded) {
+        return 0;
+    }
+
+    jint capped = (max_samples > 2048) ? 2048 : max_samples;
+    size_t outFrames = static_cast<size_t>(capped / 2);
+    if (outFrames == 0) return 0;
+
+    jshort temp[2048];
+    const double sr = (s_sampleRate >= 8000.0 && s_sampleRate <= 192000.0) ? s_sampleRate : 44100.0;
+    size_t targetFrames = static_cast<size_t>(std::clamp(sr * 0.055, 1024.0, 3200.0));
+
+    size_t w = s_audioWriteHead.load(std::memory_order_acquire) & ~static_cast<size_t>(1);
+    size_t r = s_audioReadHead.load(std::memory_order_relaxed) & ~static_cast<size_t>(1);
     if (r > w) {
         r = w;
         s_audioReadHead.store(r, std::memory_order_release);
-        return 0;
-    }
-    if (w <= r) return 0;
-
-    size_t available = w - r;
-    if (available > 8192) {
-        r = w - 4096;
-        available = 4096;
     }
 
-    size_t count = (available < static_cast<size_t>(max_samples)) ? available : static_cast<size_t>(max_samples);
-    if (count == 0) return 0;
+    size_t availFrames = (w >= r) ? ((w - r) / 2) : 0;
 
-    jshort temp[2048];
-    if (count > 2048) count = 2048;
-
-    for (size_t i = 0; i < count; ++i) {
-        temp[i] = s_audioRingBuffer[(r + i) & (AUDIO_BUFFER_SIZE - 1)];
+    // Overflow con crossfade suave (sin clic metálico)
+    if (availFrames > targetFrames * 3) {
+        r = w - (targetFrames * 2) * 2;
+        s_audioFracPos = 0.0;
+        s_audioOverflowFadeFrames = 32;
+        availFrames = (w - r) / 2;
     }
-    s_audioReadHead.store(r + count, std::memory_order_release);
 
-    env->SetShortArrayRegion(out_buffer, 0, count, temp);
-    return static_cast<jint>(count);
+    // Underrun severo: emitir rampa lineal anti-pop hacia silencio en vez de cortar en seco
+    if (availFrames < 4) {
+        size_t emitFrames = std::min<size_t>(outFrames, 256);
+        int16_t startL = s_audioLastL;
+        int16_t startR = s_audioLastR;
+        bool needRamp = (startL != 0 || startR != 0);
+        for (size_t i = 0; i < emitFrames; ++i) {
+            if (needRamp && i < 64) {
+                float gain = 1.0f - (static_cast<float>(i + 1) / 64.0f);
+                temp[i * 2] = static_cast<int16_t>(startL * gain);
+                temp[i * 2 + 1] = static_cast<int16_t>(startR * gain);
+            } else {
+                temp[i * 2] = 0;
+                temp[i * 2 + 1] = 0;
+            }
+        }
+        s_audioLastL = 0;
+        s_audioLastR = 0;
+        s_audioWasUnderrun = true;
+        s_audioRateRatio = s_audioRateRatio * 0.90 + 0.85 * 0.10;
+        env->SetShortArrayRegion(out_buffer, 0, static_cast<jsize>(emitFrames * 2), temp);
+        return static_cast<jint>(emitFrames * 2);
+    }
+
+    // Control Dinámico de Tasa (DRC) + estiramiento adaptativo suave (rango [0.82, 1.12])
+    double err = (static_cast<double>(availFrames) - static_cast<double>(targetFrames)) / static_cast<double>(targetFrames);
+    err = std::clamp(err, -1.0, 1.0);
+    double desiredRatio = (err < 0.0) ? (1.0 + err * 0.18) : (1.0 + err * 0.12);
+    s_audioRateRatio = s_audioRateRatio * 0.92 + desiredRatio * 0.08;
+
+    if (s_audioWasUnderrun) {
+        s_audioFadeInFrames = 64;
+        s_audioWasUnderrun = false;
+    }
+
+    const int16_t fadeBaseL = s_audioLastL;
+    const int16_t fadeBaseR = s_audioLastR;
+    int16_t outL = fadeBaseL;
+    int16_t outR = fadeBaseR;
+    bool hitTailUnderrun = false;
+    int tailRampIdx = 0;
+    int16_t tailStartL = 0;
+    int16_t tailStartR = 0;
+
+    for (size_t i = 0; i < outFrames; ++i) {
+        if (!hitTailUnderrun) {
+            size_t avail = (w >= r) ? ((w - r) / 2) : 0;
+            size_t wholePos = static_cast<size_t>(s_audioFracPos);
+            if (wholePos + 1 < avail) {
+                double frac = s_audioFracPos - static_cast<double>(wholePos);
+                size_t idx0 = (r + wholePos * 2) & (AUDIO_BUFFER_SIZE - 1);
+                size_t idx1 = (r + (wholePos + 1) * 2) & (AUDIO_BUFFER_SIZE - 1);
+                double l0 = static_cast<double>(s_audioRingBuffer[idx0]);
+                double r0 = static_cast<double>(s_audioRingBuffer[(idx0 + 1) & (AUDIO_BUFFER_SIZE - 1)]);
+                double l1 = static_cast<double>(s_audioRingBuffer[idx1]);
+                double r1 = static_cast<double>(s_audioRingBuffer[(idx1 + 1) & (AUDIO_BUFFER_SIZE - 1)]);
+                double l = l0 + (l1 - l0) * frac;
+                double ri = r0 + (r1 - r0) * frac;
+
+                if (s_audioFadeInFrames > 0) {
+                    double mix = 1.0 - (static_cast<double>(s_audioFadeInFrames) / 64.0);
+                    l = fadeBaseL + (l - fadeBaseL) * mix;
+                    ri = fadeBaseR + (ri - fadeBaseR) * mix;
+                    s_audioFadeInFrames--;
+                } else if (s_audioOverflowFadeFrames > 0) {
+                    double mix = 1.0 - (static_cast<double>(s_audioOverflowFadeFrames) / 32.0);
+                    l = fadeBaseL + (l - fadeBaseL) * mix;
+                    ri = fadeBaseR + (ri - fadeBaseR) * mix;
+                    s_audioOverflowFadeFrames--;
+                }
+
+                outL = static_cast<int16_t>(std::clamp(l, -32768.0, 32767.0));
+                outR = static_cast<int16_t>(std::clamp(ri, -32768.0, 32767.0));
+
+                s_audioFracPos += s_audioRateRatio;
+                if (s_audioFracPos >= 1.0) {
+                    size_t advance = static_cast<size_t>(s_audioFracPos);
+                    r += advance * 2;
+                    s_audioFracPos -= static_cast<double>(advance);
+                }
+            } else {
+                hitTailUnderrun = true;
+                tailStartL = outL;
+                tailStartR = outR;
+                tailRampIdx = 0;
+                s_audioWasUnderrun = true;
+                s_audioFracPos = 0.0;
+                r = w;
+            }
+        }
+        if (hitTailUnderrun) {
+            if (tailRampIdx < 64 && (tailStartL != 0 || tailStartR != 0)) {
+                float gain = 1.0f - (static_cast<float>(++tailRampIdx) / 64.0f);
+                outL = static_cast<int16_t>(tailStartL * gain);
+                outR = static_cast<int16_t>(tailStartR * gain);
+            } else {
+                outL = 0;
+                outR = 0;
+            }
+        }
+        temp[i * 2] = outL;
+        temp[i * 2 + 1] = outR;
+    }
+
+    s_audioLastL = outL;
+    s_audioLastR = outR;
+    s_audioReadHead.store(r, std::memory_order_release);
+
+    env->SetShortArrayRegion(out_buffer, 0, static_cast<jsize>(outFrames * 2), temp);
+    return static_cast<jint>(outFrames * 2);
 }
 
 JNIEXPORT void JNICALL
@@ -5356,6 +5611,14 @@ Java_com_retrosnes_emulator_core_NativeCoreBridge_runHeadlessFrames(JNIEnv *env,
 
 JNIEXPORT jboolean JNICALL
 Java_com_retrosnes_emulator_core_NativeCoreBridge_hasVisualContent(JNIEnv *env, jobject thiz) {
+    if (s_hwRenderEnabled.load(std::memory_order_relaxed)) {
+        // Pedir una lectura bajo demanda del FBO al hilo GL antes de inspeccionar píxeles
+        s_hwReadbackState.store(1, std::memory_order_release);
+        for (int i = 0; i < 20 && s_hwReadbackState.load(std::memory_order_acquire) != 2; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        s_hwReadbackState.store(0, std::memory_order_release);
+    }
     std::lock_guard<std::mutex> lock(s_coreMutex);
     if (!s_isRomLoaded) return JNI_FALSE;
     int nonBlackCount = 0;

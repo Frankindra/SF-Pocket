@@ -26,6 +26,7 @@ object NativeCoreBridge {
     external fun getVideoWidth(): Int
     external fun getVideoHeight(): Int
     external fun getAudioSampleRate(): Int
+    external fun getCoreFps(): Double
     external fun pullAudio(outBuffer: ShortArray, maxSamples: Int): Int
     external fun saveState(slot: Int): Boolean
     external fun loadState(slot: Int): Boolean

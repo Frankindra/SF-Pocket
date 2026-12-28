@@ -122,8 +122,15 @@ fun LibraryComposeScreen(
     var activeRailLetter by remember { mutableStateOf<Char?>(null) }
     val headerAccent = if (showFavoritesOnly) SFPocketColors.AccentGold else (selectedConsole?.brandStyle()?.accent ?: SFPocketColors.AccentCyan)
 
-    val countsByConsole = remember(games) {
-        games.filter { !it.isSpacer }.groupingBy { it.console }.eachCount()
+    val is3dsSupported = remember(context) {
+        com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(context)
+    }
+    val visibleGames = remember(games, is3dsSupported) {
+        if (is3dsSupported) games else games.filter { it.console != ConsoleType.N3DS }
+    }
+
+    val countsByConsole = remember(visibleGames) {
+        visibleGames.filter { !it.isSpacer }.groupingBy { it.console }.eachCount()
     }
 
     val availableConsoles = remember(countsByConsole) {
@@ -143,8 +150,8 @@ fun LibraryComposeScreen(
         activeRailLetter = null
     }
 
-    val favoriteGames = remember(games, coverCacheVersion) {
-        games.filter { g ->
+    val favoriteGames = remember(visibleGames, coverCacheVersion) {
+        visibleGames.filter { g ->
             !g.isSpacer && try {
                 CartridgeManager.isFavoriteGame(context, g.console, g.crc32, g.title)
             } catch (_: Throwable) {
@@ -160,9 +167,9 @@ fun LibraryComposeScreen(
         }
     }
 
-    val filteredGames = remember(games, selectedConsole, showFavoritesOnly, searchQuery, favoriteGames) {
+    val filteredGames = remember(visibleGames, selectedConsole, showFavoritesOnly, searchQuery, favoriteGames) {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
-        val base = if (showFavoritesOnly) favoriteGames else games
+        val base = if (showFavoritesOnly) favoriteGames else visibleGames
         base.filter { g ->
             !g.isSpacer &&
                 (showFavoritesOnly || selectedConsole == null || g.console == selectedConsole) &&
@@ -171,8 +178,8 @@ fun LibraryComposeScreen(
     }
 
     // Top 6 últimos jugados en la pestaña TODAS (también se mantienen abajo en su letra A–Z)
-    val recentTop6 = remember(games, recentGamesVersion) {
-        val active = games.filter { !it.isSpacer }
+    val recentTop6 = remember(visibleGames, recentGamesVersion) {
+        val active = visibleGames.filter { !it.isSpacer }
         if (active.isEmpty()) {
             emptyList()
         } else {

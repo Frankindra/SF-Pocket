@@ -70,6 +70,7 @@ object CoreManager {
         }
         if (console == ConsoleType.PSP) {
             ensurePpssppAssets(context)
+            runCatching { com.retrosnes.emulator.library.CartridgeManager.restorePspSavesFromExternal(context) }
         }
 
         val corePath = getOrExtractCorePath(context, console.coreLibName)
@@ -159,6 +160,29 @@ object CoreManager {
         }
 
         return File(context.applicationInfo.nativeLibraryDir, libName).absolutePath
+    }
+
+    fun hasSplitscreenCore(context: Context): Boolean {
+        val libName = "mgba_splitscreen_libretro_android.so"
+        val namesToTry = listOf("lib$libName", libName)
+        for (name in namesToTry) {
+            val nativeLib = File(context.applicationInfo.nativeLibraryDir, name)
+            if (nativeLib.isFile && nativeLib.length() > 0L) return true
+        }
+        val coresDir = File(context.filesDir, "cores/${getActiveAbi()}")
+        for (name in namesToTry) {
+            val extracted = File(coresDir, name)
+            if (extracted.isFile && extracted.length() > 10000L) return true
+        }
+        return try {
+            ZipFile(context.applicationInfo.sourceDir).use { zip ->
+                getProcessSupportedAbis().any { abi ->
+                    namesToTry.any { name -> zip.getEntry("lib/$abi/$name") != null }
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun getSplitscreenCorePath(context: Context): String {

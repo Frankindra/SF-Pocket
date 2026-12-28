@@ -336,7 +336,7 @@ object RetroAchievementsManager {
                 val cleanUser = username.trim()
                 val cleanPass = passOrToken.trim()
                 if (cleanUser.isEmpty() || cleanPass.isEmpty()) {
-                    runOnMain { callback(false, "Usuario y contraseña / clave no pueden estar vacíos") }
+                    runOnMain { callback(false, com.retrosnes.emulator.ui.AppLanguageManager.tr("Username and password / key cannot be empty", "Usuario y contraseña / clave no pueden estar vacíos")) }
                     return@Thread
                 }
 
@@ -368,7 +368,7 @@ object RetroAchievementsManager {
                             val token = json.optString("Token", "").ifBlank { cleanPass }
                             val user = json.optString("User", cleanUser).ifBlank { cleanUser }
                             saveCredentialsWithMode(context, user, token, "connect")
-                            runOnMain { callback(true, "¡Sesión iniciada con éxito en RetroAchievements!") }
+                            runOnMain { callback(true, com.retrosnes.emulator.ui.AppLanguageManager.tr("Signed in to RetroAchievements!", "¡Sesión iniciada con éxito en RetroAchievements!")) }
                             return@Thread
                         } else {
                             loginErrorMsg = json.optString("Error", loginErrorMsg)
@@ -389,7 +389,7 @@ object RetroAchievementsManager {
                                 val resolvedToken = tokJson.optString("Token", cleanPass).ifBlank { cleanPass }
                                 val resolvedUser = tokJson.optString("User", cleanUser).ifBlank { cleanUser }
                                 saveCredentialsWithMode(context, resolvedUser, resolvedToken, "connect")
-                                runOnMain { callback(true, "¡Conectado correctamente con Connect Token!") }
+                                runOnMain { callback(true, com.retrosnes.emulator.ui.AppLanguageManager.tr("Connected with Connect Token!", "¡Conectado correctamente con Connect Token!")) }
                                 return@Thread
                             }
                         }
@@ -403,7 +403,7 @@ object RetroAchievementsManager {
                             val apiJson = JSONObject(apiResp)
                             if (apiJson.has("Points") || apiJson.has("SoftcorePoints") || apiJson.has("User")) {
                                 saveCredentialsWithMode(context, cleanUser, cleanPass, "webapi")
-                                runOnMain { callback(true, "¡Conectado con éxito mediante Web API Key!") }
+                                runOnMain { callback(true, com.retrosnes.emulator.ui.AppLanguageManager.tr("Connected with Web API Key!", "¡Conectado con éxito mediante Web API Key!")) }
                                 return@Thread
                             }
                         }
@@ -415,7 +415,7 @@ object RetroAchievementsManager {
                             if (profJson.has("User") || profJson.has("TotalPoints") || profJson.has("ID")) {
                                 val realUser = profJson.optString("User", cleanUser).ifBlank { cleanUser }
                                 saveCredentialsWithMode(context, realUser, cleanPass, "webapi")
-                                runOnMain { callback(true, "¡Conectado con éxito mediante Web API Key!") }
+                                runOnMain { callback(true, com.retrosnes.emulator.ui.AppLanguageManager.tr("Connected with Web API Key!", "¡Conectado con éxito mediante Web API Key!")) }
                                 return@Thread
                             }
                         }
@@ -432,10 +432,10 @@ object RetroAchievementsManager {
                 if (code > 0) {
                     runOnMain { callback(false, "Error: $loginErrorMsg") }
                 } else {
-                    runOnMain { callback(false, "No se pudo conectar con RetroAchievements. Verifica tu conexión a Internet.") }
+                    runOnMain { callback(false, com.retrosnes.emulator.ui.AppLanguageManager.tr("Could not connect to RetroAchievements. Check your Internet connection.", "No se pudo conectar con RetroAchievements. Verifica tu conexión a Internet.")) }
                 }
             } catch (e: Exception) {
-                runOnMain { callback(false, "Error al conectar: ${e.localizedMessage ?: "Error desconocido"}") }
+                runOnMain { callback(false, com.retrosnes.emulator.ui.AppLanguageManager.tr("Connection error: ${e.localizedMessage ?: "Unknown error"}", "Error al conectar: ${e.localizedMessage ?: "Error desconocido"}")) }
             }
         }.start()
     }

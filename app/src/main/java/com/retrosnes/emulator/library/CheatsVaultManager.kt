@@ -193,12 +193,12 @@ object CheatsVaultManager {
                 val code = cCursor.getString(1) ?: ""
                 if (desc.isNotBlank() && code.isNotBlank()) {
                     val category = when {
-                        desc.contains("life", ignoreCase = true) || desc.contains("vida", ignoreCase = true) -> "Vidas"
-                        desc.contains("health", ignoreCase = true) || desc.contains("salud", ignoreCase = true) || desc.contains("invincib", ignoreCase = true) -> "Salud"
-                        desc.contains("money", ignoreCase = true) || desc.contains("dinero", ignoreCase = true) || desc.contains("rupee", ignoreCase = true) || desc.contains("gold", ignoreCase = true) -> "Economía"
-                        desc.contains("ball", ignoreCase = true) || desc.contains("candy", ignoreCase = true) || desc.contains("item", ignoreCase = true) || desc.contains("objeto", ignoreCase = true) -> "Objetos"
-                        desc.contains("event", ignoreCase = true) || desc.contains("ticket", ignoreCase = true) || desc.contains("arceus", ignoreCase = true) -> "Eventos"
-                        desc.contains("wall", ignoreCase = true) || desc.contains("walk", ignoreCase = true) || desc.contains("jump", ignoreCase = true) -> "Habilidad"
+                        desc.contains("life", ignoreCase = true) || desc.contains("vida", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Lives", "Vidas")
+                        desc.contains("health", ignoreCase = true) || desc.contains("salud", ignoreCase = true) || desc.contains("invincib", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Health", "Salud")
+                        desc.contains("money", ignoreCase = true) || desc.contains("dinero", ignoreCase = true) || desc.contains("rupee", ignoreCase = true) || desc.contains("gold", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Economy", "Economía")
+                        desc.contains("ball", ignoreCase = true) || desc.contains("candy", ignoreCase = true) || desc.contains("item", ignoreCase = true) || desc.contains("objeto", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Items", "Objetos")
+                        desc.contains("event", ignoreCase = true) || desc.contains("ticket", ignoreCase = true) || desc.contains("arceus", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Events", "Eventos")
+                        desc.contains("wall", ignoreCase = true) || desc.contains("walk", ignoreCase = true) || desc.contains("jump", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Ability", "Habilidad")
                         else -> "General"
                     }
                     result.add(PresetCheat(desc, desc, code, category))
@@ -251,11 +251,11 @@ object CheatsVaultManager {
                     val code = cCursor.getString(1) ?: ""
                     if (desc.isNotBlank() && code.isNotBlank()) {
                         val category = when {
-                            desc.contains("life", ignoreCase = true) || desc.contains("vida", ignoreCase = true) -> "Vidas"
-                            desc.contains("health", ignoreCase = true) || desc.contains("salud", ignoreCase = true) -> "Salud"
-                            desc.contains("money", ignoreCase = true) || desc.contains("dinero", ignoreCase = true) -> "Economía"
-                            desc.contains("ball", ignoreCase = true) || desc.contains("candy", ignoreCase = true) || desc.contains("item", ignoreCase = true) -> "Objetos"
-                            desc.contains("event", ignoreCase = true) || desc.contains("ticket", ignoreCase = true) -> "Eventos"
+                            desc.contains("life", ignoreCase = true) || desc.contains("vida", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Lives", "Vidas")
+                            desc.contains("health", ignoreCase = true) || desc.contains("salud", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Health", "Salud")
+                            desc.contains("money", ignoreCase = true) || desc.contains("dinero", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Economy", "Economía")
+                            desc.contains("ball", ignoreCase = true) || desc.contains("candy", ignoreCase = true) || desc.contains("item", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Items", "Objetos")
+                            desc.contains("event", ignoreCase = true) || desc.contains("ticket", ignoreCase = true) -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Events", "Eventos")
                             else -> "General"
                         }
                         cheats.add(PresetCheat(desc, desc, code, category))

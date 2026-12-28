@@ -373,7 +373,8 @@
     <string name="qm_3ds_driver_system">System Vulkan</string>
     <string name="qm_3ds_driver_restart">Applies on next 3DS game launch (%1$s)</string>
     <string name="qm_3ds_swap_screens">Swap Top / Bottom Screens</string>
-    <string name="qm_3ds_unsupported">Nintendo 3DS requires Android 10 (API 29) or newer.</string>
+    <string name="qm_3ds_unsupported">Nintendo 3DS requires a 64-bit device with Android 10 (API 29) or newer.</string>
+    <string name="gba_link_64bit_only">GBA Split-Screen Link requires a 64-bit device.</string>
     <string name="qm_3ds_swkbd_title">3DS Text Input</string>
     <string name="qm_3ds_core_error">3DS engine notice: %1$s</string>
     <string name="qm_3ds_encrypted_error">This 3DS ROM is encrypted. Please use a decrypted ROM.</string>
@@ -408,4 +409,7 @@
     <string name="notice_nds_res_applied">NDS sharp scale set to %1$dx</string>
     <string name="notice_psp_frameskip_on">PSP Auto Frameskip enabled</string>
     <string name="notice_psp_frameskip_off">PSP Auto Frameskip disabled</string>
+    <string name="qm_clear_shader_cache">Clear Shader Cache</string>
+    <string name="qm_clear_shader_cache_sub">Fixes occasional black or missing textures on next launch</string>
+    <string name="notice_shader_cache_cleared">Shader cache cleared (%1$d files). Restart game to rebuild.</string>
 </resources>

@@ -1,3 +1,7 @@
+# Keep readable open-source (GPLv3) symbol names so antivirus scanners do not flag "obfuscated"
+# while retaining full R8 dead-code shrinking & resource shrinking.
+-dontobfuscate
+
 # Keep JNI native methods and bridge class
 -keepclasseswithmembernames class * {
     native <methods>;

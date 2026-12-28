@@ -373,7 +373,8 @@
     <string name="qm_3ds_driver_system">Vulkan del sistema</string>
     <string name="qm_3ds_driver_restart">Se aplica al abrir el próximo juego 3DS (%1$s)</string>
     <string name="qm_3ds_swap_screens">Intercambiar pantallas</string>
-    <string name="qm_3ds_unsupported">Nintendo 3DS requiere Android 10 (API 29) o superior.</string>
+    <string name="qm_3ds_unsupported">Nintendo 3DS requiere un dispositivo de 64 bits con Android 10 (API 29) o superior.</string>
+    <string name="gba_link_64bit_only">Cable Link GBA en pantalla dividida requiere un dispositivo de 64 bits.</string>
     <string name="qm_3ds_swkbd_title">Entrada de texto 3DS</string>
     <string name="qm_3ds_core_error">Aviso del motor 3DS: %1$s</string>
     <string name="qm_3ds_encrypted_error">Esta ROM de 3DS está cifrada. Usa una versión descifrada.</string>
@@ -408,4 +409,7 @@
     <string name="notice_nds_res_applied">Escalado nítido NDS ajustado a %1$dx</string>
     <string name="notice_psp_frameskip_on">Salto automático PSP activado</string>
     <string name="notice_psp_frameskip_off">Salto automático PSP desactivado</string>
+    <string name="qm_clear_shader_cache">Limpiar caché de shaders</string>
+    <string name="qm_clear_shader_cache_sub">Corrige fallos ocasionales de shaders o pantalla negra</string>
+    <string name="notice_shader_cache_cleared">Caché de shaders limpiado (%1$d archivos). Reinicia el juego.</string>
 </resources>

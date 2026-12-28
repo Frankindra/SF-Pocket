@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties()
+val hasReleaseKeystore = keystorePropsFile.isFile
+if (hasReleaseKeystore) {
+    keystorePropsFile.inputStream().use { keystoreProps.load(it) }
 }
 
 android {
@@ -12,21 +21,26 @@ android {
     defaultConfig {
         applicationId = "com.superfrank.pocket"
         minSdk = 24
-        targetSdk = 30
-        versionCode = 7
-        versionName = "0.0.7"
+        targetSdk = 34
+        versionCode = 8
+        versionName = "0.0.8"
         resourceConfigurations += listOf("en", "es")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk {
-            // Cores disponibles compilados para 64-bit (arm64-v8a)
-            abiFilters.addAll(listOf("arm64-v8a"))
-        }
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_shared")
                 cppFlags += "-std=c++17 -O3 -fexceptions"
             }
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 
@@ -42,7 +56,17 @@ android {
     applicationVariants.all {
         outputs.all {
             val output = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            output?.outputFileName = if (buildType.name == "release") "SF-Pocket.apk" else "SF-Pocket-${buildType.name}.apk"
+            val abiFilter = output?.getFilter(com.android.build.OutputFile.ABI)
+            val abiSuffix = when (abiFilter) {
+                "arm64-v8a" -> "arm64"
+                "armeabi-v7a" -> "arm32"
+                else -> "universal"
+            }
+            output?.outputFileName = if (buildType.name == "release") {
+                "SF-Pocket-$abiSuffix.apk"
+            } else {
+                "SF-Pocket-${buildType.name}-$abiSuffix.apk"
+            }
         }
     }
 
@@ -54,11 +78,27 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                val storePath = keystoreProps.getProperty("storeFile")
+                storeFile = rootProject.file(storePath)
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -147,6 +147,29 @@ class PkVaultDB(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, nul
                 instance ?: PkVaultDB(context.applicationContext).also { instance = it }
             }
         }
+
+        fun resetInstance() {
+            synchronized(this) {
+                runCatching { instance?.close() }
+                instance = null
+            }
+        }
+    }
+
+    fun checkpointAndFlush() {
+        runCatching {
+            writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)?.use { c ->
+                c.moveToFirst()
+            }
+        }
+    }
+
+    fun getTotalMonsterCount(): Int {
+        return runCatching {
+            readableDatabase.rawQuery("SELECT COUNT(*) FROM $TABLE_VAULT", null)?.use { c ->
+                if (c.moveToFirst()) c.getInt(0) else 0
+            } ?: 0
+        }.getOrDefault(0)
     }
 
     override fun onCreate(db: SQLiteDatabase) {

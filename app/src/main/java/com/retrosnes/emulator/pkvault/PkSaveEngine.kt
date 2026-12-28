@@ -2479,7 +2479,7 @@ object PkSaveEngine {
 
     fun canTransferToGen(monster: UniversalMonster, targetSaveGen: SaveGeneration): TransferResult {
         if (targetSaveGen == SaveGeneration.UNKNOWN || targetSaveGen.generationNumber !in 1..7) {
-            return TransferResult(false, null, "Generación destino desconocida o partida no válida.")
+            return TransferResult(false, null, com.retrosnes.emulator.ui.AppLanguageManager.tr("Unknown target generation or invalid save file.", "Generación destino desconocida o partida no válida."))
         }
         repairLegacyCorruptedMonster(monster)
 
@@ -2491,7 +2491,10 @@ object PkSaveEngine {
             return TransferResult(
                 false,
                 null,
-                "No se puede transferir a ${targetSaveGen.displayName}: Especie #${monster.nationalDex} (${monster.displayName}) supera el límite (#$maxDex) de esta edición."
+                com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                    "Cannot transfer to ${targetSaveGen.displayName}: Species #${monster.nationalDex} (${monster.displayName}) exceeds this edition's limit (#$maxDex).",
+                    "No se puede transferir a ${targetSaveGen.displayName}: Especie #${monster.nationalDex} (${monster.displayName}) supera el límite (#$maxDex) de esta edición."
+                )
             )
         }
 
@@ -2502,7 +2505,10 @@ object PkSaveEngine {
         for (m in rawMoves) {
             if (m > 0 && m > maxMove) {
                 val mName = PkLegalityAndDataEngine.getMoveInfo(m).name
-                notes.add("Ataque $mName (#$m) retirado (no existe en ${targetSaveGen.displayName}).")
+                notes.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                    "Move $mName (#$m) removed (does not exist in ${targetSaveGen.displayName}).",
+                    "Ataque $mName (#$m) retirado (no existe en ${targetSaveGen.displayName})."
+                ))
             } else if (m in 1..maxMove && !moves.contains(m) && outIdx < 4) {
                 moves[outIdx++] = m
             }
@@ -2514,7 +2520,10 @@ object PkSaveEngine {
                 targetGen
             ).firstOrNull { it in 1..maxMove } ?: 33
             moves[0] = fallback.coerceIn(1, maxMove)
-            notes.add("Se asignó ${PkLegalityAndDataEngine.getMoveInfo(moves[0]).name} como movimiento base seguro.")
+            notes.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Assigned ${PkLegalityAndDataEngine.getMoveInfo(moves[0]).name} as a safe base move.",
+                "Se asignó ${PkLegalityAndDataEngine.getMoveInfo(moves[0]).name} como movimiento base seguro."
+            ))
         }
 
         val mappedItem = if (targetGen == 1) {
@@ -2523,23 +2532,35 @@ object PkSaveEngine {
             PkLegalityAndDataEngine.mapOrSanitizeItemForSaveGen(monster.heldItem, monster.sourceGen, targetSaveGen)
         }
         if (monster.heldItem > 0 && mappedItem == 0) {
-            notes.add("Objeto equipado retirado (incompatible con ${targetSaveGen.displayName}).")
+            notes.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Held item removed (incompatible with ${targetSaveGen.displayName}).",
+                "Objeto equipado retirado (incompatible con ${targetSaveGen.displayName})."
+            ))
         }
 
         val maxBall = targetSaveGen.maxBallId
         val safeBall = if (monster.pokeBall in 1..maxBall) monster.pokeBall else 4
         if (monster.pokeBall != safeBall) {
-            notes.add("Poké Ball ajustada a Poké Ball estándar (incompatible con ${targetSaveGen.displayName}).")
+            notes.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Poké Ball adjusted to standard Poké Ball (incompatible with ${targetSaveGen.displayName}).",
+                "Poké Ball ajustada a Poké Ball estándar (incompatible con ${targetSaveGen.displayName})."
+            ))
         }
 
         val safeAbility = sanitizeAbilityForGeneration(monster.abilityId, targetSaveGen)
         if (monster.abilityId > 0 && targetSaveGen.maxAbilityId > 0 && monster.abilityId > targetSaveGen.maxAbilityId) {
-            notes.add("Habilidad #${monster.abilityId} no existe en ${targetSaveGen.displayName}; se ajustó a una válida (#$safeAbility).")
+            notes.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Ability #${monster.abilityId} does not exist in ${targetSaveGen.displayName}; adjusted to a valid one (#$safeAbility).",
+                "Habilidad #${monster.abilityId} no existe en ${targetSaveGen.displayName}; se ajustó a una válida (#$safeAbility)."
+            ))
         }
 
         val safeForm = sanitizeFormForGeneration(monster.nationalDex, monster.formId, targetSaveGen)
         if (monster.formId > 0 && safeForm != monster.formId) {
-            notes.add("Forma #${monster.formId} no existe en ${targetSaveGen.displayName}; se normalizó a forma base (#$safeForm).")
+            notes.add(com.retrosnes.emulator.ui.AppLanguageManager.tr(
+                "Form #${monster.formId} does not exist in ${targetSaveGen.displayName}; normalized to base form (#$safeForm).",
+                "Forma #${monster.formId} no existe en ${targetSaveGen.displayName}; se normalizó a forma base (#$safeForm)."
+            ))
         }
 
         val safeGender = PkLegalityAndDataEngine.sanitizeGenderForSpecies(monster.nationalDex, monster.gender)

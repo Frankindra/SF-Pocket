@@ -324,7 +324,7 @@ object NetplayManager {
                     }
 
                     mainHandler.post {
-                        onClientJoined?.invoke("Jugador $assignedSlot conectado (${socket.inetAddress.hostAddress})")
+                        onClientJoined?.invoke(com.retrosnes.emulator.ui.AppLanguageManager.tr("Player $assignedSlot connected (${socket.inetAddress.hostAddress})", "Jugador $assignedSlot conectado (${socket.inetAddress.hostAddress})"))
                         onClientCountChanged?.invoke(connectedClients.size + 1)
                     }
 
@@ -333,7 +333,7 @@ object NetplayManager {
             } catch (e: Exception) {
                 if (isRunning.get()) {
                     Log.e(TAG, "Error in createRoom: ${e.message}", e)
-                    mainHandler.post { onError("Error al crear sala: ${e.message}") }
+                    mainHandler.post { onError(com.retrosnes.emulator.ui.AppLanguageManager.tr("Failed to create room: ${e.message}", "Error al crear sala: ${e.message}")) }
                     disconnect()
                 }
             }
@@ -360,7 +360,7 @@ object NetplayManager {
                 // 1. Buscar Host en la LAN usando sondeo UDP de 4 dígitos
                 val hostEndpoint = probeHostByPin(pin, timeoutMs = 8000)
                 if (hostEndpoint == null) {
-                    mainHandler.post { onError("No se encontró ninguna sala con el PIN $pin en la misma red Wi-Fi.") }
+                    mainHandler.post { onError(com.retrosnes.emulator.ui.AppLanguageManager.tr("No room found with PIN $pin on this Wi-Fi network.", "No se encontró ninguna sala con el PIN $pin en la misma red Wi-Fi.")) }
                     disconnect()
                     return@Thread
                 }
@@ -379,7 +379,7 @@ object NetplayManager {
                 isSessionActive = true
 
                 mainHandler.post {
-                    onConnected("Conectado con el Anfitrión (${hostEndpoint.first})")
+                    onConnected(com.retrosnes.emulator.ui.AppLanguageManager.tr("Connected to Host (${hostEndpoint.first})", "Conectado con el Anfitrión (${hostEndpoint.first})"))
                     onConnectedToHost?.invoke(hostEndpoint.first)
                 }
 
@@ -387,7 +387,7 @@ object NetplayManager {
             } catch (e: Exception) {
                 if (isRunning.get()) {
                     Log.e(TAG, "Error in joinRoom: ${e.message}", e)
-                    mainHandler.post { onError("Error al unirse: ${e.message}") }
+                    mainHandler.post { onError(com.retrosnes.emulator.ui.AppLanguageManager.tr("Failed to join: ${e.message}", "Error al unirse: ${e.message}")) }
                     disconnect()
                 }
             }
@@ -546,7 +546,7 @@ object NetplayManager {
                 if (isRunning.get()) {
                     Log.d(TAG, "Receive loop terminated: ${e.message}")
                     mainHandler.post {
-                        onSessionEnded?.invoke("Conexión finalizada (${e.localizedMessage ?: "Desconectado"})")
+                        onSessionEnded?.invoke(com.retrosnes.emulator.ui.AppLanguageManager.tr("Connection ended (${e.localizedMessage ?: "Disconnected"})", "Conexión finalizada (${e.localizedMessage ?: "Desconectado"})"))
                     }
                     disconnect()
                 }
@@ -600,7 +600,7 @@ object NetplayManager {
                     }
                     if (connectedClients.isEmpty()) {
                         mainHandler.post {
-                            onSessionEnded?.invoke("Todos los jugadores remotos se han desconectado.")
+                            onSessionEnded?.invoke(com.retrosnes.emulator.ui.AppLanguageManager.tr("All remote players have disconnected.", "Todos los jugadores remotos se han desconectado."))
                         }
                         disconnect()
                     }
@@ -771,7 +771,7 @@ object NetplayManager {
             }
             MSG_DISCONNECT -> {
                 mainHandler.post {
-                    onSessionEnded?.invoke("El otro jugador se ha desconectado.")
+                    onSessionEnded?.invoke(com.retrosnes.emulator.ui.AppLanguageManager.tr("The other player has disconnected.", "El otro jugador se ha desconectado."))
                 }
                 disconnect()
             }

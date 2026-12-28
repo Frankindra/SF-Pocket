@@ -8,6 +8,7 @@ import android.opengl.GLUtils
 import android.opengl.Matrix
 import com.retrosnes.emulator.core.NativeCoreBridge
 import com.retrosnes.emulator.library.ConsoleType
+import com.retrosnes.emulator.ui.AppLanguageManager
 import com.retrosnes.emulator.ui.ScreenFormFactor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,10 +17,13 @@ import java.nio.ShortBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-enum class AspectRatio(val displayName: String) {
-    ASPECT_4_3("Aspecto Nativo de Consola"),
-    PIXEL_PERFECT("Pixel Perfect (1:1)"),
-    STRETCHED("Pantalla Completa")
+enum class AspectRatio(private val displayNameEn: String, private val displayNameEs: String) {
+    ASPECT_4_3("Native Console Aspect", "Aspecto Nativo de Consola"),
+    PIXEL_PERFECT("Pixel Perfect (1:1)", "Pixel Perfect (1:1)"),
+    STRETCHED("Full Screen", "Pantalla Completa");
+
+    val displayName: String
+        get() = AppLanguageManager.tr(displayNameEn, displayNameEs)
 }
 
 class GLRenderer : GLSurfaceView.Renderer {
@@ -36,6 +40,7 @@ class GLRenderer : GLSurfaceView.Renderer {
     var currentConsole: ConsoleType = ConsoleType.SNES
         set(value) {
             field = value
+            fpsRefreshCounter = 0
             updateProjection()
         }
 
@@ -118,10 +123,13 @@ class GLRenderer : GLSurfaceView.Renderer {
         }
     }
 
-    // Temporizador de paso fijo a 60.0 FPS exactos
+    // Temporizador de paso fijo (60.0 FPS exactos para Link Cable; tasa nativa del core + ventana VSync en 1P)
     private var lastFrameTimeNs = 0L
     private var timeAccumulatorNs = 0L
     private val frameDurationNs = 16_666_667L
+    private var cachedCoreFps = 60.0
+    private var cachedFrameDurationNs = 16_666_667L
+    private var fpsRefreshCounter = 0
 
     private var surfaceWidth = 1
     private var surfaceHeight = 1
@@ -533,13 +541,22 @@ class GLRenderer : GLSurfaceView.Renderer {
         }
 
         if (!isEmulationPaused) {
+            if (!linkOrNet && fpsRefreshCounter-- <= 0) {
+                fpsRefreshCounter = 60
+                val reported = runCatching { NativeCoreBridge.getCoreFps() }.getOrDefault(60.0)
+                val safeFps = if (reported in 24.0..75.0) reported else 60.0
+                if (safeFps != cachedCoreFps) {
+                    cachedCoreFps = safeFps
+                    cachedFrameDurationNs = (1_000_000_000.0 / safeFps).toLong()
+                }
+            }
             if (effectiveMult > 1) {
-                val targetFrameNs = frameDurationNs / effectiveMult
+                val targetFrameNs = cachedFrameDurationNs / effectiveMult
                 timeAccumulatorNs += deltaNs
                 val stepsDue = (timeAccumulatorNs / targetFrameNs).toInt().coerceAtMost(effectiveMult)
                 if (stepsDue > 0) {
                     timeAccumulatorNs -= stepsDue * targetFrameNs
-                    if (timeAccumulatorNs > frameDurationNs) {
+                    if (timeAccumulatorNs > cachedFrameDurationNs) {
                         timeAccumulatorNs = 0L
                     }
                     val skipCount = stepsDue - 1
@@ -549,7 +566,7 @@ class GLRenderer : GLSurfaceView.Renderer {
                         emulatedFrames++
                     }
                     shouldStepCore = true
-                } else if (timeAccumulatorNs > frameDurationNs) {
+                } else if (timeAccumulatorNs > cachedFrameDurationNs) {
                     timeAccumulatorNs = 0L
                 }
             } else {
@@ -564,13 +581,15 @@ class GLRenderer : GLSurfaceView.Renderer {
                         }
                     }
                 } else {
+                    val targetFrameNs = cachedFrameDurationNs
+                    val snapToleranceNs = 1_500_000L
                     var steps = 0
                     // En NDS/PSP 3D pesado, nunca ejecutar 2 frames seguidos en un mismo VSync
                     // para evitar espirales de muerte de frametime (frame-pacing estable).
                     val maxSteps = if (currentConsole == ConsoleType.NDS || currentConsole == ConsoleType.PSP) 1 else 2
-                    while (timeAccumulatorNs >= frameDurationNs && steps < maxSteps) {
+                    while (steps < maxSteps && timeAccumulatorNs >= (targetFrameNs - if (steps == 0) snapToleranceNs else 0L)) {
                         shouldStepCore = true
-                        timeAccumulatorNs -= frameDurationNs
+                        timeAccumulatorNs = (timeAccumulatorNs - targetFrameNs).coerceAtLeast(0L)
                         steps++
                         if (steps > 1) {
                             // Compensar micro-retraso sin copiar video intermedio para mantener el audio continuo
@@ -578,7 +597,7 @@ class GLRenderer : GLSurfaceView.Renderer {
                             emulatedFrames++
                         }
                     }
-                    if (timeAccumulatorNs > frameDurationNs) {
+                    if (timeAccumulatorNs > targetFrameNs) {
                         timeAccumulatorNs = 0L
                     }
                 }

@@ -2,44 +2,52 @@ package com.retrosnes.emulator.input
 
 import android.graphics.Color
 import com.retrosnes.emulator.library.ConsoleType
+import com.retrosnes.emulator.ui.AppLanguageManager
 
 enum class CrystalPalette(
     val suffix: String,
-    val label: String,
+    val labelEn: String,
+    val labelEs: String,
     val shellPrimaryHex: String,
     val shellSecondaryHex: String,
     val pcbSubstrateHex: String,
     val pcbTraceHex: String,
     val rimGlowHex: String
 ) {
-    PURPLE("crystal_purple", "Atomic Purple", "#742BF7", "#3A108A", "#20084D", "#9D5CFF", "#B985FF"),
-    GLACIER("crystal_glacier", "Glacier Translúcido", "#7BA3CC", "#466991", "#1E3552", "#A8CFF5", "#D4EAFF"),
-    RED("crystal_red", "Cristal Rojo", "#E51C24", "#7A080E", "#450307", "#FF6369", "#FF8A8E"),
-    GREEN("crystal_green", "Cristal Verde", "#24A828", "#0E4D12", "#072B09", "#5CE660", "#85F288"),
-    BLUE("crystal_blue", "Cristal Azul", "#0E62FF", "#062B7A", "#031745", "#549BFF", "#82B8FF"),
-    SMOKE("crystal_smoke", "Cristal Humo", "#434854", "#1E2128", "#101216", "#7A8294", "#9BA3B5"),
-    YELLOW("crystal_yellow", "Cristal Amarillo", "#EAB308", "#785304", "#422B02", "#FDE047", "#FEF08A"),
-    ORANGE("crystal_orange", "Cristal Naranja", "#F97316", "#853308", "#4A1A03", "#FDBA74", "#FED7AA"),
-    PINK("crystal_pink", "Cristal Rosa", "#EC4899", "#7D174A", "#470928", "#F472B6", "#FBCFE8")
+    PURPLE("crystal_purple", "Atomic Purple", "Atomic Purple", "#742BF7", "#3A108A", "#20084D", "#9D5CFF", "#B985FF"),
+    GLACIER("crystal_glacier", "Glacier Translucent", "Glacier Translúcido", "#7BA3CC", "#466991", "#1E3552", "#A8CFF5", "#D4EAFF"),
+    RED("crystal_red", "Crystal Red", "Cristal Rojo", "#E51C24", "#7A080E", "#450307", "#FF6369", "#FF8A8E"),
+    GREEN("crystal_green", "Crystal Green", "Cristal Verde", "#24A828", "#0E4D12", "#072B09", "#5CE660", "#85F288"),
+    BLUE("crystal_blue", "Crystal Blue", "Cristal Azul", "#0E62FF", "#062B7A", "#031745", "#549BFF", "#82B8FF"),
+    SMOKE("crystal_smoke", "Crystal Smoke", "Cristal Humo", "#434854", "#1E2128", "#101216", "#7A8294", "#9BA3B5"),
+    YELLOW("crystal_yellow", "Crystal Yellow", "Cristal Amarillo", "#EAB308", "#785304", "#422B02", "#FDE047", "#FEF08A"),
+    ORANGE("crystal_orange", "Crystal Orange", "Cristal Naranja", "#F97316", "#853308", "#4A1A03", "#FDBA74", "#FED7AA"),
+    PINK("crystal_pink", "Crystal Pink", "Cristal Rosa", "#EC4899", "#7D174A", "#470928", "#F472B6", "#FBCFE8");
+
+    val label: String
+        get() = AppLanguageManager.tr(labelEn, labelEs)
 }
 
 /**
- * Temas visuales unificados para las 8 consolas.
+ * Temas visuales unificados para las 10 consolas.
  * Cada consola dispone de sus carcasas clásicas auténticas + las 9 ediciones Cristal con PCB.
  * Compatible con skins personalizadas y stickers.
  */
 data class SkinTheme(
     val id: String,
     val consoleType: ConsoleType,
-    val displayName: String,
+    val displayNameEn: String,
     val primaryColor: String,
     val secondaryColor: String,
     val buttonAColor: String,
     val buttonBColor: String,
     val buttonXColor: String = "#388E3C",
     val buttonYColor: String = "#FBC02D",
-    val crystalPalette: CrystalPalette? = null
+    val crystalPalette: CrystalPalette? = null,
+    val displayNameEs: String = displayNameEn
 ) {
+    val displayName: String
+        get() = AppLanguageManager.tr(displayNameEn, displayNameEs)
     val primaryColorInt: Int = Color.parseColor(primaryColor)
     val secondaryColorInt: Int = Color.parseColor(secondaryColor)
     val buttonAColorInt: Int = Color.parseColor(buttonAColor)
@@ -68,34 +76,35 @@ data class SkinTheme(
             SkinTheme(
                 id = "${prefix}_${pal.suffix}",
                 consoleType = console,
-                displayName = "${console.displayName} ${pal.label}",
+                displayNameEn = "${console.displayName} ${pal.labelEn}",
                 primaryColor = pal.shellPrimaryHex,
                 secondaryColor = pal.shellSecondaryHex,
                 buttonAColor = btnA,
                 buttonBColor = btnB,
                 buttonXColor = btnX,
                 buttonYColor = btnY,
-                crystalPalette = pal
+                crystalPalette = pal,
+                displayNameEs = "${console.displayName} ${pal.labelEs}"
             )
         }
 
         // Referencias rápidas usadas como defaults
-        val SUPER_FAMICOM = SkinTheme("snes_famicom", ConsoleType.SNES, "Clásico Original (4 Colores)", "#C8C9CE", "#8E909B", "#D32F2F", "#F5B800", "#1976D2", "#2E8B57")
-        val SNES_USA = SkinTheme("snes_usa", ConsoleType.SNES, "Clásico Original (Lila Cóncavo)", "#C8C9CE", "#9698A4", "#4E2378", "#4E2378", "#9585CA", "#9585CA")
-        val NES_CLASSIC = SkinTheme("nes_classic", ConsoleType.NES, "NES Clásico", "#CECFD4", "#8A8D96", "#D62828", "#D62828")
-        val GB_DMG = SkinTheme("gb_dmg", ConsoleType.GB, "GB Clásico (DMG)", "#C6C1BD", "#8D8683", "#8E1B4E", "#8E1B4E")
-        val GB_POCKET = SkinTheme("gb_pocket", ConsoleType.GB, "GB Pocket (Plata)", "#AEB4BE", "#7A808A", "#2C303A", "#2C303A")
-        val GB_CLASSIC_GREEN = SkinTheme("gb_classic_green", ConsoleType.GB, "GBC (Verde Kiwi)", "#A2F000", "#6EA600", "#2C303A", "#2C303A")
-        val GB_CLASSIC_TEAL = SkinTheme("gb_classic_teal", ConsoleType.GB, "GBC (Turquesa)", "#0C9FCA", "#076B8A", "#2C303A", "#2C303A")
-        val GBA_INDIGO = SkinTheme("gba_indigo", ConsoleType.GBA, "GBA Indigo Clásico", "#4E4082", "#312659", "#BCC2CE", "#BCC2CE")
-        val GBA_GLACIER = SkinTheme("gba_glacier", ConsoleType.GBA, "GBA Glacier Translúcido", CrystalPalette.GLACIER.shellPrimaryHex, CrystalPalette.GLACIER.shellSecondaryHex, "#BCC2CE", "#BCC2CE", crystalPalette = CrystalPalette.GLACIER)
-        val GBA_CLASSIC_TEAL = SkinTheme("gba_classic_teal", ConsoleType.GBA, "GBA Turquesa Metalizado", "#0C9FCA", "#076B8A", "#BCC2CE", "#BCC2CE")
-        val GENESIS_CLASSIC = SkinTheme("genesis_classic", ConsoleType.GENESIS, "Genesis Clásico", "#24262C", "#131418", "#353944", "#353944", "#353944", "#353944")
-        val PSX_CLASSIC = SkinTheme("psx_classic", ConsoleType.PSX, "PlayStation Gris Clásico", "#C2C4C9", "#8E919A", "#E53935", "#2E7D32", "#1E88E5", "#EC407A")
-        val PSX_DARK = SkinTheme("psx_dark", ConsoleType.PSX, "PlayStation Negro Mate", "#26282E", "#121318", "#E53935", "#2E7D32", "#1E88E5", "#EC407A")
-        val N64_CLASSIC = SkinTheme("n64_classic", ConsoleType.N64, "N64 Gris Clásico", "#A9ADB5", "#72767F", "#1D4ED8", "#15803D", "#EAB308", "#EAB308")
-        val NDS_CLASSIC = SkinTheme("nds_classic", ConsoleType.NDS, "NDS Lite Blanco", "#E2E5EA", "#B8BDC7", "#EAECEF", "#EAECEF", "#EAECEF", "#EAECEF")
-        val NDS_BLACK = SkinTheme("nds_black", ConsoleType.NDS, "NDS Lite Negro", "#282B33", "#15171C", "#2C303A", "#2C303A", "#2C303A", "#2C303A")
+        val SUPER_FAMICOM = SkinTheme("snes_famicom", ConsoleType.SNES, "Classic Original (4 Colors)", "#C8C9CE", "#8E909B", "#D32F2F", "#F5B800", "#1976D2", "#2E8B57", displayNameEs = "Clásico Original (4 Colores)")
+        val SNES_USA = SkinTheme("snes_usa", ConsoleType.SNES, "Classic Original (Concave Purple)", "#C8C9CE", "#9698A4", "#4E2378", "#4E2378", "#9585CA", "#9585CA", displayNameEs = "Clásico Original (Lila Cóncavo)")
+        val NES_CLASSIC = SkinTheme("nes_classic", ConsoleType.NES, "NES Classic", "#CECFD4", "#8A8D96", "#D62828", "#D62828", displayNameEs = "NES Clásico")
+        val GB_DMG = SkinTheme("gb_dmg", ConsoleType.GB, "GB Classic (DMG)", "#C6C1BD", "#8D8683", "#8E1B4E", "#8E1B4E", displayNameEs = "GB Clásico (DMG)")
+        val GB_POCKET = SkinTheme("gb_pocket", ConsoleType.GB, "GB Pocket (Silver)", "#AEB4BE", "#7A808A", "#2C303A", "#2C303A", displayNameEs = "GB Pocket (Plata)")
+        val GB_CLASSIC_GREEN = SkinTheme("gb_classic_green", ConsoleType.GB, "GBC (Kiwi Green)", "#A2F000", "#6EA600", "#2C303A", "#2C303A", displayNameEs = "GBC (Verde Kiwi)")
+        val GB_CLASSIC_TEAL = SkinTheme("gb_classic_teal", ConsoleType.GB, "GBC (Teal)", "#0C9FCA", "#076B8A", "#2C303A", "#2C303A", displayNameEs = "GBC (Turquesa)")
+        val GBA_INDIGO = SkinTheme("gba_indigo", ConsoleType.GBA, "GBA Classic Indigo", "#4E4082", "#312659", "#BCC2CE", "#BCC2CE", displayNameEs = "GBA Indigo Clásico")
+        val GBA_GLACIER = SkinTheme("gba_glacier", ConsoleType.GBA, "GBA Glacier Translucent", CrystalPalette.GLACIER.shellPrimaryHex, CrystalPalette.GLACIER.shellSecondaryHex, "#BCC2CE", "#BCC2CE", crystalPalette = CrystalPalette.GLACIER, displayNameEs = "GBA Glacier Translúcido")
+        val GBA_CLASSIC_TEAL = SkinTheme("gba_classic_teal", ConsoleType.GBA, "GBA Metallic Teal", "#0C9FCA", "#076B8A", "#BCC2CE", "#BCC2CE", displayNameEs = "GBA Turquesa Metalizado")
+        val GENESIS_CLASSIC = SkinTheme("genesis_classic", ConsoleType.GENESIS, "Genesis Classic", "#24262C", "#131418", "#353944", "#353944", "#353944", "#353944", displayNameEs = "Genesis Clásico")
+        val PSX_CLASSIC = SkinTheme("psx_classic", ConsoleType.PSX, "PlayStation Classic Gray", "#C2C4C9", "#8E919A", "#E53935", "#2E7D32", "#1E88E5", "#EC407A", displayNameEs = "PlayStation Gris Clásico")
+        val PSX_DARK = SkinTheme("psx_dark", ConsoleType.PSX, "PlayStation Matte Black", "#26282E", "#121318", "#E53935", "#2E7D32", "#1E88E5", "#EC407A", displayNameEs = "PlayStation Negro Mate")
+        val N64_CLASSIC = SkinTheme("n64_classic", ConsoleType.N64, "N64 Classic Gray", "#A9ADB5", "#72767F", "#1D4ED8", "#15803D", "#EAB308", "#EAB308", displayNameEs = "N64 Gris Clásico")
+        val NDS_CLASSIC = SkinTheme("nds_classic", ConsoleType.NDS, "NDS Lite White", "#E2E5EA", "#B8BDC7", "#EAECEF", "#EAECEF", "#EAECEF", "#EAECEF", displayNameEs = "NDS Lite Blanco")
+        val NDS_BLACK = SkinTheme("nds_black", ConsoleType.NDS, "NDS Lite Black", "#282B33", "#15171C", "#2C303A", "#2C303A", "#2C303A", "#2C303A", displayNameEs = "NDS Lite Negro")
         val PSP_PIANO_BLACK = SkinTheme("psp_piano_black", ConsoleType.PSP, "PSP Piano Black", "#1C1F26", "#0D0F14", "#38BDF8", "#F43F5E", "#A78BFA", "#F472B6")
         val PSP_CERAMIC_WHITE = SkinTheme("psp_ceramic_white", ConsoleType.PSP, "PSP Ceramic White", "#E6E9EF", "#B9C0CC", "#38BDF8", "#F43F5E", "#A78BFA", "#F472B6")
         val PSP_RADIANT_RED = SkinTheme("psp_radiant_red", ConsoleType.PSP, "PSP Radiant Red", "#B91C1C", "#5C0B0B", "#FCA5A5", "#FCA5A5", "#E5E7EB", "#E5E7EB")

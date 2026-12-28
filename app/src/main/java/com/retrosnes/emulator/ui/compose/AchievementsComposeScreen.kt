@@ -265,7 +265,7 @@ fun AchievementsComposeScreen(
                                 )
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Ver logros",
+                                    contentDescription = com.retrosnes.emulator.ui.AppLanguageManager.tr("View achievements", "Ver logros"),
                                     tint = SFPocketColors.TextSecondary
                                 )
                             }

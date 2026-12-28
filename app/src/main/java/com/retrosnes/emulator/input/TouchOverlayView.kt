@@ -534,29 +534,33 @@ class TouchOverlayView @JvmOverloads constructor(
             onControlSelectionChanged?.invoke(null, 100, 85)
         } else {
             val friendlyName = when (c.name) {
-                "dpad" -> "Cruceta (D-Pad)"
-                "stick" -> if (currentConsole == ConsoleType.N64 && isN64DpadActive) "Cruceta N64" else "Palanca Analógica (360°)"
-                "stick_r" -> "Palanca Analógica Derecha (PSX)"
-                "btn_analog" -> "Botón ANALOG (PSX)"
-                "btn_toggle" -> "Modo Stick / Cruceta (N64)"
-                "abxy" -> when (currentConsole) {
-                    ConsoleType.GENESIS -> "Botones Genesis (A, B, C)"
-                    ConsoleType.PSX -> "Botones PlayStation (✕, ○, △, □)"
-                    ConsoleType.PSP -> "Botones PSP (✕, ○, △, □)"
-                    ConsoleType.N64 -> "Botones N64 (A, B, C-Pad)"
-                    else -> "Botones (A, B, X, Y)"
+                "dpad" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("D-Pad", "Cruceta (D-Pad)")
+                "stick" -> if (currentConsole == ConsoleType.N64 && isN64DpadActive) {
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("N64 D-Pad", "Cruceta N64")
+                } else {
+                    com.retrosnes.emulator.ui.AppLanguageManager.tr("Analog Stick (360°)", "Palanca Analógica (360°)")
                 }
-                "ab" -> "Botones (B, A)"
-                "btn_l" -> if (currentConsole == ConsoleType.PSX) "Gatillo L1" else "Gatillo L"
-                "btn_r" -> if (currentConsole == ConsoleType.PSX) "Gatillo R1" else "Gatillo R"
-                "btn_l2" -> if (currentConsole == ConsoleType.N3DS) "Gatillo ZL" else "Gatillo L2"
-                "btn_z" -> "Gatillo Z (N64)"
-                "btn_r2" -> if (currentConsole == ConsoleType.N3DS) "Gatillo ZR" else "Gatillo R2"
-                "select" -> "Botón Select"
-                "start" -> "Botón Start"
-                "btn_mic" -> "Micrófono NDS (Soplar)"
-                "btn_hide_controls" -> "Botón Ocultar Controles"
-                "vmu_screen" -> "Pantalla Mascota Virtual"
+                "stick_r" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Right Analog Stick (PSX)", "Palanca Analógica Derecha (PSX)")
+                "btn_analog" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("ANALOG Button (PSX)", "Botón ANALOG (PSX)")
+                "btn_toggle" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Stick / D-Pad Mode (N64)", "Modo Stick / Cruceta (N64)")
+                "abxy" -> when (currentConsole) {
+                    ConsoleType.GENESIS -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Genesis Buttons (A, B, C)", "Botones Genesis (A, B, C)")
+                    ConsoleType.PSX -> com.retrosnes.emulator.ui.AppLanguageManager.tr("PlayStation Buttons (✕, ○, △, □)", "Botones PlayStation (✕, ○, △, □)")
+                    ConsoleType.PSP -> com.retrosnes.emulator.ui.AppLanguageManager.tr("PSP Buttons (✕, ○, △, □)", "Botones PSP (✕, ○, △, □)")
+                    ConsoleType.N64 -> com.retrosnes.emulator.ui.AppLanguageManager.tr("N64 Buttons (A, B, C-Pad)", "Botones N64 (A, B, C-Pad)")
+                    else -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Buttons (A, B, X, Y)", "Botones (A, B, X, Y)")
+                }
+                "ab" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Buttons (B, A)", "Botones (B, A)")
+                "btn_l" -> if (currentConsole == ConsoleType.PSX) com.retrosnes.emulator.ui.AppLanguageManager.tr("L1 Trigger", "Gatillo L1") else com.retrosnes.emulator.ui.AppLanguageManager.tr("L Trigger", "Gatillo L")
+                "btn_r" -> if (currentConsole == ConsoleType.PSX) com.retrosnes.emulator.ui.AppLanguageManager.tr("R1 Trigger", "Gatillo R1") else com.retrosnes.emulator.ui.AppLanguageManager.tr("R Trigger", "Gatillo R")
+                "btn_l2" -> if (currentConsole == ConsoleType.N3DS) com.retrosnes.emulator.ui.AppLanguageManager.tr("ZL Trigger", "Gatillo ZL") else com.retrosnes.emulator.ui.AppLanguageManager.tr("L2 Trigger", "Gatillo L2")
+                "btn_z" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Z Trigger (N64)", "Gatillo Z (N64)")
+                "btn_r2" -> if (currentConsole == ConsoleType.N3DS) com.retrosnes.emulator.ui.AppLanguageManager.tr("ZR Trigger", "Gatillo ZR") else com.retrosnes.emulator.ui.AppLanguageManager.tr("R2 Trigger", "Gatillo R2")
+                "select" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Select Button", "Botón Select")
+                "start" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Start Button", "Botón Start")
+                "btn_mic" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("NDS Microphone (Blow)", "Micrófono NDS (Soplar)")
+                "btn_hide_controls" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Hide Controls Button", "Botón Ocultar Controles")
+                "vmu_screen" -> com.retrosnes.emulator.ui.AppLanguageManager.tr("Virtual Pet Screen", "Pantalla Mascota Virtual")
                 else -> c.name
             }
             val scalePct = (c.widthPercent * 250).toInt().coerceIn(40, 200)
@@ -1087,8 +1091,16 @@ class TouchOverlayView @JvmOverloads constructor(
             paint.textSize = 10.5f * density
             paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             paint.textAlign = Paint.Align.CENTER
-            val statusTitle = if (isTrackpadDragLocked) "● CLICK SOSTENIDO ACTIVO (ARRASTRAR / PINTAR)" else "MOUSE SNES • TRACKPAD 1:1"
-            val statusSub = if (isTrackpadDragLocked) "Suelta el dedo para terminar el trazo" else "Toque = Click  •  Doble toque sin soltar = Arrastrar"
+            val statusTitle = if (isTrackpadDragLocked) {
+                com.retrosnes.emulator.ui.AppLanguageManager.tr("● DRAG LOCK ACTIVE (DRAG / PAINT)", "● CLICK SOSTENIDO ACTIVO (ARRASTRAR / PINTAR)")
+            } else {
+                com.retrosnes.emulator.ui.AppLanguageManager.tr("SNES MOUSE • 1:1 TRACKPAD", "MOUSE SNES • TRACKPAD 1:1")
+            }
+            val statusSub = if (isTrackpadDragLocked) {
+                com.retrosnes.emulator.ui.AppLanguageManager.tr("Lift finger to finish stroke", "Suelta el dedo para terminar el trazo")
+            } else {
+                com.retrosnes.emulator.ui.AppLanguageManager.tr("Tap = Click  •  Double-tap & hold = Drag", "Toque = Click  •  Doble toque sin soltar = Arrastrar")
+            }
             canvas.drawText(statusTitle, mouseTrackpadRect.centerX(), mouseTrackpadRect.centerY() - 4f * density, paint)
             paint.textSize = 9f * density
             paint.color = Color.argb(105, 200, 200, 220)
@@ -1103,8 +1115,8 @@ class TouchOverlayView @JvmOverloads constructor(
             drawSkinnedMouseButton(
                 canvas,
                 mouseLeftBtnRect,
-                "CLICK IZQ",
-                if (isTrackpadDragLocked) "SOSTENIDO" else "ACCIÓN / PINTAR",
+                com.retrosnes.emulator.ui.AppLanguageManager.tr("LEFT CLICK", "CLICK IZQ"),
+                if (isTrackpadDragLocked) com.retrosnes.emulator.ui.AppLanguageManager.tr("HELD", "SOSTENIDO") else com.retrosnes.emulator.ui.AppLanguageManager.tr("ACTION / PAINT", "ACCIÓN / PINTAR"),
                 leftAccent,
                 isMouseLeftDown,
                 12f * density
@@ -1112,8 +1124,8 @@ class TouchOverlayView @JvmOverloads constructor(
             drawSkinnedMouseButton(
                 canvas,
                 mouseRightBtnRect,
-                "CLICK DER",
-                "SECUNDARIO",
+                com.retrosnes.emulator.ui.AppLanguageManager.tr("RIGHT CLICK", "CLICK DER"),
+                com.retrosnes.emulator.ui.AppLanguageManager.tr("SECONDARY", "SECUNDARIO"),
                 rightAccent,
                 isMouseRightDown,
                 12f * density

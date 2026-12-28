@@ -2,11 +2,13 @@ package com.retrosnes.emulator.library
 
 import com.retrosnes.emulator.R
 import com.retrosnes.emulator.gl.ShaderType
+import com.retrosnes.emulator.ui.AppLanguageManager
 
 enum class ConsoleType(
     val id: String,
     val displayName: String,
-    val subtitle: String,
+    private val subtitleEn: String,
+    private val subtitleEs: String,
     val coreLibName: String,
     val extensions: List<String>,
     val defaultAspect: Float,
@@ -23,7 +25,8 @@ enum class ConsoleType(
     SNES(
         id = "snes",
         displayName = "SNES",
-        subtitle = "16-bit Clásico (Snes9x integrado)",
+        subtitleEn = "16-bit Classic (Built-in Snes9x)",
+        subtitleEs = "16-bit Clásico (Snes9x integrado)",
         coreLibName = "builtin",
         extensions = listOf(".sfc", ".smc", ".fig", ".swc", ".bs", ".st", ".078", ".snes"),
         defaultAspect = 4f / 3f,
@@ -40,7 +43,8 @@ enum class ConsoleType(
     NES(
         id = "nes",
         displayName = "NES",
-        subtitle = "8-bit Clásico (FCEUmm)",
+        subtitleEn = "8-bit Classic (FCEUmm)",
+        subtitleEs = "8-bit Clásico (FCEUmm)",
         coreLibName = "fceumm_libretro_android.so",
         extensions = listOf(".nes", ".fds", ".unf", ".unif", ".fam"),
         defaultAspect = 4f / 3f,
@@ -57,7 +61,8 @@ enum class ConsoleType(
     GB(
         id = "gb",
         displayName = "GB / GBC",
-        subtitle = "GB • GBC • Cable Link (Gambatte)",
+        subtitleEn = "GB • GBC • Link Cable (Gambatte)",
+        subtitleEs = "GB • GBC • Cable Link (Gambatte)",
         coreLibName = "gambatte_libretro_android.so",
         extensions = listOf(".gb", ".gbc", ".cgb", ".sgb", ".dmg"),
         defaultAspect = 160f / 144f,
@@ -74,7 +79,8 @@ enum class ConsoleType(
     GBA(
         id = "gba",
         displayName = "GBA",
-        subtitle = "Portátil 32-bit • Link 4P (mGBA)",
+        subtitleEn = "32-bit Handheld • 4P Link (mGBA)",
+        subtitleEs = "Portátil 32-bit • Link 4P (mGBA)",
         coreLibName = "mgba_libretro_android.so",
         extensions = listOf(".gba", ".agb", ".gbz"),
         defaultAspect = 240f / 160f,
@@ -91,7 +97,8 @@ enum class ConsoleType(
     GENESIS(
         id = "genesis",
         displayName = "Genesis",
-        subtitle = "16-bit Mega Drive (Genesis Plus GX)",
+        subtitleEn = "16-bit Mega Drive (Genesis Plus GX)",
+        subtitleEs = "16-bit Mega Drive (Genesis Plus GX)",
         coreLibName = "genesis_plus_gx_libretro_android.so",
         extensions = listOf(".md", ".gen", ".smd", ".68k"),
         defaultAspect = 4f / 3f,
@@ -108,7 +115,8 @@ enum class ConsoleType(
     PSX(
         id = "psx",
         displayName = "PSX",
-        subtitle = "PlayStation 32-bit (PCSX-ReARMed)",
+        subtitleEn = "PlayStation 32-bit (PCSX-ReARMed)",
+        subtitleEs = "PlayStation 32-bit (PCSX-ReARMed)",
         coreLibName = "pcsx_rearmed_libretro_android.so",
         extensions = listOf(".bin", ".chd", ".img", ".mdf", ".psx", ".cue"),
         defaultAspect = 4f / 3f,
@@ -125,7 +133,8 @@ enum class ConsoleType(
     N64(
         id = "n64",
         displayName = "N64",
-        subtitle = "64-bit 3D • 4P (Mupen64Plus-Next)",
+        subtitleEn = "64-bit 3D • 4P (Mupen64Plus-Next)",
+        subtitleEs = "64-bit 3D • 4P (Mupen64Plus-Next)",
         coreLibName = "mupen64plus_next_gles3_libretro_android.so",
         extensions = listOf(".z64", ".n64", ".v64"),
         defaultAspect = 4f / 3f,
@@ -142,7 +151,8 @@ enum class ConsoleType(
     NDS(
         id = "nds",
         displayName = "NDS",
-        subtitle = "Doble Pantalla • Wi-Fi (melonDS)",
+        subtitleEn = "Dual Screen • Wi-Fi (melonDS)",
+        subtitleEs = "Doble Pantalla • Wi-Fi (melonDS)",
         coreLibName = "melonds_libretro_android.so",
         extensions = listOf(".nds", ".ds"),
         defaultAspect = 256f / 384f,
@@ -159,7 +169,8 @@ enum class ConsoleType(
     PSP(
         id = "psp",
         displayName = "PSP",
-        subtitle = "Portátil 16:9 3D (PPSSPP)",
+        subtitleEn = "16:9 3D Handheld (PPSSPP)",
+        subtitleEs = "Portátil 16:9 3D (PPSSPP)",
         coreLibName = "ppsspp_libretro_android.so",
         extensions = listOf(".iso", ".cso", ".pbp"),
         defaultAspect = 480f / 272f,
@@ -176,7 +187,8 @@ enum class ConsoleType(
     N3DS(
         id = "3ds",
         displayName = "3DS",
-        subtitle = "Doble Pantalla 3D (Azahar RF)",
+        subtitleEn = "3D Dual Screen (Azahar RF)",
+        subtitleEs = "Doble Pantalla 3D (Azahar RF)",
         coreLibName = "citra-android",
         extensions = listOf(
             ".3ds", ".cci", ".cxi", ".app", ".3dsx",
@@ -194,6 +206,9 @@ enum class ConsoleType(
         cartridgeGoldChromaDrawable = R.drawable.cartridge_3ds_gold_chroma,
         chromaCoords = floatArrayOf(0.2031f, 0.1992f, 0.7676f, 0.7910f)
     );
+
+    val subtitle: String
+        get() = AppLanguageManager.tr(subtitleEn, subtitleEs)
 
     val defaultShader: ShaderType
         get() = ShaderType.DEFAULT

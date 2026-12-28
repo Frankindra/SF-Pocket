@@ -358,6 +358,294 @@ object CartridgeManager {
         }
     }
 
+    internal fun shouldCopyToDestination(
+        srcLen: Long,
+        srcModifiedMs: Long,
+        dstExists: Boolean,
+        dstLen: Long,
+        dstModifiedMs: Long
+    ): Boolean {
+        if (srcLen <= 0L) return false
+        if (!dstExists || dstLen <= 0L) return true
+        if (srcModifiedMs > dstModifiedMs + 2000L) return true
+        return srcLen != dstLen && srcModifiedMs >= dstModifiedMs - 1000L
+    }
+
+    private fun ensureCustomSavesSubdir(context: Context, subdirName: String): DocumentFile? {
+        val masterUri = getMasterFolderUri(context)
+        val fallbackUri = getSavedFolderUri(context, ConsoleType.NDS)
+            ?: getSavedFolderUri(context, ConsoleType.SNES)
+        val rootUri = masterUri ?: fallbackUri ?: return null
+        return try {
+            val rootDoc = DocumentFile.fromTreeUri(context, rootUri) ?: return null
+            if (!rootDoc.exists() || !rootDoc.canWrite()) return null
+            val savesDir = rootDoc.findFile("saves")?.takeIf { it.isDirectory }
+                ?: rootDoc.createDirectory("saves") ?: return null
+            savesDir.findFile(subdirName)?.takeIf { it.isDirectory }
+                ?: savesDir.createDirectory(subdirName)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun findOrCreateSubdir(parent: DocumentFile, name: String): DocumentFile? {
+        return try {
+            parent.findFile(name)?.takeIf { it.isDirectory } ?: parent.createDirectory(name)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun copyLocalFileToDoc(context: Context, src: File, parentDoc: DocumentFile): Boolean {
+        val name = src.name
+        val existing = parentDoc.findFile(name)
+        if (existing != null && existing.isFile && !shouldCopyToDestination(
+                srcLen = src.length(),
+                srcModifiedMs = src.lastModified(),
+                dstExists = true,
+                dstLen = existing.length(),
+                dstModifiedMs = existing.lastModified()
+            )
+        ) {
+            return false
+        }
+        val targetDoc = if (existing != null && existing.isFile) {
+            existing
+        } else {
+            parentDoc.createFile("application/octet-stream", name) ?: return false
+        }
+        return try {
+            src.inputStream().use { input ->
+                context.contentResolver.openOutputStream(targetDoc.uri, "wt")?.use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                } ?: return false
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun copyDocFileToLocal(context: Context, srcDoc: DocumentFile, dstFile: File): Boolean {
+        if (!srcDoc.isFile) return false
+        if (!shouldCopyToDestination(
+                srcLen = srcDoc.length(),
+                srcModifiedMs = srcDoc.lastModified(),
+                dstExists = dstFile.exists(),
+                dstLen = dstFile.length(),
+                dstModifiedMs = dstFile.lastModified()
+            )
+        ) {
+            return false
+        }
+        return try {
+            dstFile.parentFile?.mkdirs()
+            val tmp = File(dstFile.parentFile, "${dstFile.name}.sfptmp")
+            context.contentResolver.openInputStream(srcDoc.uri)?.use { input ->
+                java.io.FileOutputStream(tmp).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                    runCatching { output.fd.sync() }
+                }
+            } ?: return false
+            if (tmp.length() > 0L) {
+                if (dstFile.exists()) dstFile.delete()
+                tmp.renameTo(dstFile)
+            } else {
+                tmp.delete()
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun is3dsSaveCandidate(relPathLower: String, nameLower: String): Boolean {
+        if (nameLower.endsWith(".tmp") || nameLower.endsWith(".bak") ||
+            nameLower.endsWith(".pkvtmp") || nameLower.endsWith(".sfptmp")
+        ) return false
+        val inTitleData = relPathLower.contains("/title/00040000/") && relPathLower.contains("/data/")
+        val inExtData = relPathLower.contains("/extdata/")
+        return inTitleData || inExtData
+    }
+
+    fun sync3dsSavesToExternal(context: Context): Int {
+        val localRoot = File(com.retrosnes.emulator.core.AzaharRfEngine.getUserDir(context), "sdmc/Nintendo 3DS")
+        if (!localRoot.isDirectory) return 0
+        val extRoot = ensureCustomSavesSubdir(context, "n3ds") ?: return 0
+        var copied = 0
+        fun walk(localDir: File, docDir: DocumentFile, depth: Int) {
+            if (depth > 10) return
+            val children = localDir.listFiles() ?: return
+            for (child in children) {
+                val lower = child.name.lowercase()
+                if (child.isDirectory) {
+                    if (lower == "shaders" || lower == "cache" || lower == "gpu" || lower == "log") continue
+                    val rel = child.absolutePath.removePrefix(localRoot.absolutePath).replace('\\', '/').lowercase()
+                    val isUsefulPrefix = depth <= 4 || rel.contains("/title") || rel.contains("/extdata") || rel.contains("/data")
+                    if (!isUsefulPrefix) continue
+                    val subDoc = findOrCreateSubdir(docDir, child.name) ?: continue
+                    walk(child, subDoc, depth + 1)
+                } else if (child.isFile && child.length() > 0L) {
+                    val rel = "/" + child.absolutePath.removePrefix(localRoot.absolutePath).trimStart('\\', '/').replace('\\', '/').lowercase()
+                    if (is3dsSaveCandidate(rel, lower) && copyLocalFileToDoc(context, child, docDir)) {
+                        copied++
+                    }
+                }
+            }
+        }
+        walk(localRoot, extRoot, 0)
+        if (copied > 0) Log.i("CartridgeManager", "Synced $copied 3DS save file(s) to external saves/n3ds/")
+        return copied
+    }
+
+    fun sync3dsSavesToExternalAsync(context: Context) {
+        val appCtx = context.applicationContext
+        safSyncExecutor.execute {
+            runCatching { sync3dsSavesToExternal(appCtx) }
+        }
+    }
+
+    fun restore3dsSavesFromExternal(context: Context): Int {
+        val extRoot = ensureCustomSavesSubdir(context, "n3ds") ?: return 0
+        val localRoot = File(com.retrosnes.emulator.core.AzaharRfEngine.getUserDir(context), "sdmc/Nintendo 3DS")
+        var restored = 0
+        fun walk(docDir: DocumentFile, localDir: File, depth: Int) {
+            if (depth > 10) return
+            val children = try { docDir.listFiles() } catch (_: Throwable) { emptyArray() }
+            for (child in children) {
+                val name = child.name ?: continue
+                val target = File(localDir, name)
+                if (child.isDirectory) {
+                    walk(child, target, depth + 1)
+                } else if (child.isFile && child.length() > 0L) {
+                    val rel = "/" + target.absolutePath.removePrefix(localRoot.absolutePath).trimStart('\\', '/').replace('\\', '/').lowercase()
+                    if (is3dsSaveCandidate(rel, name.lowercase()) && copyDocFileToLocal(context, child, target)) {
+                        restored++
+                    }
+                }
+            }
+        }
+        walk(extRoot, localRoot, 0)
+        if (restored > 0) Log.i("CartridgeManager", "Restored $restored 3DS save file(s) from external saves/n3ds/")
+        return restored
+    }
+
+    fun syncPspSavesToExternal(context: Context): Int {
+        val localRoot = File(context.filesDir, "PPSSPP/PSP/SAVEDATA")
+        if (!localRoot.isDirectory) return 0
+        val pspRoot = ensureCustomSavesSubdir(context, "psp") ?: return 0
+        val extRoot = findOrCreateSubdir(pspRoot, "SAVEDATA") ?: return 0
+        var copied = 0
+        fun walk(localDir: File, docDir: DocumentFile, depth: Int) {
+            if (depth > 6) return
+            val children = localDir.listFiles() ?: return
+            for (child in children) {
+                if (child.isDirectory) {
+                    val subDoc = findOrCreateSubdir(docDir, child.name) ?: continue
+                    walk(child, subDoc, depth + 1)
+                } else if (child.isFile && child.length() > 0L) {
+                    val lower = child.name.lowercase()
+                    if (!lower.endsWith(".tmp") && !lower.endsWith(".sfptmp") && copyLocalFileToDoc(context, child, docDir)) {
+                        copied++
+                    }
+                }
+            }
+        }
+        walk(localRoot, extRoot, 0)
+        if (copied > 0) Log.i("CartridgeManager", "Synced $copied PSP save file(s) to external saves/psp/SAVEDATA/")
+        return copied
+    }
+
+    fun syncPspSavesToExternalAsync(context: Context) {
+        val appCtx = context.applicationContext
+        safSyncExecutor.execute {
+            runCatching { syncPspSavesToExternal(appCtx) }
+        }
+    }
+
+    fun restorePspSavesFromExternal(context: Context): Int {
+        val pspRoot = ensureCustomSavesSubdir(context, "psp") ?: return 0
+        val extRoot = pspRoot.findFile("SAVEDATA")?.takeIf { it.isDirectory } ?: return 0
+        val localRoot = File(context.filesDir, "PPSSPP/PSP/SAVEDATA")
+        var restored = 0
+        fun walk(docDir: DocumentFile, localDir: File, depth: Int) {
+            if (depth > 6) return
+            val children = try { docDir.listFiles() } catch (_: Throwable) { emptyArray() }
+            for (child in children) {
+                val name = child.name ?: continue
+                val target = File(localDir, name)
+                if (child.isDirectory) {
+                    walk(child, target, depth + 1)
+                } else if (child.isFile && child.length() > 0L && copyDocFileToLocal(context, child, target)) {
+                    restored++
+                }
+            }
+        }
+        walk(extRoot, localRoot, 0)
+        if (restored > 0) Log.i("CartridgeManager", "Restored $restored PSP save file(s) from external saves/psp/SAVEDATA/")
+        return restored
+    }
+
+    fun syncPkVaultDbToExternal(context: Context): Boolean {
+        val dbHelper = com.retrosnes.emulator.pkvault.PkVaultDB.getInstance(context)
+        dbHelper.checkpointAndFlush()
+        if (dbHelper.getTotalMonsterCount() <= 0) return false
+        val dbFile = context.getDatabasePath(com.retrosnes.emulator.pkvault.PkVaultDB.DATABASE_NAME)
+        if (!dbFile.isFile || dbFile.length() < 4096L) return false
+        val extDir = ensureCustomSavesSubdir(context, "pkvault") ?: return false
+        val ok = copyLocalFileToDoc(context, dbFile, extDir)
+        if (ok) Log.i("CartridgeManager", "Synced PK-Vault database to external saves/pkvault/${dbFile.name}")
+        return ok
+    }
+
+    fun syncPkVaultDbToExternalAsync(context: Context) {
+        val appCtx = context.applicationContext
+        safSyncExecutor.execute {
+            runCatching { syncPkVaultDbToExternal(appCtx) }
+        }
+    }
+
+    fun restorePkVaultDbFromExternalIfEmpty(context: Context): Boolean {
+        val currentCount = runCatching {
+            com.retrosnes.emulator.pkvault.PkVaultDB.getInstance(context).getTotalMonsterCount()
+        }.getOrDefault(0)
+        if (currentCount > 0) return false
+        val extDir = ensureCustomSavesSubdir(context, "pkvault") ?: return false
+        val dbName = com.retrosnes.emulator.pkvault.PkVaultDB.DATABASE_NAME
+        val extDoc = extDir.findFile(dbName)?.takeIf { it.isFile && it.length() > 4096L } ?: return false
+        val dbFile = context.getDatabasePath(dbName)
+        return try {
+            val header = ByteArray(16)
+            val readOk = context.contentResolver.openInputStream(extDoc.uri)?.use { input ->
+                var off = 0
+                while (off < 16) {
+                    val n = input.read(header, off, 16 - off)
+                    if (n <= 0) break
+                    off += n
+                }
+                off == 16 && String(header, Charsets.US_ASCII) == "SQLite format 3\u0000"
+            } ?: false
+            if (!readOk) return false
+            com.retrosnes.emulator.pkvault.PkVaultDB.resetInstance()
+            dbFile.parentFile?.mkdirs()
+            File("${dbFile.absolutePath}-wal").delete()
+            File("${dbFile.absolutePath}-shm").delete()
+            context.contentResolver.openInputStream(extDoc.uri)?.use { input ->
+                java.io.FileOutputStream(dbFile).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                    runCatching { output.fd.sync() }
+                }
+            } ?: return false
+            Log.i("CartridgeManager", "Restored PK-Vault database from external saves/pkvault/$dbName (${dbFile.length()} bytes)")
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     fun syncSaveToExternalStorageAsync(context: Context, console: ConsoleType, title: String?, localFile: File, romBaseName: String? = null) {
         if (!isMeaningfulSaveFile(localFile)) return
         val appCtx = context.applicationContext
@@ -757,6 +1045,7 @@ object CartridgeManager {
         }
     }
 
+
     fun getSramFile(context: Context, crc32: Long): File {
         val savFile = File(getSavesDir(context), "sram_${crc32}.sav")
         val srmFile = File(getSavesDir(context), "sram_${crc32}.srm")
@@ -892,7 +1181,11 @@ object CartridgeManager {
                     Log.w("CartridgeManager", "PROTECCIÓN: Save devuelto con sectores insuficientes, restaurado desde backup.")
                 }
             }
-            syncSaveToExternalStorageAsync(context, console, title, file, romBaseName)
+            if (console == ConsoleType.PSP) {
+                syncPspSavesToExternalAsync(context)
+            } else {
+                syncSaveToExternalStorageAsync(context, console, title, file, romBaseName)
+            }
             return true
         }
         return false
@@ -1058,6 +1351,7 @@ object CartridgeManager {
         }
     }
 
+
     fun extractNdsIcon(stream: java.io.InputStream): Bitmap? {
         return try {
             val header = ByteArray(512)
@@ -1143,6 +1437,7 @@ object CartridgeManager {
             null
         }
     }
+
 
     fun createNdsCartridgeCover(icon: Bitmap, title: String): Bitmap {
         val width = 320
@@ -2238,6 +2533,12 @@ object CartridgeManager {
                             extMap.entries.firstOrNull { lower.endsWith(it.key) }?.value ?: continue
                         }
 
+                        if (matchedConsole == ConsoleType.N3DS &&
+                            !com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(context)
+                        ) {
+                            continue
+                        }
+
                         // Filtro inteligente para excluir BIOS, firmwares, audio tracks y archivos que no son PSX
                         if (matchedConsole == ConsoleType.PSX && !isValidPsxRomFile(f, name, lower)) {
                             continue
@@ -2290,6 +2591,11 @@ object CartridgeManager {
     }
 
     fun scanFolderForRoms(context: Context, folderUri: Uri, console: ConsoleType): List<GameCartridge> {
+        if (console == ConsoleType.N3DS &&
+            !com.retrosnes.emulator.core.AzaharRfEngine.isSupportedOnDevice(context)
+        ) {
+            return emptyList()
+        }
         val list = mutableListOf<GameCartridge>()
         val savedGames = getSavedGames(context).filter { it.console == console }
         val savedByUri = savedGames.associateBy { it.uriString }

@@ -50,6 +50,33 @@ object AzaharRfEngine {
     private const val BUILT_IN_DRIVER_META = "gpu_driver/meta.json"
     private const val TURNIP_TRIAL_FILE = "azahar_turnip_trial.txt"
     private const val CIA_MAP_PREFS = "azahar_cia_map"
+    private const val CLEAN_SHUTDOWN_MARKER = "session_running.flag"
+
+    @Volatile
+    private var isStartingSession = false
+
+    @Volatile
+    private var sessionStartMs: Long = 0L
+
+    fun purgeShaderCacheDir(rootDir: File): Int {
+        var deleted = 0
+        for (rel in listOf("shaders", "gpu/vk_file_redirect")) {
+            val dir = File(rootDir, rel)
+            if (dir.exists()) {
+                dir.walkBottomUp().forEach { f ->
+                    if (f != dir && f.isFile && runCatching { f.delete() }.getOrDefault(false)) {
+                        deleted++
+                    } else if (f != dir && f.isDirectory) {
+                        runCatching { f.delete() }
+                    }
+                }
+            }
+            dir.mkdirs()
+        }
+        return deleted
+    }
+
+    fun clearShaderCache(context: Context): Int = purgeShaderCacheDir(getUserDir(context))
 
     data class ScreenLayoutRects(
         val top: Rect,
@@ -135,7 +162,32 @@ object AzaharRfEngine {
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun isSupportedOnDevice(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    @Volatile
+    private var cachedCitraLibAvailable: Boolean? = null
+
+    fun isSupportedOnDevice(context: Context? = null): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val is64Bit = runCatching { android.os.Process.is64Bit() }
+            .getOrElse { Build.SUPPORTED_64_BIT_ABIS?.isNotEmpty() == true }
+        if (!is64Bit) return false
+        if (context == null) return true
+        cachedCitraLibAvailable?.let { return it }
+        val app = context.applicationContext
+        val available = try {
+            val libFile = File(app.applicationInfo.nativeLibraryDir, "libcitra-android.so")
+            if (libFile.isFile && libFile.length() > 0L) {
+                true
+            } else {
+                java.util.zip.ZipFile(app.applicationInfo.sourceDir).use { zip ->
+                    zip.getEntry("lib/arm64-v8a/libcitra-android.so") != null
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+        cachedCitraLibAvailable = available
+        return available
+    }
 
     fun getUserDir(context: Context): File = File(context.applicationContext.filesDir, "azahar_rf")
 
@@ -306,7 +358,7 @@ object AzaharRfEngine {
 
     @Synchronized
     fun initialize(context: Context): Boolean {
-        if (!isSupportedOnDevice()) return false
+        if (!isSupportedOnDevice(context)) return false
         val app = context.applicationContext
         appContext = app
         NativeLibrary.appContext = app
@@ -319,6 +371,7 @@ object AzaharRfEngine {
             "config", "sdmc", "nand", "states", "shaders", "log", "gpu/vk_file_redirect"
         )
         subDirs.forEach { File(root, it).mkdirs() }
+        runCatching { com.retrosnes.emulator.library.CartridgeManager.restore3dsSavesFromExternal(app) }
 
         NativeLibrary.userDirPath = root.absolutePath
         if (!initialized) {
@@ -778,6 +831,17 @@ log_filter = *:Error
         }.getOrDefault(0L)
         NativeLibrary.currentIsPortrait = (surfaceH >= surfaceW)
 
+        val rootDir = getUserDir(app)
+        val marker = File(rootDir, CLEAN_SHUTDOWN_MARKER)
+        if (marker.exists()) {
+            val purged = purgeShaderCacheDir(rootDir)
+            Log.w(TAG, "Previous 3DS session did not shut down cleanly; purged $purged shader cache files")
+        }
+        runCatching {
+            rootDir.mkdirs()
+            marker.writeText(System.currentTimeMillis().toString())
+        }
+
         writeConfigIni(app, surfaceW, surfaceH, formFactor)
         applySystemSaveGameProfile(app)
 
@@ -788,6 +852,8 @@ log_filter = *:Error
             NativeLibrary.disableTemporaryFrameLimit()
         }
 
+        sessionStartMs = System.currentTimeMillis()
+        isStartingSession = true
         val worker = Thread({
             Log.i(TAG, "Starting Azahar RF game: $rawFilename ($nativePath)")
             try {
@@ -795,6 +861,8 @@ log_filter = *:Error
             } catch (t: Throwable) {
                 Log.e(TAG, "Azahar RF run crashed: ${t.message}", t)
             } finally {
+                isStartingSession = false
+                runCatching { File(getUserDir(app), CLEAN_SHUTDOWN_MARKER).delete() }
                 Log.i(TAG, "Azahar RF thread exited.")
             }
         }, "AzaharEmuThread")
@@ -818,11 +886,13 @@ log_filter = *:Error
         }
         runCatching {
             val running = isRunning()
-            if (running) {
+            val startupSettled = !isStartingSession || (System.currentTimeMillis() - sessionStartMs >= 1500L)
+            if (running && startupSettled) {
+                isStartingSession = false
                 NativeLibrary.reloadSettings()
             }
             NativeLibrary.surfaceChanged(surface)
-            if (running) {
+            if (running && startupSettled) {
                 NativeLibrary.updateFramebuffer(isPortrait)
             }
         }
@@ -1058,7 +1128,11 @@ log_filter = *:Error
             }
         }
         if (t != null && t.isAlive && Thread.currentThread() != t) {
-            runCatching { t.join(3500) }
+            runCatching { t.join(6000) }
+        }
+        isStartingSession = false
+        if (t == null || !t.isAlive) {
+            userDir?.let { runCatching { File(it, CLEAN_SHUTDOWN_MARKER).delete() } }
         }
         runCatching { activeRomPfd?.close() }
         activeRomPfd = null

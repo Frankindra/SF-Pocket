@@ -85,18 +85,19 @@ object UpdateChecker {
                     if (tag.isBlank() || htmlUrl.isBlank()) continue
                     if (!isRemoteNewer(tag, currentVersion)) continue
 
-                    var apkUrl: String? = null
+                    val assetList = mutableListOf<Pair<String, String>>()
                     val assets = obj.optJSONArray("assets")
                     if (assets != null) {
                         for (a in 0 until assets.length()) {
                             val asset = assets.optJSONObject(a) ?: continue
                             val name = asset.optString("name", "")
-                            if (name.endsWith(".apk", ignoreCase = true)) {
-                                apkUrl = asset.optString("browser_download_url", "").takeIf { it.isNotBlank() }
-                                break
+                            val url = asset.optString("browser_download_url", "")
+                            if (name.isNotBlank() && url.isNotBlank()) {
+                                assetList.add(name to url)
                             }
                         }
                     }
+                    val apkUrl = selectApkDownloadUrl(assetList, android.os.Process.is64Bit())
 
                     if (bestInfo == null || isRemoteNewer(tag, bestInfo.versionTag)) {
                         bestInfo = AppUpdateInfo(tag, htmlUrl, apkUrl)
@@ -123,6 +124,31 @@ object UpdateChecker {
         }, "SF-UpdateChecker").apply {
             isDaemon = true
             start()
+        }
+    }
+
+    internal fun selectApkDownloadUrl(
+        assets: List<Pair<String, String>>,
+        is64Bit: Boolean
+    ): String? {
+        val apkAssets = assets.filter { (name, url) ->
+            name.endsWith(".apk", ignoreCase = true) && url.isNotBlank()
+        }
+        if (apkAssets.isEmpty()) return null
+        val isArm64Name: (String) -> Boolean = { raw ->
+            val n = raw.lowercase()
+            n.contains("arm64") || n.contains("aarch64") || n.contains("64bit")
+        }
+        val isArm32Name: (String) -> Boolean = { raw ->
+            val n = raw.lowercase()
+            n.contains("arm32") || n.contains("armeabi") || n.contains("32bit")
+        }
+        return if (is64Bit) {
+            apkAssets.firstOrNull { isArm64Name(it.first) }?.second
+                ?: apkAssets.firstOrNull { !isArm32Name(it.first) }?.second
+        } else {
+            apkAssets.firstOrNull { isArm32Name(it.first) }?.second
+                ?: apkAssets.firstOrNull { !isArm64Name(it.first) }?.second
         }
     }
 

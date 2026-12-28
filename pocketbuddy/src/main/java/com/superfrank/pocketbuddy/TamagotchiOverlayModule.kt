@@ -47,6 +47,16 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
 
+object PocketBuddyLocale {
+    @Volatile
+    var isSpanishOverride: Boolean? = null
+
+    fun isSpanish(): Boolean =
+        isSpanishOverride ?: java.util.Locale.getDefault().language.startsWith("es", ignoreCase = true)
+
+    fun tr(en: String, es: String): String = if (isSpanish()) es else en
+}
+
 /**
  * ============================================================================
  * SF-EMU "TAMAGOTCHI VIVO" + RETROACHIEVEMENTS CHEST MODULE (100% Kotlin)
@@ -1018,14 +1028,12 @@ object TamaSpriteCatalog {
         ICON_STATS_16
     )
 
-    val MENU_LABELS_6: Array<String> = arrayOf(
-        "COMER",
-        "DORMIR",
-        "CURAR",
-        "BANO",
-        "PERS.",
-        "STATS"
-    )
+    val MENU_LABELS_6: Array<String>
+        get() = if (PocketBuddyLocale.isSpanish()) {
+            arrayOf("COMER", "DORMIR", "CURAR", "BANO", "PERS.", "STATS")
+        } else {
+            arrayOf("FEED", "SLEEP", "HEAL", "BATH", "CHAR.", "STATS")
+        }
 
     fun applySunglassesToRow(rowIndex: Int, eyeRow: Int, currentMask: Int): Int {
         return when (rowIndex) {
@@ -2687,11 +2695,11 @@ class TamagotchiEngine(val context: Context) {
     fun xpToNextLevel(): Int = 100 + (level - 1) * 40
 
     fun stageLabel(): String = when {
-        level >= 15 -> "Leyenda"
-        level >= 10 -> "Campeón"
-        level >= 6 -> "Juvenil"
-        level >= 3 -> "Infante"
-        else -> "Cría"
+        level >= 15 -> PocketBuddyLocale.tr("Legend", "Leyenda")
+        level >= 10 -> PocketBuddyLocale.tr("Champion", "Campeón")
+        level >= 6 -> PocketBuddyLocale.tr("Teen", "Juvenil")
+        level >= 3 -> PocketBuddyLocale.tr("Child", "Infante")
+        else -> PocketBuddyLocale.tr("Hatchling", "Cría")
     }
 
     /**
@@ -4846,7 +4854,11 @@ class TamagotchiOverlayWidget(
                     lcdTextPaint.color = Color.rgb(28, 25, 20)
                     lcdTextPaint.textAlign = Paint.Align.CENTER
                     lcdTextPaint.textSize = lcdInnerRoomRect.height() * 0.145f
-                    val label = if (engine.subMenuIndex == 0) "ÑAM ÑAM ♪" else "GLUP GLUP ♪"
+                    val label = if (engine.subMenuIndex == 0) {
+                        PocketBuddyLocale.tr("NOM NOM ♪", "ÑAM ÑAM ♪")
+                    } else {
+                        PocketBuddyLocale.tr("GULP ♪", "GLUP GLUP ♪")
+                    }
                     canvas.drawText(label, lcdInnerRoomRect.centerX(), lcdInnerRoomRect.top + lcdInnerRoomRect.height() * 0.19f, lcdTextPaint)
                 }
                 TamaScreenMode.BATH_ANIM -> {
@@ -5328,20 +5340,20 @@ class TamagotchiOverlayWidget(
 
                 when (engine.subMenuIndex) {
                     0 -> {
-                        canvas.drawText("VIDA: ${"♥".repeat(engine.healthHearts)}${"·".repeat(4 - engine.healthHearts)}", startX, y, lcdTextPaint)
+                        canvas.drawText("${PocketBuddyLocale.tr("HP  ", "VIDA")}: ${"♥".repeat(engine.healthHearts)}${"·".repeat(4 - engine.healthHearts)}", startX, y, lcdTextPaint)
                         y += stepY
                         canvas.drawText("HGR : ${"♥".repeat(engine.hunger)}${"·".repeat(4 - engine.hunger)}", startX, y, lcdTextPaint)
                         y += stepY
                         canvas.drawText("HAP : ${"♥".repeat(engine.happiness)}${"·".repeat(4 - engine.happiness)}", startX, y, lcdTextPaint)
                         y += stepY
-                        canvas.drawText("ENR : [${engine.energyPercent}%]", startX, y, lcdTextPaint)
+                        canvas.drawText("${PocketBuddyLocale.tr("NRG", "ENR")} : [${engine.energyPercent}%]", startX, y, lcdTextPaint)
                     }
                     1 -> {
-                        canvas.drawText("LOGROS: ${engine.totalAchievementsUnlocked}", startX, y, lcdTextPaint)
+                        canvas.drawText("${PocketBuddyLocale.tr("ACHV", "LOGROS")}: ${engine.totalAchievementsUnlocked}", startX, y, lcdTextPaint)
                         y += stepY
-                        canvas.drawText("PESO:${engine.weightGrams}g ED:${engine.ageDays}", startX, y, lcdTextPaint)
+                        canvas.drawText("${PocketBuddyLocale.tr("WGT", "PESO")}:${engine.weightGrams}g ${PocketBuddyLocale.tr("AGE", "ED")}:${engine.ageDays}", startX, y, lcdTextPaint)
                         y += stepY
-                        canvas.drawText("FELICIDAD: ${engine.happiness * 25}%", startX, y, lcdTextPaint)
+                        canvas.drawText("${PocketBuddyLocale.tr("HAPPY", "FELICIDAD")}: ${engine.happiness * 25}%", startX, y, lcdTextPaint)
                         y += stepY
                         canvas.drawText("SCORE: ${engine.calculateGamerScore()}", startX, y, lcdTextPaint)
                         if (false) {
@@ -5360,7 +5372,7 @@ class TamagotchiOverlayWidget(
                         y += stepY
                         canvas.drawText("PLAY:${engine.activePlayMinutes}m C:${engine.careActionsCompleted}", startX, y, lcdTextPaint)
                         y += stepY
-                        canvas.drawText("[B]PAG [C]SALIR", startX, y, lcdTextPaint)
+                        canvas.drawText(PocketBuddyLocale.tr("[B]PAGE [C]EXIT", "[B]PAG [C]SALIR"), startX, y, lcdTextPaint)
                         if (false) {
                         val unlockedCount = Integer.bitCount(engine.unlockedMask)
                         canvas.drawText("DEX: $unlockedCount/20", startX, y, lcdTextPaint)

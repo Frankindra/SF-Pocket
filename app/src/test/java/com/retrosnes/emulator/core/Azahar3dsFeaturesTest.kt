@@ -245,4 +245,25 @@ class Azahar3dsFeaturesTest {
             File(tempRoot.absolutePath).deleteRecursively()
         }
     }
+
+    @Test
+    fun purgeShaderCacheDirClearsVulkanAndShadersSubdirs() {
+        val tempRoot = kotlin.io.path.createTempDirectory("sf_shader_purge_").toFile()
+        try {
+            val shadersDir = File(tempRoot, "shaders").apply { mkdirs() }
+            val vkDir = File(tempRoot, "gpu/vk_file_redirect").apply { mkdirs() }
+            val sdmcDir = File(tempRoot, "sdmc").apply { mkdirs() }
+            File(shadersDir, "vulkan.vkpip").writeBytes(byteArrayOf(1, 2, 3))
+            File(vkDir, "pipeline.bin").writeBytes(byteArrayOf(4, 5))
+            val saveFile = File(sdmcDir, "main").apply { writeBytes(byteArrayOf(9, 9)) }
+
+            val deleted = AzaharRfEngine.purgeShaderCacheDir(tempRoot)
+            assertEquals(2, deleted)
+            assertTrue(shadersDir.isDirectory && (shadersDir.listFiles()?.isEmpty() == true))
+            assertTrue(vkDir.isDirectory && (vkDir.listFiles()?.isEmpty() == true))
+            assertTrue(saveFile.isFile && saveFile.length() == 2L)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

@@ -1,6 +1,6 @@
 # SF-Pocket
 
-> **v0.0.7 (Alpha)** — Seventh public alpha release fixing the **3DS Software Keyboard** (`Dual`/`Triple` button mapping & inline validation for *Zelda: Majora's Mask 3D* and other titles), adding universal clean-room **3DS Personal Mii auto-injection** (`CFL_DB.dat` bound to each device's `consoleId`/`MAC` with a lightweight **Mii Profile** editor in the 3DS Quick Menu for *Super Mario Maker for Nintendo 3DS*, *Mario Kart 7*, and more), and building on **v0.0.6's sub-50 MB APK**, unified temp resume savestates, N64/PSX/3DS fixes, internal resolution scaling up to 3x, RetroAchievements fixes, and discrete GitHub Releases update notification.
+> **v0.0.8 (Alpha)** — Eighth public alpha release focused on **general stabilization**: smoother NDS/PSP frame pacing, **async audio resampling (DRC + anti-pop)** across Libretro cores, N64/3DS shader stability (plus a manual **Clear Shader Cache** option and clean GL context reset between HW cores), complete **English / Spanish** localization, automatic external save mirroring in `saves/` (**3DS, PSP & PK-Vault**), **permanent Release signing** with minimal permissions, and new **32-bit (`armeabi-v7a`)** support alongside 64-bit (`arm64-v8a`) as separate APKs (both `< 50 MB`).
 
 Independent multi-system retro handheld emulator for Android, built with **Jetpack Compose (Obsidian & Crystal)** UI, tactile skins with **Crystal** color palettes, and responsive layouts for **portrait, square (1:1), and landscape** screens.
 
@@ -8,9 +8,10 @@ Independent multi-system retro handheld emulator for Android, built with **Jetpa
 
 ## Download
 
-Get the latest APK from **[Releases](https://github.com/Frankindra/SF-Pocket/releases)**:
-- File: `SF-Pocket-v0.0.7-alpha.apk` (`~41.8 MiB` / `43.83 MB`)
-- Requirements: **Android 7.0+ (API 24)**, **64-bit (`arm64-v8a`)** (3DS with embedded Turnip Adreno Vulkan driver recommended on **Android 10+ / API 29+**)
+Get the latest APKs from **[Releases](https://github.com/Frankindra/SF-Pocket/releases)**:
+- **64-bit (`arm64-v8a` — Recommended):** `SF-Pocket-v0.0.8-alpha-arm64.apk` (`~41.95 MB`, all 10 systems including **Nintendo 3DS** with embedded Turnip Adreno Vulkan driver on Android 10+ / API 29+)
+- **32-bit (`armeabi-v7a`):** `SF-Pocket-v0.0.8-alpha-arm32.apk` (`~25.30 MB`, 9 systems — **does not include Nintendo 3DS**)
+- Requirements: **Android 7.0+ (API 24)**. *(Note: upgrading from `v0.0.7` requires a one-time uninstall because `v0.0.8` introduces permanent Release signing; future updates install directly on top.)*
 
 ## Supported Systems
 
@@ -60,7 +61,7 @@ On Windows PowerShell:
 .\gradlew.bat :app:testDebugUnitTest :pocketbuddy:assembleRelease :app:assembleRelease
 ```
 
-Output APK: `app/build/outputs/apk/release/SF-Pocket.apk`
+Output APKs: `app/build/outputs/apk/release/SF-Pocket-arm64.apk` and `app/build/outputs/apk/release/SF-Pocket-arm32.apk`
 
 ## Acknowledgments
 

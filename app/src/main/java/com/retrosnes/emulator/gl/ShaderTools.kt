@@ -3,15 +3,20 @@ package com.retrosnes.emulator.gl
 import android.opengl.GLES20
 import android.util.Log
 
-enum class ShaderType(val displayName: String) {
-    DEFAULT("Original"),
-    DIORAMA_25D("Diorama 2.5D PK"),
-    SHARP_BILINEAR("Sharp Pixel (Quilez)"),
-    CRT_SCANLINES("CRT Scanlines"),
-    CRT_TRINITRON("CRT Trinitron (Curvatura & Fósforo)"),
-    HQ2X("HQ2X Suavizado"),
-    LCD_GRID("LCD Retrícula"),
-    LCD_DMG_GREEN("GB DMG-01 (Verde Retro)")
+import com.retrosnes.emulator.ui.AppLanguageManager
+
+enum class ShaderType(private val displayNameEn: String, private val displayNameEs: String) {
+    DEFAULT("Original", "Original"),
+    DIORAMA_25D("Diorama 2.5D PK", "Diorama 2.5D PK"),
+    SHARP_BILINEAR("Sharp Pixel (Quilez)", "Sharp Pixel (Quilez)"),
+    CRT_SCANLINES("CRT Scanlines", "CRT Scanlines"),
+    CRT_TRINITRON("CRT Trinitron (Curvature & Phosphor)", "CRT Trinitron (Curvatura & Fósforo)"),
+    HQ2X("HQ2X Smooth", "HQ2X Suavizado"),
+    LCD_GRID("LCD Grid", "LCD Retrícula"),
+    LCD_DMG_GREEN("GB DMG-01 (Retro Green)", "GB DMG-01 (Verde Retro)");
+
+    val displayName: String
+        get() = AppLanguageManager.tr(displayNameEn, displayNameEs)
 }
 
 class ShaderProgram(
